@@ -1,0 +1,48 @@
+/**
+ * Readers for the named arguments a command receives (the ones the registry builds for
+ * Tauri). Optional readers return null for an absent or mistyped value, as serde reads an
+ * `Option<T>`; required readers throw "invalid args", as Tauri rejects the call.
+ */
+
+export type CommandArgs = Record<string, unknown> | undefined;
+
+export const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
+export const bool = (v: unknown): boolean | null => (typeof v === "boolean" ? v : null);
+export const num = (v: unknown): number | null =>
+    typeof v === "number" && Number.isFinite(v) ? v : null;
+
+/** A non-negative integer (`usize`), or null. */
+export const index = (v: unknown): number | null =>
+    typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null;
+
+export function requireString(args: CommandArgs, key: string): string {
+    const v = args?.[key];
+    if (typeof v !== "string") throw new Error(`invalid args: \`${key}\` must be a string`);
+    return v;
+}
+
+export function requireNumber(args: CommandArgs, key: string): number {
+    const v = args?.[key];
+    if (typeof v !== "number" || !Number.isFinite(v))
+        throw new Error(`invalid args: \`${key}\` must be a number`);
+    return v;
+}
+
+export function requireBool(args: CommandArgs, key: string): boolean {
+    const v = args?.[key];
+    if (typeof v !== "boolean") throw new Error(`invalid args: \`${key}\` must be a boolean`);
+    return v;
+}
+
+export function requireIndex(args: CommandArgs, key: string): number {
+    const v = index(args?.[key]);
+    if (v === null) throw new Error(`invalid args: \`${key}\` must be a non-negative integer`);
+    return v;
+}
+
+export function requireStrings(args: CommandArgs, key: string): string[] {
+    const v = args?.[key];
+    if (!Array.isArray(v) || !v.every((x) => typeof x === "string"))
+        throw new Error(`invalid args: \`${key}\` must be an array of strings`);
+    return v as string[];
+}

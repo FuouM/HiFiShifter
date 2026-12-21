@@ -1,0 +1,2406 @@
+{
+  "script": [
+    {
+      "index": null,
+      "name": "Lead",
+      "op": "add_track",
+      "parent": null
+    },
+    {
+      "index": 0,
+      "name": null,
+      "op": "add_track",
+      "parent": "track_bus"
+    },
+    {
+      "insert_index": 1,
+      "nodes": [
+        {
+          "name": "Folder"
+        },
+        {
+          "name": "A",
+          "parentIndex": 0
+        },
+        {
+          "name": "B",
+          "parentIndex": 0
+        },
+        {
+          "name": "Late parent",
+          "parentIndex": 5
+        },
+        {
+          "name": "Root2"
+        }
+      ],
+      "op": "add_track_tree"
+    },
+    {
+      "op": "duplicate_track",
+      "track": "track_bus"
+    },
+    {
+      "op": "duplicate_track",
+      "track": "track_vox"
+    },
+    {
+      "op": "duplicate_track",
+      "track": "missing"
+    },
+    {
+      "index": 1,
+      "op": "duplicate_track_to",
+      "parent": "track_bus",
+      "track": "track_ref"
+    },
+    {
+      "index": 0,
+      "op": "move_track",
+      "parent": null,
+      "track": "track_vox2"
+    },
+    {
+      "index": 0,
+      "op": "move_track",
+      "parent": "track_vox",
+      "track": "track_bus"
+    },
+    {
+      "index": 0,
+      "op": "move_track",
+      "parent": "gone",
+      "track": "track_ref"
+    },
+    {
+      "index": 0,
+      "op": "move_track",
+      "parent": "track_ref",
+      "track": "track_ref"
+    },
+    {
+      "index": 99,
+      "op": "move_track",
+      "parent": "track_bus",
+      "track": "track_orphan"
+    },
+    {
+      "algo": "vslib",
+      "color": "#123456",
+      "compose_enabled": true,
+      "muted": true,
+      "name": "  Vox  ",
+      "op": "set_track_state",
+      "solo": null,
+      "track": "track_vox",
+      "volume": 40.0
+    },
+    {
+      "algo": "bogus",
+      "color": null,
+      "compose_enabled": null,
+      "muted": null,
+      "name": "   ",
+      "op": "set_track_state",
+      "solo": true,
+      "track": "track_ref",
+      "volume": -1.0
+    },
+    {
+      "algo": null,
+      "color": null,
+      "compose_enabled": null,
+      "muted": true,
+      "name": null,
+      "op": "set_track_state",
+      "solo": null,
+      "track": "missing",
+      "volume": null
+    },
+    {
+      "op": "select_track",
+      "track": "track_ref"
+    },
+    {
+      "op": "select_track",
+      "track": "missing"
+    },
+    {
+      "op": "set_project_length",
+      "sec": 2.0
+    },
+    {
+      "op": "set_project_length",
+      "sec": 61.5
+    },
+    {
+      "clip": "clip_audio",
+      "op": "select_clip"
+    },
+    {
+      "clip": "clip_audio",
+      "op": "switch_take",
+      "take": "take_b"
+    },
+    {
+      "clip": "clip_audio",
+      "op": "switch_take",
+      "take": "missing"
+    },
+    {
+      "clip": "clip_bend",
+      "direction": -1,
+      "op": "cycle_takes"
+    },
+    {
+      "clip": "clip_ref",
+      "direction": 1,
+      "op": "cycle_takes"
+    },
+    {
+      "clip": "clip_audio",
+      "op": "duplicate_take",
+      "take": "take_a"
+    },
+    {
+      "clip": "clip_audio",
+      "name": "  Comp  ",
+      "op": "rename_take",
+      "take": "take#1"
+    },
+    {
+      "clip": "clip_audio",
+      "op": "remove_take",
+      "take": "take_b"
+    },
+    {
+      "clip": "clip_ref",
+      "op": "remove_take",
+      "take": "missing"
+    },
+    {
+      "clip": "clip_audio",
+      "op": "set_take_reversed",
+      "reversed": false,
+      "take": "take_a"
+    },
+    {
+      "clip": "clip_loop",
+      "op": "set_take_reversed",
+      "reversed": true,
+      "take": "take_loop"
+    },
+    {
+      "clip": "clip_audio",
+      "op": "set_take_reversed",
+      "reversed": true,
+      "take": "take#1"
+    },
+    {
+      "clip": "clip_audio",
+      "mode": 2,
+      "op": "set_take_channel_mode",
+      "take": "take_a"
+    },
+    {
+      "clip": "clip_loop",
+      "mode": 9,
+      "op": "set_take_channel_mode",
+      "take": "take_loop"
+    },
+    {
+      "clip": "clip_bend",
+      "op": "set_midi_pitch_source",
+      "take": "take_bend",
+      "update": {
+        "enabled": true,
+        "keepIndices": [
+          0
+        ]
+      }
+    },
+    {
+      "clip": "clip_bend",
+      "op": "set_midi_pitch_source",
+      "take": null,
+      "update": {
+        "enabled": false,
+        "expectedContentHash": "stale"
+      }
+    },
+    {
+      "clip": "clip_bend",
+      "op": "set_midi_pitch_source",
+      "take": "take_bend",
+      "update": {
+        "keepIndices": [
+          99
+        ]
+      }
+    },
+    {
+      "clip": "clip_audio",
+      "op": "set_midi_pitch_source",
+      "take": null,
+      "update": {
+        "enabled": true
+      }
+    },
+    {
+      "channels": 3,
+      "clip": "clip_bend",
+      "enabled": false,
+      "gain_db": 30.0,
+      "op": "set_midi_preview",
+      "polyphony": 500,
+      "take": null,
+      "timbre": "saw"
+    },
+    {
+      "channels": null,
+      "clip": "clip_follow",
+      "enabled": true,
+      "gain_db": null,
+      "op": "set_midi_preview",
+      "polyphony": null,
+      "take": "",
+      "timbre": "organ"
+    },
+    {
+      "clips": [
+        "clip_ref",
+        "clip_follow",
+        "clip_audio",
+        "missing"
+      ],
+      "op": "pack"
+    },
+    {
+      "clips": [
+        "clip_loop"
+      ],
+      "op": "pack"
+    },
+    {
+      "clip": "clip#1",
+      "op": "explode"
+    },
+    {
+      "clip": "clip_bend",
+      "op": "explode"
+    },
+    {
+      "clips": [
+        "clip_bend",
+        "clip#2"
+      ],
+      "op": "remove_clips"
+    },
+    {
+      "op": "remove_track",
+      "track": "track_bus"
+    },
+    {
+      "op": "remove_track",
+      "track": "track#1"
+    }
+  ],
+  "trace": [
+    {
+      "result": "track#1",
+      "state_blake3": "443d4a94ff0024d0b8bee13bdd0da03a1237c3099a25e4fcb50e6f0eb8c6fa33",
+      "summary": {
+        "clips": null,
+        "next_track_order": 7,
+        "project_sec": 64.0,
+        "selected": [
+          "track#1",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan \"Orphan\" parent=- order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track_bus \"Bus\" parent=- order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track_vox \"Vox\" parent=track_bus order=0 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track_vox2 \"Vox 2\" parent=track_bus order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track_ref \"Ref\" parent=- order=2 muted=false solo=false volume=1 compose=false algo=VocalShifterVslib color=",
+          "track#1 \"Lead\" parent=- order=3 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f087b5"
+        ]
+      }
+    },
+    {
+      "result": "track#2",
+      "state_blake3": "2f3a301cabf533f49cc1c7a987a60e4bff38a1c287bfade5d363e900547c5f53",
+      "summary": {
+        "clips": null,
+        "next_track_order": 8,
+        "project_sec": 64.0,
+        "selected": [
+          "track#2",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan \"Orphan\" parent=- order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track_bus \"Bus\" parent=- order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#2 \"Track\" parent=track_bus order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track_vox \"Vox\" parent=track_bus order=1 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track_vox2 \"Vox 2\" parent=track_bus order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track_ref \"Ref\" parent=- order=2 muted=false solo=false volume=1 compose=false algo=VocalShifterVslib color=",
+          "track#1 \"Lead\" parent=- order=3 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f087b5"
+        ]
+      }
+    },
+    {
+      "result": [
+        "track#3",
+        "track#4",
+        "track#5",
+        "track#6",
+        "track#7"
+      ],
+      "state_blake3": "f31799fab56eac02c4414c0a121c49cd77cc99c2d45b9f6732dcbc1263801c64",
+      "summary": {
+        "clips": null,
+        "next_track_order": 13,
+        "project_sec": 64.0,
+        "selected": [
+          "track#3",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan \"Orphan\" parent=- order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#3 \"Folder\" parent=- order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f0d25e",
+          "track#4 \"A\" parent=track#3 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#d94f4a",
+          "track#5 \"B\" parent=track#3 order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#74787e",
+          "track#6 \"Late parent\" parent=- order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#4a8fd1",
+          "track#7 \"Root2\" parent=- order=3 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#7b6bc4",
+          "track_bus \"Bus\" parent=- order=4 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#2 \"Track\" parent=track_bus order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track_vox \"Vox\" parent=track_bus order=1 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track_vox2 \"Vox 2\" parent=track_bus order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track_ref \"Ref\" parent=- order=5 muted=false solo=false volume=1 compose=false algo=VocalShifterVslib color=",
+          "track#1 \"Lead\" parent=- order=6 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f087b5"
+        ]
+      }
+    },
+    {
+      "result": [
+        "track#8",
+        "track#9",
+        "track#10",
+        "track#11"
+      ],
+      "state_blake3": "2dac52fc825170f9fc7fae41547049aa218578ee32ffde56de931b54443cee9e",
+      "summary": {
+        "clips": [
+          {
+            "clip": "clip_ref track=track_ref \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_bend track=track_ref \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_follow track=track_vox \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_audio track=track_vox \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_loop track=track_vox2 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_collapsed track=track_orphan \"c.wav\" start=9 length=2 active=take_c",
+            "takes": [
+              "take_c \"c.wav\" src=[99.211, 103.211] rate=2 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#1 track=track#10 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#2 track=track#10 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#3 track=track#11 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          }
+        ],
+        "next_track_order": 17,
+        "project_sec": 64.0,
+        "selected": [
+          "track#8",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan \"Orphan\" parent=- order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#3 \"Folder\" parent=- order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f0d25e",
+          "track#4 \"A\" parent=track#3 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#d94f4a",
+          "track#5 \"B\" parent=track#3 order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#74787e",
+          "track#6 \"Late parent\" parent=- order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#4a8fd1",
+          "track#7 \"Root2\" parent=- order=3 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#7b6bc4",
+          "track_bus \"Bus\" parent=- order=4 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#2 \"Track\" parent=track_bus order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track_vox \"Vox\" parent=track_bus order=1 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track_vox2 \"Vox 2\" parent=track_bus order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#8 \"Bus (Copy)\" parent=- order=5 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#9 \"Track\" parent=track#8 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track#10 \"Vox\" parent=track#8 order=1 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track#11 \"Vox 2\" parent=track#8 order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track_ref \"Ref\" parent=- order=6 muted=false solo=false volume=1 compose=false algo=VocalShifterVslib color=",
+          "track#1 \"Lead\" parent=- order=7 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f087b5"
+        ]
+      }
+    },
+    {
+      "result": [
+        "track#12"
+      ],
+      "state_blake3": "466be6b4694d87e66281c9a7acf1955513280787af1031128784a0e55c54bb17",
+      "summary": {
+        "clips": [
+          {
+            "clip": "clip_ref track=track_ref \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_bend track=track_ref \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_follow track=track_vox \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_audio track=track_vox \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_loop track=track_vox2 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_collapsed track=track_orphan \"c.wav\" start=9 length=2 active=take_c",
+            "takes": [
+              "take_c \"c.wav\" src=[99.211, 103.211] rate=2 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#1 track=track#10 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#2 track=track#10 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#3 track=track#11 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#4 track=track#12 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#5 track=track#12 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          }
+        ],
+        "next_track_order": 18,
+        "project_sec": 64.0,
+        "selected": [
+          "track#12",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan \"Orphan\" parent=- order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#3 \"Folder\" parent=- order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f0d25e",
+          "track#4 \"A\" parent=track#3 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#d94f4a",
+          "track#5 \"B\" parent=track#3 order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#74787e",
+          "track#6 \"Late parent\" parent=- order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#4a8fd1",
+          "track#7 \"Root2\" parent=- order=3 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#7b6bc4",
+          "track_bus \"Bus\" parent=- order=4 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#2 \"Track\" parent=track_bus order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track_vox \"Vox\" parent=track_bus order=1 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track#12 \"Vox (Copy)\" parent=track_bus order=2 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track_vox2 \"Vox 2\" parent=track_bus order=3 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#8 \"Bus (Copy)\" parent=- order=5 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#9 \"Track\" parent=track#8 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track#10 \"Vox\" parent=track#8 order=1 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track#11 \"Vox 2\" parent=track#8 order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track_ref \"Ref\" parent=- order=6 muted=false solo=false volume=1 compose=false algo=VocalShifterVslib color=",
+          "track#1 \"Lead\" parent=- order=7 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f087b5"
+        ]
+      }
+    },
+    {
+      "result": [],
+      "state_blake3": "466be6b4694d87e66281c9a7acf1955513280787af1031128784a0e55c54bb17",
+      "summary": null
+    },
+    {
+      "result": [
+        "track#13"
+      ],
+      "state_blake3": "63b1f8008f59d7fc91cf559a6d0056784dc2f2a68f7b2af147d7153d9d555331",
+      "summary": {
+        "clips": [
+          {
+            "clip": "clip_ref track=track_ref \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_bend track=track_ref \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_follow track=track_vox \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_audio track=track_vox \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_loop track=track_vox2 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_collapsed track=track_orphan \"c.wav\" start=9 length=2 active=take_c",
+            "takes": [
+              "take_c \"c.wav\" src=[99.211, 103.211] rate=2 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#1 track=track#10 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#2 track=track#10 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#3 track=track#11 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#4 track=track#12 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#5 track=track#12 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#6 track=track#13 \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#7 track=track#13 \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          }
+        ],
+        "next_track_order": 19,
+        "project_sec": 64.0,
+        "selected": [
+          "track#13",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan \"Orphan\" parent=- order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#3 \"Folder\" parent=- order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f0d25e",
+          "track#4 \"A\" parent=track#3 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#d94f4a",
+          "track#5 \"B\" parent=track#3 order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#74787e",
+          "track#6 \"Late parent\" parent=- order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#4a8fd1",
+          "track#7 \"Root2\" parent=- order=3 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#7b6bc4",
+          "track_bus \"Bus\" parent=- order=4 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#2 \"Track\" parent=track_bus order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track#13 \"Ref (Copy)\" parent=track_bus order=1 muted=false solo=false volume=1 compose=false algo=VocalShifterVslib color=",
+          "track_vox \"Vox\" parent=track_bus order=2 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track#12 \"Vox (Copy)\" parent=track_bus order=3 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track_vox2 \"Vox 2\" parent=track_bus order=4 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#8 \"Bus (Copy)\" parent=- order=5 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#9 \"Track\" parent=track#8 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track#10 \"Vox\" parent=track#8 order=1 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track#11 \"Vox 2\" parent=track#8 order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track_ref \"Ref\" parent=- order=6 muted=false solo=false volume=1 compose=false algo=VocalShifterVslib color=",
+          "track#1 \"Lead\" parent=- order=7 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f087b5"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "7a3d16ba30053d9dcb0f18224395a6cd2af6e36c0eb59200c4fff28deb1e772a",
+      "summary": {
+        "clips": null,
+        "next_track_order": 19,
+        "project_sec": 64.0,
+        "selected": [
+          "track#13",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_vox2 \"Vox 2\" parent=- order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track_orphan \"Orphan\" parent=- order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#3 \"Folder\" parent=- order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f0d25e",
+          "track#4 \"A\" parent=track#3 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#d94f4a",
+          "track#5 \"B\" parent=track#3 order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#74787e",
+          "track#6 \"Late parent\" parent=- order=3 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#4a8fd1",
+          "track#7 \"Root2\" parent=- order=4 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#7b6bc4",
+          "track_bus \"Bus\" parent=- order=5 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#2 \"Track\" parent=track_bus order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track#13 \"Ref (Copy)\" parent=track_bus order=1 muted=false solo=false volume=1 compose=false algo=VocalShifterVslib color=",
+          "track_vox \"Vox\" parent=track_bus order=2 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track#12 \"Vox (Copy)\" parent=track_bus order=3 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track#8 \"Bus (Copy)\" parent=- order=6 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#9 \"Track\" parent=track#8 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track#10 \"Vox\" parent=track#8 order=1 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track#11 \"Vox 2\" parent=track#8 order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track_ref \"Ref\" parent=- order=7 muted=false solo=false volume=1 compose=false algo=VocalShifterVslib color=",
+          "track#1 \"Lead\" parent=- order=8 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f087b5"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "7a3d16ba30053d9dcb0f18224395a6cd2af6e36c0eb59200c4fff28deb1e772a",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "7a3d16ba30053d9dcb0f18224395a6cd2af6e36c0eb59200c4fff28deb1e772a",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "7a3d16ba30053d9dcb0f18224395a6cd2af6e36c0eb59200c4fff28deb1e772a",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "68f60f2aafcb1bbab7bc45bfb5b02921160e9bf43d26a5a4247a0dcf6719beac",
+      "summary": {
+        "clips": null,
+        "next_track_order": 19,
+        "project_sec": 64.0,
+        "selected": [
+          "track#13",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_vox2 \"Vox 2\" parent=- order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#3 \"Folder\" parent=- order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f0d25e",
+          "track#4 \"A\" parent=track#3 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#d94f4a",
+          "track#5 \"B\" parent=track#3 order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#74787e",
+          "track#6 \"Late parent\" parent=- order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#4a8fd1",
+          "track#7 \"Root2\" parent=- order=3 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#7b6bc4",
+          "track_bus \"Bus\" parent=- order=4 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#2 \"Track\" parent=track_bus order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track#13 \"Ref (Copy)\" parent=track_bus order=1 muted=false solo=false volume=1 compose=false algo=VocalShifterVslib color=",
+          "track_vox \"Vox\" parent=track_bus order=2 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track#12 \"Vox (Copy)\" parent=track_bus order=3 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track_orphan \"Orphan\" parent=track_bus order=4 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#8 \"Bus (Copy)\" parent=- order=5 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#9 \"Track\" parent=track#8 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track#10 \"Vox\" parent=track#8 order=1 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track#11 \"Vox 2\" parent=track#8 order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track_ref \"Ref\" parent=- order=6 muted=false solo=false volume=1 compose=false algo=VocalShifterVslib color=",
+          "track#1 \"Lead\" parent=- order=7 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f087b5"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "0261682db10b6700ae94d2397fedcacd8e5b89fbb54fa69cc44e1dab95b3cfce",
+      "summary": {
+        "clips": null,
+        "next_track_order": 19,
+        "project_sec": 64.0,
+        "selected": [
+          "track#13",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_vox2 \"Vox 2\" parent=- order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#3 \"Folder\" parent=- order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f0d25e",
+          "track#4 \"A\" parent=track#3 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#d94f4a",
+          "track#5 \"B\" parent=track#3 order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#74787e",
+          "track#6 \"Late parent\" parent=- order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#4a8fd1",
+          "track#7 \"Root2\" parent=- order=3 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#7b6bc4",
+          "track_bus \"Bus\" parent=- order=4 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#2 \"Track\" parent=track_bus order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track#13 \"Ref (Copy)\" parent=track_bus order=1 muted=false solo=false volume=1 compose=false algo=VocalShifterVslib color=",
+          "track_vox \"Vox\" parent=track_bus order=2 muted=true solo=false volume=16 compose=true algo=VocalShifterVslib color=#123456",
+          "track#12 \"Vox (Copy)\" parent=track_bus order=3 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track_orphan \"Orphan\" parent=track_bus order=4 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#8 \"Bus (Copy)\" parent=- order=5 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#9 \"Track\" parent=track#8 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track#10 \"Vox\" parent=track#8 order=1 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track#11 \"Vox 2\" parent=track#8 order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track_ref \"Ref\" parent=- order=6 muted=false solo=false volume=1 compose=false algo=VocalShifterVslib color=",
+          "track#1 \"Lead\" parent=- order=7 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f087b5"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "82cbdd96d4f14bf75cc24db76672ca7f23ad58b07f81819bc9c9ebe8c20d3697",
+      "summary": {
+        "clips": null,
+        "next_track_order": 19,
+        "project_sec": 64.0,
+        "selected": [
+          "track#13",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_vox2 \"Vox 2\" parent=- order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#3 \"Folder\" parent=- order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f0d25e",
+          "track#4 \"A\" parent=track#3 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#d94f4a",
+          "track#5 \"B\" parent=track#3 order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#74787e",
+          "track#6 \"Late parent\" parent=- order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#4a8fd1",
+          "track#7 \"Root2\" parent=- order=3 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#7b6bc4",
+          "track_bus \"Bus\" parent=- order=4 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#2 \"Track\" parent=track_bus order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track#13 \"Ref (Copy)\" parent=track_bus order=1 muted=false solo=false volume=1 compose=false algo=VocalShifterVslib color=",
+          "track_vox \"Vox\" parent=track_bus order=2 muted=true solo=false volume=16 compose=true algo=VocalShifterVslib color=#123456",
+          "track#12 \"Vox (Copy)\" parent=track_bus order=3 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track_orphan \"Orphan\" parent=track_bus order=4 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#8 \"Bus (Copy)\" parent=- order=5 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#9 \"Track\" parent=track#8 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track#10 \"Vox\" parent=track#8 order=1 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track#11 \"Vox 2\" parent=track#8 order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track_ref \"Ref\" parent=- order=6 muted=false solo=true volume=0 compose=false algo=Unknown color=",
+          "track#1 \"Lead\" parent=- order=7 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f087b5"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "82cbdd96d4f14bf75cc24db76672ca7f23ad58b07f81819bc9c9ebe8c20d3697",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "e72da3d32771a918cceae038ef64fdd5c9df8d8a129469f5e2c9369b75c97ce7",
+      "summary": {
+        "clips": null,
+        "next_track_order": 19,
+        "project_sec": 64.0,
+        "selected": [
+          "track_ref",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_vox2 \"Vox 2\" parent=- order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#3 \"Folder\" parent=- order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f0d25e",
+          "track#4 \"A\" parent=track#3 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#d94f4a",
+          "track#5 \"B\" parent=track#3 order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#74787e",
+          "track#6 \"Late parent\" parent=- order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#4a8fd1",
+          "track#7 \"Root2\" parent=- order=3 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#7b6bc4",
+          "track_bus \"Bus\" parent=- order=4 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#2 \"Track\" parent=track_bus order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track#13 \"Ref (Copy)\" parent=track_bus order=1 muted=false solo=false volume=1 compose=false algo=VocalShifterVslib color=",
+          "track_vox \"Vox\" parent=track_bus order=2 muted=true solo=false volume=16 compose=true algo=VocalShifterVslib color=#123456",
+          "track#12 \"Vox (Copy)\" parent=track_bus order=3 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track_orphan \"Orphan\" parent=track_bus order=4 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#8 \"Bus (Copy)\" parent=- order=5 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#9 \"Track\" parent=track#8 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track#10 \"Vox\" parent=track#8 order=1 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track#11 \"Vox 2\" parent=track#8 order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track_ref \"Ref\" parent=- order=6 muted=false solo=true volume=0 compose=false algo=Unknown color=",
+          "track#1 \"Lead\" parent=- order=7 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f087b5"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "e72da3d32771a918cceae038ef64fdd5c9df8d8a129469f5e2c9369b75c97ce7",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "ed7e6ba2e8fc3805606e61420e14e15cc82887d133983d0e3584c19696112fac",
+      "summary": {
+        "clips": null,
+        "next_track_order": 19,
+        "project_sec": 4.0,
+        "selected": [
+          "track_ref",
+          "clip_audio"
+        ],
+        "tracks": null
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "add2705b19c3195b8a4e243fdb14022b03ca4f6f048a0848ee435da8ea11ba52",
+      "summary": {
+        "clips": null,
+        "next_track_order": 19,
+        "project_sec": 61.5,
+        "selected": [
+          "track_ref",
+          "clip_audio"
+        ],
+        "tracks": null
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "dede66e03de6acbacfdd711a1d3e4a6b77435f8948ad439fd7799aee7954df23",
+      "summary": {
+        "clips": [
+          {
+            "clip": "clip_ref track=track_ref \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_bend track=track_ref \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_follow track=track_vox \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_audio track=track_vox \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_loop track=track_vox2 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_collapsed track=track_orphan \"c.wav\" start=9 length=2 active=take_c",
+            "takes": [
+              "take_c \"c.wav\" src=[99.211, 103.211] rate=2 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#1 track=track#10 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#2 track=track#10 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#3 track=track#11 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#4 track=track#12 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#5 track=track#12 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#6 track=track#13 \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#7 track=track#13 \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          }
+        ],
+        "next_track_order": 19,
+        "project_sec": 61.5,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": null
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "5180a1b312e53e353213b2ae5c02b203e09d57f3ccf9854ed7950acde585f1e6",
+      "summary": {
+        "clips": [
+          {
+            "clip": "clip_ref track=track_ref \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_bend track=track_ref \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_follow track=track_vox \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_audio track=track_vox \"vox.wav\" start=1 length=3 active=take_b",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_loop track=track_vox2 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_collapsed track=track_orphan \"c.wav\" start=9 length=2 active=take_c",
+            "takes": [
+              "take_c \"c.wav\" src=[99.211, 103.211] rate=2 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#1 track=track#10 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#2 track=track#10 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#3 track=track#11 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#4 track=track#12 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#5 track=track#12 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#6 track=track#13 \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#7 track=track#13 \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          }
+        ],
+        "next_track_order": 19,
+        "project_sec": 61.5,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": null
+      }
+    },
+    {
+      "result": {
+        "error": "take not found: missing"
+      },
+      "state_blake3": "5180a1b312e53e353213b2ae5c02b203e09d57f3ccf9854ed7950acde585f1e6",
+      "summary": null
+    },
+    {
+      "result": true,
+      "state_blake3": "a5861887f5fc5f932f3537288f7736b29b3996e1c828545582b5b5a5b3aef869",
+      "summary": {
+        "clips": [
+          {
+            "clip": "clip_ref track=track_ref \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_bend track=track_ref \"bend\" start=4 length=2 active=take_pure",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_follow track=track_vox \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_audio track=track_vox \"vox.wav\" start=1 length=3 active=take_b",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_loop track=track_vox2 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_collapsed track=track_orphan \"c.wav\" start=9 length=2 active=take_c",
+            "takes": [
+              "take_c \"c.wav\" src=[99.211, 103.211] rate=2 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#1 track=track#10 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#2 track=track#10 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#3 track=track#11 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#4 track=track#12 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#5 track=track#12 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#6 track=track#13 \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#7 track=track#13 \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          }
+        ],
+        "next_track_order": 19,
+        "project_sec": 61.5,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": null
+      }
+    },
+    {
+      "result": false,
+      "state_blake3": "a5861887f5fc5f932f3537288f7736b29b3996e1c828545582b5b5a5b3aef869",
+      "summary": null
+    },
+    {
+      "result": "take#1",
+      "state_blake3": "de2f3e237c90cf2130d7b6cf073067340c3eb4fdf3de721b4f4345fb5987638c",
+      "summary": {
+        "clips": [
+          {
+            "clip": "clip_ref track=track_ref \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_bend track=track_ref \"bend\" start=4 length=2 active=take_pure",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_follow track=track_vox \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_audio track=track_vox \"vox.wav\" start=1 length=3 active=take_b",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false",
+              "take#1 \"a.wav Copy\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_loop track=track_vox2 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_collapsed track=track_orphan \"c.wav\" start=9 length=2 active=take_c",
+            "takes": [
+              "take_c \"c.wav\" src=[99.211, 103.211] rate=2 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#1 track=track#10 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#2 track=track#10 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#3 track=track#11 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#4 track=track#12 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#5 track=track#12 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#6 track=track#13 \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#7 track=track#13 \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          }
+        ],
+        "next_track_order": 19,
+        "project_sec": 61.5,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": null
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "1097cb040dc8a3a33a866ffa01ca9fea08335f8141b9cfdb4c2d088775d4c285",
+      "summary": {
+        "clips": [
+          {
+            "clip": "clip_ref track=track_ref \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_bend track=track_ref \"bend\" start=4 length=2 active=take_pure",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_follow track=track_vox \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_audio track=track_vox \"vox.wav\" start=1 length=3 active=take_b",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false",
+              "take#1 \"Comp\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_loop track=track_vox2 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_collapsed track=track_orphan \"c.wav\" start=9 length=2 active=take_c",
+            "takes": [
+              "take_c \"c.wav\" src=[99.211, 103.211] rate=2 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#1 track=track#10 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#2 track=track#10 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#3 track=track#11 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#4 track=track#12 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#5 track=track#12 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#6 track=track#13 \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#7 track=track#13 \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          }
+        ],
+        "next_track_order": 19,
+        "project_sec": 61.5,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": null
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "fe1bb4a36829bc20fb35396ccc2421ca6f7eded210e76cf4248b9f612d9b04b1",
+      "summary": {
+        "clips": [
+          {
+            "clip": "clip_ref track=track_ref \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_bend track=track_ref \"bend\" start=4 length=2 active=take_pure",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_follow track=track_vox \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_audio track=track_vox \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take#1 \"Comp\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_loop track=track_vox2 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_collapsed track=track_orphan \"c.wav\" start=9 length=2 active=take_c",
+            "takes": [
+              "take_c \"c.wav\" src=[99.211, 103.211] rate=2 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#1 track=track#10 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#2 track=track#10 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#3 track=track#11 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#4 track=track#12 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#5 track=track#12 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#6 track=track#13 \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#7 track=track#13 \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          }
+        ],
+        "next_track_order": 19,
+        "project_sec": 61.5,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": null
+      }
+    },
+    {
+      "result": {
+        "error": "cannot remove the last take"
+      },
+      "state_blake3": "fe1bb4a36829bc20fb35396ccc2421ca6f7eded210e76cf4248b9f612d9b04b1",
+      "summary": null
+    },
+    {
+      "result": true,
+      "state_blake3": "80297a83a559deb82a2439dfe611f4cf22a75714dd40e54338c11e052427a5bc",
+      "summary": {
+        "clips": [
+          {
+            "clip": "clip_ref track=track_ref \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_bend track=track_ref \"bend\" start=4 length=2 active=take_pure",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_follow track=track_vox \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_audio track=track_vox \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.5499998927116394, 6.5] rate=1.1 gain=1 reversed=false loop=false chan=0 midi=false",
+              "take#1 \"Comp\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_loop track=track_vox2 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_collapsed track=track_orphan \"c.wav\" start=9 length=2 active=take_c",
+            "takes": [
+              "take_c \"c.wav\" src=[99.211, 103.211] rate=2 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#1 track=track#10 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#2 track=track#10 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#3 track=track#11 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#4 track=track#12 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#5 track=track#12 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#6 track=track#13 \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#7 track=track#13 \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          }
+        ],
+        "next_track_order": 19,
+        "project_sec": 61.5,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": null
+      }
+    },
+    {
+      "result": true,
+      "state_blake3": "9f69e2b1ec9cc37a19d66c465ee0272ab01631a287b079c261521eaa606a53fd",
+      "summary": {
+        "clips": [
+          {
+            "clip": "clip_ref track=track_ref \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_bend track=track_ref \"bend\" start=4 length=2 active=take_pure",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_follow track=track_vox \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_audio track=track_vox \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.5499998927116394, 6.5] rate=1.1 gain=1 reversed=false loop=false chan=0 midi=false",
+              "take#1 \"Comp\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_loop track=track_vox2 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 1] rate=1 gain=1 reversed=true loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_collapsed track=track_orphan \"c.wav\" start=9 length=2 active=take_c",
+            "takes": [
+              "take_c \"c.wav\" src=[99.211, 103.211] rate=2 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#1 track=track#10 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#2 track=track#10 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#3 track=track#11 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#4 track=track#12 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#5 track=track#12 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#6 track=track#13 \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#7 track=track#13 \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          }
+        ],
+        "next_track_order": 19,
+        "project_sec": 61.5,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": null
+      }
+    },
+    {
+      "result": false,
+      "state_blake3": "9f69e2b1ec9cc37a19d66c465ee0272ab01631a287b079c261521eaa606a53fd",
+      "summary": null
+    },
+    {
+      "result": true,
+      "state_blake3": "6e25f0e9a196e60c384eb31b45f3cfc319a504073929be4857c60908bb657794",
+      "summary": {
+        "clips": [
+          {
+            "clip": "clip_ref track=track_ref \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_bend track=track_ref \"bend\" start=4 length=2 active=take_pure",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_follow track=track_vox \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_audio track=track_vox \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.5499998927116394, 6.5] rate=1.1 gain=1 reversed=false loop=false chan=2 midi=false",
+              "take#1 \"Comp\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_loop track=track_vox2 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 1] rate=1 gain=1 reversed=true loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_collapsed track=track_orphan \"c.wav\" start=9 length=2 active=take_c",
+            "takes": [
+              "take_c \"c.wav\" src=[99.211, 103.211] rate=2 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#1 track=track#10 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#2 track=track#10 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#3 track=track#11 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#4 track=track#12 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#5 track=track#12 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#6 track=track#13 \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#7 track=track#13 \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          }
+        ],
+        "next_track_order": 19,
+        "project_sec": 61.5,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": null
+      }
+    },
+    {
+      "result": true,
+      "state_blake3": "f533256f0bf96145095b83cb5f15d3e088b14da16713d44e4af52a0409ac4c37",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "64a0f98090c06629d777cedea73cd8a924b956b579a19ebf98831c4f735354d0",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "midi_pitch_source_stale"
+      },
+      "state_blake3": "64a0f98090c06629d777cedea73cd8a924b956b579a19ebf98831c4f735354d0",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "midi_pitch_source_invalid_index"
+      },
+      "state_blake3": "64a0f98090c06629d777cedea73cd8a924b956b579a19ebf98831c4f735354d0",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "not_a_midi_take"
+      },
+      "state_blake3": "64a0f98090c06629d777cedea73cd8a924b956b579a19ebf98831c4f735354d0",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "8d1039c05251adaf250b0e46f64a2105c2e34d9777b318997d79817c6b8e7022",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "8d1039c05251adaf250b0e46f64a2105c2e34d9777b318997d79817c6b8e7022",
+      "summary": null
+    },
+    {
+      "result": "clip#8",
+      "state_blake3": "2ed40321519b1abd2aae51e06020c94ce4905c51032caab4cc75bf786c6a3815",
+      "summary": {
+        "clips": [
+          {
+            "clip": "clip_bend track=track_ref \"bend\" start=4 length=2 active=take_pure",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_loop track=track_vox2 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 1] rate=1 gain=1 reversed=true loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_collapsed track=track_orphan \"c.wav\" start=9 length=2 active=take_c",
+            "takes": [
+              "take_c \"c.wav\" src=[99.211, 103.211] rate=2 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#1 track=track#10 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#2 track=track#10 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#3 track=track#11 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#4 track=track#12 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#5 track=track#12 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#6 track=track#13 \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#7 track=track#13 \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#8 track=track_ref \"melody.mid\" start=0 length=7 active=take#2",
+            "takes": [
+              "take#2 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take#3 \"follow\" src=[-6, -5] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take#4 \"vox.wav · a.wav\" src=[-0.10000014305114746, 4.849999964237213] rate=1.6500001 gain=0.5 reversed=false loop=false chan=2 midi=false",
+              "take#5 \"vox.wav · Comp\" src=[3.199999749660492, 8.150000035762787] rate=1.6500001 gain=0.5 reversed=true loop=false chan=0 midi=false"
+            ]
+          }
+        ],
+        "next_track_order": 19,
+        "project_sec": 61.5,
+        "selected": [
+          "track_ref",
+          "clip#8"
+        ],
+        "tracks": null
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "2ed40321519b1abd2aae51e06020c94ce4905c51032caab4cc75bf786c6a3815",
+      "summary": null
+    },
+    {
+      "result": [
+        "clip#9"
+      ],
+      "state_blake3": "54a86256f74b1eeea5440efe48f80950b47038549cb8a1c6e77d65ed76ddc5a6",
+      "summary": {
+        "clips": [
+          {
+            "clip": "clip_bend track=track_ref \"bend\" start=4 length=2 active=take_pure",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip_loop track=track_vox2 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 1] rate=1 gain=1 reversed=true loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_collapsed track=track_orphan \"c.wav\" start=9 length=2 active=take_c",
+            "takes": [
+              "take_c \"c.wav\" src=[99.211, 103.211] rate=2 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#2 track=track#10 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#3 track=track#11 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#4 track=track#12 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#5 track=track#12 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#6 track=track#13 \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#7 track=track#13 \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#8 track=track_ref \"melody.mid\" start=0 length=7 active=take#2",
+            "takes": [
+              "take#2 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take#3 \"follow\" src=[-6, -5] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take#4 \"vox.wav · a.wav\" src=[-0.10000014305114746, 4.849999964237213] rate=1.6500001 gain=0.5 reversed=false loop=false chan=2 midi=false",
+              "take#5 \"vox.wav · Comp\" src=[3.199999749660492, 8.150000035762787] rate=1.6500001 gain=0.5 reversed=true loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#9 track=track#10 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          }
+        ],
+        "next_track_order": 19,
+        "project_sec": 61.5,
+        "selected": [
+          "track#10",
+          "clip#9"
+        ],
+        "tracks": [
+          "track_vox2 \"Vox 2\" parent=- order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#3 \"Folder\" parent=- order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f0d25e",
+          "track#4 \"A\" parent=track#3 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#d94f4a",
+          "track#5 \"B\" parent=track#3 order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#74787e",
+          "track#6 \"Late parent\" parent=- order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#4a8fd1",
+          "track#7 \"Root2\" parent=- order=3 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#7b6bc4",
+          "track_bus \"Bus\" parent=- order=4 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#2 \"Track\" parent=track_bus order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track#13 \"Ref (Copy)\" parent=track_bus order=1 muted=false solo=false volume=1 compose=false algo=VocalShifterVslib color=",
+          "track_vox \"Vox\" parent=track_bus order=2 muted=true solo=false volume=16 compose=true algo=VocalShifterVslib color=#123456",
+          "track#12 \"Vox (Copy)\" parent=track_bus order=3 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track_orphan \"Orphan\" parent=track_bus order=4 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#8 \"Bus (Copy)\" parent=- order=5 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#9 \"Track\" parent=track#8 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track#10 \"Vox\" parent=track#8 order=1 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track#11 \"Vox 2\" parent=track#8 order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track_ref \"Ref\" parent=- order=6 muted=false solo=true volume=0 compose=false algo=Unknown color=",
+          "track#1 \"Lead\" parent=- order=7 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f087b5"
+        ]
+      }
+    },
+    {
+      "result": [
+        "clip#10",
+        "clip#11"
+      ],
+      "state_blake3": "75591efa70d7e632fd74fdd0d46964d5b679d93c815320e0ffa16f9a894fb6bd",
+      "summary": {
+        "clips": [
+          {
+            "clip": "clip_loop track=track_vox2 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 1] rate=1 gain=1 reversed=true loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_collapsed track=track_orphan \"c.wav\" start=9 length=2 active=take_c",
+            "takes": [
+              "take_c \"c.wav\" src=[99.211, 103.211] rate=2 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#2 track=track#10 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#3 track=track#11 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#4 track=track#12 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#5 track=track#12 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#6 track=track#13 \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#7 track=track#13 \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#8 track=track_ref \"melody.mid\" start=0 length=7 active=take#2",
+            "takes": [
+              "take#2 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take#3 \"follow\" src=[-6, -5] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take#4 \"vox.wav · a.wav\" src=[-0.10000014305114746, 4.849999964237213] rate=1.6500001 gain=0.5 reversed=false loop=false chan=2 midi=false",
+              "take#5 \"vox.wav · Comp\" src=[3.199999749660492, 8.150000035762787] rate=1.6500001 gain=0.5 reversed=true loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#9 track=track#10 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#10 track=track_ref \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#11 track=track#1 \"pure\" start=4 length=2 active=take_pure",
+            "takes": [
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          }
+        ],
+        "next_track_order": 19,
+        "project_sec": 61.5,
+        "selected": [
+          "track_ref",
+          "clip#10"
+        ],
+        "tracks": [
+          "track_vox2 \"Vox 2\" parent=- order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#3 \"Folder\" parent=- order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f0d25e",
+          "track#4 \"A\" parent=track#3 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#d94f4a",
+          "track#5 \"B\" parent=track#3 order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#74787e",
+          "track#6 \"Late parent\" parent=- order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#4a8fd1",
+          "track#7 \"Root2\" parent=- order=3 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#7b6bc4",
+          "track_bus \"Bus\" parent=- order=4 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#2 \"Track\" parent=track_bus order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track#13 \"Ref (Copy)\" parent=track_bus order=1 muted=false solo=false volume=1 compose=false algo=VocalShifterVslib color=",
+          "track_vox \"Vox\" parent=track_bus order=2 muted=true solo=false volume=16 compose=true algo=VocalShifterVslib color=#123456",
+          "track#12 \"Vox (Copy)\" parent=track_bus order=3 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track_orphan \"Orphan\" parent=track_bus order=4 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#8 \"Bus (Copy)\" parent=- order=5 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#9 \"Track\" parent=track#8 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track#10 \"Vox\" parent=track#8 order=1 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track#11 \"Vox 2\" parent=track#8 order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track_ref \"Ref\" parent=- order=6 muted=false solo=true volume=0 compose=false algo=Unknown color=",
+          "track#1 \"Lead\" parent=- order=7 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f087b5"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "5fcd8878a598197b84d06d4ea1235d922e0af4141f1d5b1c68962fe2b599c8c9",
+      "summary": {
+        "clips": [
+          {
+            "clip": "clip_loop track=track_vox2 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 1] rate=1 gain=1 reversed=true loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip_collapsed track=track_orphan \"c.wav\" start=9 length=2 active=take_c",
+            "takes": [
+              "take_c \"c.wav\" src=[99.211, 103.211] rate=2 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#3 track=track#11 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#4 track=track#12 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#5 track=track#12 \"vox.wav\" start=1 length=3 active=take_a",
+            "takes": [
+              "take_a \"a.wav\" src=[1.549999713897705, 6.5] rate=1.1 gain=1 reversed=true loop=false chan=0 midi=false",
+              "take_b \"b.wav\" src=[1, 5.049999892711639] rate=0.9 gain=1 reversed=false loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#6 track=track#13 \"melody.mid\" start=0 length=4 active=clip_ref_take_1",
+            "takes": [
+              "clip_ref_take_1 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#7 track=track#13 \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#8 track=track_ref \"melody.mid\" start=0 length=7 active=take#2",
+            "takes": [
+              "take#2 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take#3 \"follow\" src=[-6, -5] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take#4 \"vox.wav · a.wav\" src=[-0.10000014305114746, 4.849999964237213] rate=1.6500001 gain=0.5 reversed=false loop=false chan=2 midi=false",
+              "take#5 \"vox.wav · Comp\" src=[3.199999749660492, 8.150000035762787] rate=1.6500001 gain=0.5 reversed=true loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#9 track=track#10 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#10 track=track_ref \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#11 track=track#1 \"pure\" start=4 length=2 active=take_pure",
+            "takes": [
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          }
+        ],
+        "next_track_order": 19,
+        "project_sec": 61.5,
+        "selected": [
+          "track_ref",
+          "clip#10"
+        ],
+        "tracks": null
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "fc640bac8f6205bd8b2af49e97e86c81f7022f44aea3ccba3f3684c6b7cfd382",
+      "summary": {
+        "clips": [
+          {
+            "clip": "clip_loop track=track_vox2 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 1] rate=1 gain=1 reversed=true loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#3 track=track#11 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#8 track=track_ref \"melody.mid\" start=0 length=7 active=take#2",
+            "takes": [
+              "take#2 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take#3 \"follow\" src=[-6, -5] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take#4 \"vox.wav · a.wav\" src=[-0.10000014305114746, 4.849999964237213] rate=1.6500001 gain=0.5 reversed=false loop=false chan=2 midi=false",
+              "take#5 \"vox.wav · Comp\" src=[3.199999749660492, 8.150000035762787] rate=1.6500001 gain=0.5 reversed=true loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#9 track=track#10 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#10 track=track_ref \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#11 track=track#1 \"pure\" start=4 length=2 active=take_pure",
+            "takes": [
+              "take_pure \"pure\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          }
+        ],
+        "next_track_order": 13,
+        "project_sec": 61.5,
+        "selected": [
+          "track_ref",
+          "clip#10"
+        ],
+        "tracks": [
+          "track_vox2 \"Vox 2\" parent=- order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#3 \"Folder\" parent=- order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f0d25e",
+          "track#4 \"A\" parent=track#3 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#d94f4a",
+          "track#5 \"B\" parent=track#3 order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#74787e",
+          "track#6 \"Late parent\" parent=- order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#4a8fd1",
+          "track#7 \"Root2\" parent=- order=3 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#7b6bc4",
+          "track#8 \"Bus (Copy)\" parent=- order=4 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#9 \"Track\" parent=track#8 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track#10 \"Vox\" parent=track#8 order=1 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track#11 \"Vox 2\" parent=track#8 order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track_ref \"Ref\" parent=- order=5 muted=false solo=true volume=0 compose=false algo=Unknown color=",
+          "track#1 \"Lead\" parent=- order=6 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f087b5"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "131324eea5ed3d36b80880976fc20c05608dfc06bec6cb1170cdde7917410a57",
+      "summary": {
+        "clips": [
+          {
+            "clip": "clip_loop track=track_vox2 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 1] rate=1 gain=1 reversed=true loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#3 track=track#11 \"loop.wav\" start=0 length=8 active=take_loop",
+            "takes": [
+              "take_loop \"loop.wav\" src=[3, 5] rate=1 gain=1 reversed=false loop=true chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#8 track=track_ref \"melody.mid\" start=0 length=7 active=take#2",
+            "takes": [
+              "take#2 \"melody.mid\" src=[0, 4] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take#3 \"follow\" src=[-6, -5] rate=1 gain=1 reversed=false loop=false chan=0 midi=true",
+              "take#4 \"vox.wav · a.wav\" src=[-0.10000014305114746, 4.849999964237213] rate=1.6500001 gain=0.5 reversed=false loop=false chan=2 midi=false",
+              "take#5 \"vox.wav · Comp\" src=[3.199999749660492, 8.150000035762787] rate=1.6500001 gain=0.5 reversed=true loop=false chan=0 midi=false"
+            ]
+          },
+          {
+            "clip": "clip#9 track=track#10 \"follow\" start=6 length=1 active=take_follow",
+            "takes": [
+              "take_follow \"\" src=[0, 1] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          },
+          {
+            "clip": "clip#10 track=track_ref \"bend\" start=4 length=2 active=take_bend",
+            "takes": [
+              "take_bend \"bend take\" src=[0, 2] rate=1 gain=1 reversed=false loop=false chan=0 midi=true"
+            ]
+          }
+        ],
+        "next_track_order": 12,
+        "project_sec": 61.5,
+        "selected": [
+          "track_ref",
+          "clip#10"
+        ],
+        "tracks": [
+          "track_vox2 \"Vox 2\" parent=- order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track#3 \"Folder\" parent=- order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#f0d25e",
+          "track#4 \"A\" parent=track#3 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#d94f4a",
+          "track#5 \"B\" parent=track#3 order=1 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#74787e",
+          "track#6 \"Late parent\" parent=- order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#4a8fd1",
+          "track#7 \"Root2\" parent=- order=3 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#7b6bc4",
+          "track#8 \"Bus (Copy)\" parent=- order=4 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#cf6f2e",
+          "track#9 \"Track\" parent=track#8 order=0 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=#b845a5",
+          "track#10 \"Vox\" parent=track#8 order=1 muted=false solo=false volume=0.5 compose=false algo=Unknown color=",
+          "track#11 \"Vox 2\" parent=track#8 order=2 muted=false solo=false volume=1 compose=false algo=NsfHifiganOnnx color=",
+          "track_ref \"Ref\" parent=- order=5 muted=false solo=true volume=0 compose=false algo=Unknown color="
+        ]
+      }
+    }
+  ]
+}
