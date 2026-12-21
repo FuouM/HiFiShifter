@@ -1,0 +1,1606 @@
+{
+  "script": [
+    {
+      "count": 4,
+      "op": "get",
+      "param": "volume",
+      "start": 0,
+      "track": "track_bus"
+    },
+    {
+      "binary": true,
+      "count": 3,
+      "op": "get",
+      "param": "hifigan_volume",
+      "start": 0,
+      "track": "track_vox"
+    },
+    {
+      "count": 3,
+      "op": "get",
+      "param": "hifigan_tension",
+      "start": 1,
+      "stride": 2,
+      "track": "track_ref"
+    },
+    {
+      "count": 3,
+      "op": "get",
+      "param": "tension",
+      "start": 0,
+      "track": "track_ref"
+    },
+    {
+      "count": 3,
+      "op": "get",
+      "param": "pitch",
+      "start": 0,
+      "track": "track_ref"
+    },
+    {
+      "count": 3,
+      "op": "get",
+      "param": "pitch",
+      "start": 0,
+      "track": "track_bus"
+    },
+    {
+      "count": 3,
+      "op": "get",
+      "param": "volume",
+      "start": 5,
+      "track": "missing"
+    },
+    {
+      "count": 2,
+      "op": "get",
+      "param": "breath_gain",
+      "start": 0,
+      "track": "track_orphan"
+    },
+    {
+      "count": 2,
+      "op": "get",
+      "param": "breath_gain",
+      "sentinel": true,
+      "start": 0,
+      "track": "track_vox2"
+    },
+    {
+      "op": "set",
+      "param": "volume",
+      "start": 2,
+      "track": "track_vox",
+      "values": [
+        0.5,
+        3.0,
+        -1.0,
+        "nan",
+        1.25
+      ]
+    },
+    {
+      "count": 8,
+      "op": "get",
+      "param": "volume",
+      "start": 0,
+      "track": "track_bus"
+    },
+    {
+      "checkpoint": false,
+      "op": "set",
+      "param": "volume",
+      "present": [
+        true,
+        false
+      ],
+      "start": 0,
+      "track": "track_bus",
+      "values": [
+        0.1,
+        0.2,
+        0.3
+      ]
+    },
+    {
+      "op": "set",
+      "param": "tension",
+      "start": 0,
+      "track": "track_ref",
+      "values": [
+        50.0,
+        150.0,
+        -250.0,
+        7.0
+      ]
+    },
+    {
+      "op": "set",
+      "param": "tension",
+      "start": 0,
+      "track": "track_ref",
+      "values": [
+        12.5,
+        "inf"
+      ]
+    },
+    {
+      "binary": true,
+      "count": 4,
+      "op": "get",
+      "param": "tension",
+      "start": 0,
+      "track": "track_ref"
+    },
+    {
+      "op": "set",
+      "param": "pitch",
+      "start": 0,
+      "track": "track_ref",
+      "values": [
+        0.0,
+        200.0,
+        0.5
+      ]
+    },
+    {
+      "count": 3,
+      "op": "get",
+      "param": "pitch",
+      "start": 0,
+      "track": "track_ref"
+    },
+    {
+      "op": "set",
+      "param": "pitch",
+      "start": 1,
+      "track": "track_bus",
+      "values": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "op": "set",
+      "param": "pitch",
+      "present": [
+        false
+      ],
+      "start": 1,
+      "track": "track_bus",
+      "values": [
+        64.0
+      ]
+    },
+    {
+      "op": "set",
+      "param": "dyn",
+      "present": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "start": 1,
+      "track": "track_vox",
+      "values": [
+        0.5,
+        -0.3,
+        1.5,
+        "nan"
+      ]
+    },
+    {
+      "op": "set",
+      "param": "dyn",
+      "present": [
+        false,
+        true
+      ],
+      "start": 3,
+      "track": "track_vox",
+      "values": [
+        0.25,
+        0.75
+      ]
+    },
+    {
+      "op": "set",
+      "param": "breath_gain",
+      "start": 1,
+      "track": "track_vox",
+      "values": [
+        0.5
+      ]
+    },
+    {
+      "op": "set",
+      "param": "breath_gain",
+      "start": 2,
+      "track": "track_ref",
+      "values": [
+        0.5
+      ]
+    },
+    {
+      "op": "set",
+      "param": "child_formant_offset_cents@track_vox",
+      "start": 0,
+      "track": "track_bus",
+      "values": [
+        3000.0,
+        -2500.0,
+        100.0
+      ]
+    },
+    {
+      "op": "set",
+      "param": "child_pitch_offset_cents@track_vox",
+      "start": 2,
+      "track": "track_bus",
+      "values": [
+        3000.0
+      ]
+    },
+    {
+      "op": "set",
+      "param": "child_formant_offset_cents@track_orphan",
+      "present": [
+        false
+      ],
+      "start": 1,
+      "track": "track_ref",
+      "values": [
+        5000.0
+      ]
+    },
+    {
+      "count": 4,
+      "op": "get",
+      "param": "child_formant_offset_cents@track_vox",
+      "start": 0,
+      "track": "track_bus"
+    },
+    {
+      "count": 4,
+      "op": "get",
+      "param": "child_pitch_offset_cents@track_vox",
+      "start": 0,
+      "stride": 3,
+      "track": "track_bus"
+    },
+    {
+      "op": "set",
+      "param": "child_formant_offset_cents@",
+      "start": 0,
+      "track": "track_ref",
+      "values": [
+        5000.0
+      ]
+    },
+    {
+      "op": "set",
+      "param": "volume",
+      "start": 0,
+      "track": "track_ref",
+      "values": [
+        1.0000001,
+        0.999999,
+        1.0
+      ]
+    },
+    {
+      "count": 3,
+      "op": "get",
+      "param": "volume",
+      "start": 0,
+      "stride": 0,
+      "track": "track_ref"
+    },
+    {
+      "op": "set",
+      "param": "tension",
+      "start": 1000000,
+      "track": "track_ref",
+      "values": [
+        5.0
+      ]
+    },
+    {
+      "op": "set",
+      "param": "hifigan_volume",
+      "start": 0,
+      "track": "track_vox",
+      "values": [
+        3.0,
+        -1.0
+      ]
+    },
+    {
+      "count": 0,
+      "op": "restore",
+      "param": "tension",
+      "start": 0,
+      "track": "track_ref"
+    },
+    {
+      "op": "set",
+      "param": "volume",
+      "start": 0,
+      "track": "missing",
+      "values": [
+        1.0
+      ]
+    },
+    {
+      "count": 3,
+      "op": "get",
+      "param": "breath_gain",
+      "start": 0,
+      "track": "ghost"
+    },
+    {
+      "op": "set",
+      "param": "breath_gain",
+      "present": [
+        true,
+        false
+      ],
+      "start": 1,
+      "track": "ghost",
+      "values": [
+        0.5,
+        0.25
+      ]
+    },
+    {
+      "count": 4,
+      "op": "get",
+      "param": "breath_gain",
+      "start": 0,
+      "track": "ghost"
+    },
+    {
+      "count": 1,
+      "op": "restore",
+      "param": "breath_gain",
+      "start": 1,
+      "track": "ghost"
+    },
+    {
+      "count": 4,
+      "op": "get",
+      "param": "breath_gain",
+      "start": 0,
+      "track": "ghost"
+    },
+    {
+      "count": 2,
+      "op": "restore",
+      "param": "tension",
+      "start": 1,
+      "track": "track_ref"
+    },
+    {
+      "count": 3,
+      "op": "restore",
+      "param": "dyn",
+      "start": 0,
+      "track": "track_vox"
+    },
+    {
+      "checkpoint": false,
+      "count": 100,
+      "op": "restore",
+      "param": "volume",
+      "start": 3,
+      "track": "track_vox"
+    },
+    {
+      "count": 1,
+      "op": "restore",
+      "param": "child_formant_offset_cents@track_vox",
+      "start": 1,
+      "track": "track_bus"
+    },
+    {
+      "count": 5,
+      "op": "restore",
+      "param": "breath_gain",
+      "start": 0,
+      "track": "track_vox"
+    },
+    {
+      "count": 2,
+      "op": "restore",
+      "param": "pitch",
+      "start": 0,
+      "track": "track_ref"
+    },
+    {
+      "count": 2,
+      "op": "restore",
+      "param": "pitch",
+      "start": 0,
+      "track": "track_bus"
+    },
+    {
+      "count": 2,
+      "op": "restore",
+      "param": "pitch",
+      "start": 0,
+      "track": "missing"
+    },
+    {
+      "count": 8,
+      "op": "get",
+      "param": "volume",
+      "start": 0,
+      "track": "track_bus"
+    },
+    {
+      "op": "static_get",
+      "param": "formant",
+      "track": "track_ref"
+    },
+    {
+      "op": "static_get",
+      "param": "synth_mode",
+      "track": "track_vox"
+    },
+    {
+      "op": "static_set",
+      "param": "synth_mode",
+      "track": "track_vox",
+      "value": 2.0
+    },
+    {
+      "op": "static_get",
+      "param": "synth_mode",
+      "track": "track_bus"
+    },
+    {
+      "checkpoint": false,
+      "op": "static_set",
+      "param": "formant",
+      "track": "track_ref",
+      "value": -0.5
+    },
+    {
+      "op": "static_set",
+      "param": "formant",
+      "track": "missing",
+      "value": 1.0
+    },
+    {
+      "op": "static_get",
+      "param": "formant",
+      "track": "missing"
+    }
+  ],
+  "trace": [
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "authority_revision": 0,
+          "baseline_revision": 0,
+          "edit": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "edited": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "frame_period_ms": 5.0,
+          "geometry_revision": 0,
+          "geometry_signature": "0636c70d8453ce4e5ca7f244da39025a6ab7f0bc6e60da4b22d73df31f27900b",
+          "ok": true,
+          "orig": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "param": "volume",
+          "reference_kind": "default_value",
+          "root_track_id": "track_bus",
+          "start_frame": 0
+        }
+      },
+      "state_blake3": "3bffe56efb168ba3035e15901e28197e57d68de3b48a72a6f1d7912a2db33b77",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "authority_revision": 0,
+          "baseline_revision": 0,
+          "binary": "UEZCMgMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+          "edit": [],
+          "frame_period_ms": 5.0,
+          "geometry_revision": 0,
+          "geometry_signature": "0636c70d8453ce4e5ca7f244da39025a6ab7f0bc6e60da4b22d73df31f27900b",
+          "ok": true,
+          "orig": [],
+          "param": "hifigan_volume",
+          "reference_kind": "default_value",
+          "root_track_id": "track_bus",
+          "start_frame": 0
+        }
+      },
+      "state_blake3": "3bffe56efb168ba3035e15901e28197e57d68de3b48a72a6f1d7912a2db33b77",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "authority_revision": 0,
+          "baseline_revision": 0,
+          "edit": [
+            0.0005000000237487257,
+            0.0,
+            0.0
+          ],
+          "edited": [
+            true,
+            false,
+            false
+          ],
+          "frame_period_ms": 5.0,
+          "geometry_revision": 0,
+          "geometry_signature": "8ad5545592590664ebb282ef8d611993147c40ce0a0e04121bd2ea653a5a5ddf",
+          "ok": true,
+          "orig": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "param": "hifigan_tension",
+          "reference_kind": "default_value",
+          "root_track_id": "track_ref",
+          "start_frame": 1
+        }
+      },
+      "state_blake3": "3588ab272f9d68c25bbc306969ab0bba7da324a0facf881f095427c4339da86e",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "authority_revision": 0,
+          "baseline_revision": 0,
+          "edit": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "edited": [
+            false,
+            false,
+            false
+          ],
+          "frame_period_ms": 5.0,
+          "geometry_revision": 0,
+          "geometry_signature": "8ad5545592590664ebb282ef8d611993147c40ce0a0e04121bd2ea653a5a5ddf",
+          "ok": true,
+          "orig": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "param": "tension",
+          "reference_kind": "default_value",
+          "root_track_id": "track_ref",
+          "start_frame": 0
+        }
+      },
+      "state_blake3": "3588ab272f9d68c25bbc306969ab0bba7da324a0facf881f095427c4339da86e",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "authority_revision": 0,
+          "baseline_revision": 0,
+          "edit": [],
+          "frame_period_ms": 5.0,
+          "geometry_revision": 0,
+          "ok": true,
+          "orig": [],
+          "param": "pitch",
+          "pitch_edit_user_modified": false,
+          "reference_kind": "source_curve",
+          "root_track_id": "track_ref",
+          "start_frame": 0
+        }
+      },
+      "state_blake3": "3588ab272f9d68c25bbc306969ab0bba7da324a0facf881f095427c4339da86e",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "authority_revision": 0,
+          "baseline_revision": 0,
+          "edit": [],
+          "frame_period_ms": 5.0,
+          "geometry_revision": 0,
+          "ok": true,
+          "orig": [],
+          "param": "pitch",
+          "pitch_edit_user_modified": false,
+          "reference_kind": "source_curve",
+          "root_track_id": "track_bus",
+          "start_frame": 0
+        }
+      },
+      "state_blake3": "3588ab272f9d68c25bbc306969ab0bba7da324a0facf881f095427c4339da86e",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "authority_revision": 0,
+          "baseline_revision": 0,
+          "edit": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "edited": [
+            false,
+            false,
+            false
+          ],
+          "frame_period_ms": 5.0,
+          "geometry_revision": 0,
+          "geometry_signature": "74936b0b201ca3ba34f0b046318ffd7d015b005a31552e7ba3b8fa33191cbbe7",
+          "ok": true,
+          "orig": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "param": "volume",
+          "reference_kind": "default_value",
+          "root_track_id": "missing",
+          "start_frame": 5
+        }
+      },
+      "state_blake3": "3b914c96f5a58388839ed4854f1a1600fdc037be3881e25f0a702f29757b6449",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "authority_revision": 0,
+          "baseline_revision": 0,
+          "edit": [
+            1.0,
+            1.0
+          ],
+          "edited": [
+            false,
+            false
+          ],
+          "frame_period_ms": 5.0,
+          "geometry_revision": 0,
+          "geometry_signature": "b571f0b174136ae5bae5f87cedb7a106885e51a26ed9cb67163ffe885488edc6",
+          "ok": true,
+          "orig": [
+            1.0,
+            1.0
+          ],
+          "param": "breath_gain",
+          "reference_kind": "default_value",
+          "root_track_id": "track_orphan",
+          "start_frame": 0
+        }
+      },
+      "state_blake3": "054ef873b340d7810b7caf473235fda22626cf0ed65402a8d492da139fb0ed5d",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "authority_revision": 0,
+          "baseline_revision": 0,
+          "edit": [
+            1.0,
+            1.0
+          ],
+          "edited": [
+            false,
+            false
+          ],
+          "frame_period_ms": 5.0,
+          "geometry_revision": 0,
+          "geometry_signature": "0636c70d8453ce4e5ca7f244da39025a6ab7f0bc6e60da4b22d73df31f27900b",
+          "ok": true,
+          "orig": [
+            1.0,
+            1.0
+          ],
+          "param": "breath_gain",
+          "reference_kind": "default_value",
+          "root_track_id": "track_bus",
+          "start_frame": 0
+        }
+      },
+      "state_blake3": "054ef873b340d7810b7caf473235fda22626cf0ed65402a8d492da139fb0ed5d",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "e0f8f8c35c0fbaecd2939ea61fdfc58ef07927fa46a4d883cbe530e83e2c1fe4",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "authority_revision": 2,
+          "baseline_revision": 0,
+          "edit": [
+            1.0,
+            1.0,
+            0.5,
+            2.0,
+            0.0,
+            1.0,
+            1.25,
+            1.0
+          ],
+          "edited": [
+            false,
+            false,
+            true,
+            true,
+            true,
+            false,
+            true,
+            false
+          ],
+          "frame_period_ms": 5.0,
+          "geometry_revision": 0,
+          "geometry_signature": "0636c70d8453ce4e5ca7f244da39025a6ab7f0bc6e60da4b22d73df31f27900b",
+          "ok": true,
+          "orig": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "param": "volume",
+          "reference_kind": "default_value",
+          "root_track_id": "track_bus",
+          "start_frame": 0
+        }
+      },
+      "state_blake3": "e0f8f8c35c0fbaecd2939ea61fdfc58ef07927fa46a4d883cbe530e83e2c1fe4",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "27a53f6187d2502318af4fa991851e7f6f5e3cbeb63bf1cb63161d45b89790d2",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "482d701ef03b2eb00f7c82e3a2a784860ea833073f114bf49c13432e297055d8",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "4fadff02e58ea03effdaa4a7231263dfe29be48e195f9c277de3329a44456af4",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "authority_revision": 7,
+          "baseline_revision": 0,
+          "binary": "UEZCMgQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEhBAAAAAAAAyMIAAOBAAQABAQ==",
+          "edit": [],
+          "frame_period_ms": 5.0,
+          "geometry_revision": 0,
+          "geometry_signature": "8ad5545592590664ebb282ef8d611993147c40ce0a0e04121bd2ea653a5a5ddf",
+          "ok": true,
+          "orig": [],
+          "param": "tension",
+          "reference_kind": "default_value",
+          "root_track_id": "track_ref",
+          "start_frame": 0
+        }
+      },
+      "state_blake3": "4fadff02e58ea03effdaa4a7231263dfe29be48e195f9c277de3329a44456af4",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "45874245085b642ec3aa71f96f9c12e627fa1696ccb9ba405f7a53aba90a6a9f",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "authority_revision": 9,
+          "baseline_revision": 0,
+          "edit": [],
+          "frame_period_ms": 5.0,
+          "geometry_revision": 0,
+          "ok": true,
+          "orig": [],
+          "param": "pitch",
+          "pitch_edit_user_modified": true,
+          "reference_kind": "source_curve",
+          "root_track_id": "track_ref",
+          "start_frame": 0
+        }
+      },
+      "state_blake3": "45874245085b642ec3aa71f96f9c12e627fa1696ccb9ba405f7a53aba90a6a9f",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "45874245085b642ec3aa71f96f9c12e627fa1696ccb9ba405f7a53aba90a6a9f",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "45874245085b642ec3aa71f96f9c12e627fa1696ccb9ba405f7a53aba90a6a9f",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "93b2333c0d3fa0db6741a4e9d4256e640f631f4e86c78bced1540a143a8ebc5b",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "b023a2059191e79636468c6d6d97d9f31db495f2bcdc9d4fbb08c10d1639be1a",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "71ce86895252e3ffb7225686f953fc20a5a8a5a04f483fcd5bad3b5f8a4ad542",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "50a3512ac86308ee12da68df0aa8e7793fd13be07808bfbf2b1b9d902947ecf7",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "078bfec7e18e62ff7f1167904cc09c5060fff9a3c5f0df945abbaf6fc4b28b13",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "6ee192d6965d0affdf7b0e3f2fe3a26905d7827f782de5f8483ee490ec6a901e",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "be6e2998ba724d593369d9b18086ef37bdce91a1b515c3543b60a5e0d176475b",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "authority_revision": 27,
+          "baseline_revision": 0,
+          "edit": [
+            2400.0,
+            -2400.0,
+            100.0,
+            0.0
+          ],
+          "edited": [
+            true,
+            true,
+            true,
+            false
+          ],
+          "frame_period_ms": 5.0,
+          "geometry_revision": 0,
+          "geometry_signature": "0636c70d8453ce4e5ca7f244da39025a6ab7f0bc6e60da4b22d73df31f27900b",
+          "ok": true,
+          "orig": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "param": "child_formant_offset_cents@track_vox",
+          "reference_kind": "default_value",
+          "root_track_id": "track_bus",
+          "start_frame": 0
+        }
+      },
+      "state_blake3": "be6e2998ba724d593369d9b18086ef37bdce91a1b515c3543b60a5e0d176475b",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "authority_revision": 27,
+          "baseline_revision": 0,
+          "edit": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "edited": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "frame_period_ms": 5.0,
+          "geometry_revision": 0,
+          "geometry_signature": "0636c70d8453ce4e5ca7f244da39025a6ab7f0bc6e60da4b22d73df31f27900b",
+          "ok": true,
+          "orig": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "param": "child_pitch_offset_cents@track_vox",
+          "reference_kind": "default_value",
+          "root_track_id": "track_bus",
+          "start_frame": 0
+        }
+      },
+      "state_blake3": "be6e2998ba724d593369d9b18086ef37bdce91a1b515c3543b60a5e0d176475b",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "7f9ea59970aa7927d2eb0aca50100b3b159bac862159d1d93b97da92125f3a6f",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "b15da170b3199412696e4d475357d60280eec6359a948fea369da34c181456bf",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "authority_revision": 31,
+          "baseline_revision": 0,
+          "edit": [
+            1.0000001192092896,
+            0.9999989867210388,
+            1.0
+          ],
+          "edited": [
+            false,
+            true,
+            false
+          ],
+          "frame_period_ms": 5.0,
+          "geometry_revision": 0,
+          "geometry_signature": "8ad5545592590664ebb282ef8d611993147c40ce0a0e04121bd2ea653a5a5ddf",
+          "ok": true,
+          "orig": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "param": "volume",
+          "reference_kind": "default_value",
+          "root_track_id": "track_ref",
+          "start_frame": 0
+        }
+      },
+      "state_blake3": "b15da170b3199412696e4d475357d60280eec6359a948fea369da34c181456bf",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "b15da170b3199412696e4d475357d60280eec6359a948fea369da34c181456bf",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "5ef9d760c6ce41d10eb47c88d061b0191d924eac16993e575c4cb14ad7eb0fc3",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_restore"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "c718da9cadb929ef6e3c9fcbd36a45ec9b0262feea2455596512f1099c39c23a",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "862b92992757fa10fa55df65436604a9ef83b8ea9e230af833810313ae5f0868",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "authority_revision": 39,
+          "baseline_revision": 0,
+          "edit": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "edited": [
+            false,
+            false,
+            false
+          ],
+          "frame_period_ms": 5.0,
+          "geometry_revision": 0,
+          "geometry_signature": "74936b0b201ca3ba34f0b046318ffd7d015b005a31552e7ba3b8fa33191cbbe7",
+          "ok": true,
+          "orig": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "param": "breath_gain",
+          "reference_kind": "default_value",
+          "root_track_id": "ghost",
+          "start_frame": 0
+        }
+      },
+      "state_blake3": "7dc757f9635cfead87272ad66dbdd81fc185af10b3c5a647f8cf20f5f11739e3",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_curve"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "7fe3b750bb03eccc3016af7919123124abda725a352b869738bd9bf420daf9b1",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "authority_revision": 41,
+          "baseline_revision": 0,
+          "edit": [
+            0.0,
+            0.5,
+            0.0,
+            1.0
+          ],
+          "edited": [
+            true,
+            true,
+            true,
+            false
+          ],
+          "frame_period_ms": 5.0,
+          "geometry_revision": 0,
+          "geometry_signature": "74936b0b201ca3ba34f0b046318ffd7d015b005a31552e7ba3b8fa33191cbbe7",
+          "ok": true,
+          "orig": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "param": "breath_gain",
+          "reference_kind": "default_value",
+          "root_track_id": "ghost",
+          "start_frame": 0
+        }
+      },
+      "state_blake3": "7fe3b750bb03eccc3016af7919123124abda725a352b869738bd9bf420daf9b1",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_restore"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "50d1e5df9d3db6eb4db4573df5718aab3be3a3cd86600e583d6843044c94b09c",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "authority_revision": 43,
+          "baseline_revision": 0,
+          "edit": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "edited": [
+            true,
+            true,
+            true,
+            false
+          ],
+          "frame_period_ms": 5.0,
+          "geometry_revision": 0,
+          "geometry_signature": "74936b0b201ca3ba34f0b046318ffd7d015b005a31552e7ba3b8fa33191cbbe7",
+          "ok": true,
+          "orig": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "param": "breath_gain",
+          "reference_kind": "default_value",
+          "root_track_id": "ghost",
+          "start_frame": 0
+        }
+      },
+      "state_blake3": "50d1e5df9d3db6eb4db4573df5718aab3be3a3cd86600e583d6843044c94b09c",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_restore"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "59deed914f43cbf012841e257ead8e772ae0d6c35cb49b2db9cf278a8597d304",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_restore"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "a5a4581543a346fa338b75445bac49692597e76e6f673ec78558c2e5b01bde89",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "41fda24311fbc0b6d6169605c2cad4e88a9b1dad29975e83094ea33151a26d98",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_restore"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "abd86a4d5b1f02c6a731386b87c92baf6aa421326742a587582a66652e50ccd1",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_restore"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "1632148f353b6d073a65fd663d76433d84a7f118fd828a1c4445fe0e4863e340",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_restore"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "7add6fdf05aa3d8a5339a89d75ca17af101c2c067c4d8584089136a492ef57b8",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_restore"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "7add6fdf05aa3d8a5339a89d75ca17af101c2c067c4d8584089136a492ef57b8",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_restore"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "7add6fdf05aa3d8a5339a89d75ca17af101c2c067c4d8584089136a492ef57b8",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "authority_revision": 58,
+          "baseline_revision": 0,
+          "edit": [
+            0.10000000149011612,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "edited": [
+            true,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "frame_period_ms": 5.0,
+          "geometry_revision": 0,
+          "geometry_signature": "0636c70d8453ce4e5ca7f244da39025a6ab7f0bc6e60da4b22d73df31f27900b",
+          "ok": true,
+          "orig": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "param": "volume",
+          "reference_kind": "default_value",
+          "root_track_id": "track_bus",
+          "start_frame": 0
+        }
+      },
+      "state_blake3": "7add6fdf05aa3d8a5339a89d75ca17af101c2c067c4d8584089136a492ef57b8",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "ok": true,
+          "param": "formant",
+          "root_track_id": "track_ref",
+          "value": 0.25
+        }
+      },
+      "state_blake3": "7add6fdf05aa3d8a5339a89d75ca17af101c2c067c4d8584089136a492ef57b8",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "ok": true,
+          "param": "synth_mode",
+          "root_track_id": "track_bus",
+          "value": 0.0
+        }
+      },
+      "state_blake3": "7add6fdf05aa3d8a5339a89d75ca17af101c2c067c4d8584089136a492ef57b8",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_static"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "563e8e44e85cf020b242f4c82b483e936e7f99d7a8369ab929f450b2f564284a",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "ok": true,
+          "param": "synth_mode",
+          "root_track_id": "track_bus",
+          "value": 2.0
+        }
+      },
+      "state_blake3": "563e8e44e85cf020b242f4c82b483e936e7f99d7a8369ab929f450b2f564284a",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "6721dcff64f3ffde4d000c63188084438f48cee63f7ed2e25a276cab3a44971f",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 1,
+        "history": [
+          "param_static"
+        ],
+        "result": {
+          "ok": true
+        }
+      },
+      "state_blake3": "ad222aab3b1192f7ce06c9a9115bd94533d0329ba439df91da16efd3760d9491",
+      "summary": null
+    },
+    {
+      "result": {
+        "dirty": 0,
+        "history": [],
+        "result": {
+          "ok": true,
+          "param": "formant",
+          "root_track_id": "missing",
+          "value": 1.0
+        }
+      },
+      "state_blake3": "ad222aab3b1192f7ce06c9a9115bd94533d0329ba439df91da16efd3760d9491",
+      "summary": null
+    }
+  ]
+}
