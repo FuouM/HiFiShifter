@@ -1,0 +1,499 @@
+{
+  "script": [
+    {
+      "mode": "reaper_paste",
+      "op": "params",
+      "params": {
+        "track_new": {
+          "extra_curves": {
+            "pan": [
+              0.1
+            ]
+          }
+        },
+        "track_ref": {
+          "extra_curves": {
+            "pan": [
+              0.0,
+              0.0,
+              0.5,
+              -0.25,
+              0.0
+            ],
+            "volume": [
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "pending_pitch_offset": null
+        },
+        "track_vox": {
+          "extra_curves": {
+            "volume": [
+              1.0,
+              0.5,
+              0.75
+            ]
+          }
+        }
+      }
+    },
+    {
+      "mode": "vocalshifter_paste",
+      "op": "params",
+      "params": {
+        "track_bus": {
+          "extra_curves": {
+            "breath_gain": [
+              1.0,
+              0.0
+            ],
+            "dyn": [
+              -1.0,
+              0.5,
+              -1.0,
+              0.25
+            ],
+            "tension": [
+              0.0,
+              0.0,
+              0.3
+            ]
+          },
+          "extra_params": {
+            "formant": 0.5,
+            "x": 1.0
+          },
+          "pitch_edit": [
+            70.0,
+            0.0,
+            71.0,
+            -1.0,
+            72.5
+          ],
+          "pitch_edit_user_modified": true
+        },
+        "track_ref": {
+          "extra_curves": {
+            "dyn": [
+              0.5
+            ]
+          },
+          "pitch_edit": [
+            60.0
+          ],
+          "pitch_edit_user_modified": false
+        },
+        "track_vs": {
+          "pitch_edit": [
+            61.0
+          ]
+        }
+      }
+    },
+    {
+      "mode": "reaper_paste",
+      "op": "params",
+      "params": {
+        "track_new": {
+          "extra_curves": {
+            "breath_gain": [
+              0.3
+            ]
+          }
+        }
+      }
+    },
+    {
+      "mode": "vocalshifter_paste",
+      "op": "params",
+      "params": {
+        "track_bus": {
+          "extra_curves": {
+            "volume": [
+              1.0,
+              1.0,
+              0.2
+            ]
+          },
+          "pitch_edit": [
+            80.0,
+            81.0,
+            0.0,
+            82.0
+          ],
+          "pitch_edit_user_modified": true
+        },
+        "track_new": {
+          "extra_curves": {
+            "breath_gain": [
+              1.0,
+              0.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "mode": "replace",
+      "op": "params",
+      "params": {
+        "track_vox2": {
+          "extra_curves": {
+            "pan": [
+              0.3
+            ]
+          }
+        }
+      }
+    },
+    {
+      "asPitchSource": false,
+      "op": "rpp"
+    },
+    {
+      "op": "select",
+      "playhead": 4.25,
+      "track": "track_vox"
+    },
+    {
+      "asPitchSource": false,
+      "op": "paste",
+      "text": "<ITEM\nPOSITION 2\nLENGTH 1.5\nNAME \"vox\"\n<SOURCE WAVE\nFILE \"<fixtures>/ts-port/reaper/media/vox.wav\"\n>\n<PITCHENV\nACT 1 -1\nPT 0 1.5 0\nPT 1 -0.5 0\n>\n>\n<ENVSEG PANENV2\nSEG_RANGE 2 3.5 0 3\nPT 2 0.5 0\nPT 3 -0.25 0\n>\n<ENVSEG VOLENV2\nSEG_RANGE 2 3.5 0 3\nPT 2 0.25 0\n>\nTRACKSKIP 1 1\n<ITEM\nPOSITION 2.5\nLENGTH 1\n<SOURCE MIDI\nHASDATA 1 960 QN\nE 0 90 3c 64\nE 960 80 3c 00\n>\n>\n"
+    },
+    {
+      "op": "select",
+      "playhead": 70.25,
+      "track": "track_gone"
+    },
+    {
+      "asPitchSource": true,
+      "op": "paste",
+      "text": "<ITEM\nPOSITION 2\nLENGTH 1.5\nNAME \"vox\"\n<SOURCE WAVE\nFILE \"<fixtures>/ts-port/reaper/media/vox.wav\"\n>\n<PITCHENV\nACT 1 -1\nPT 0 1.5 0\nPT 1 -0.5 0\n>\n>\n<ENVSEG PANENV2\nSEG_RANGE 2 3.5 0 3\nPT 2 0.5 0\nPT 3 -0.25 0\n>\n<ENVSEG VOLENV2\nSEG_RANGE 2 3.5 0 3\nPT 2 0.25 0\n>\nTRACKSKIP 1 1\n<ITEM\nPOSITION 2.5\nLENGTH 1\n<SOURCE MIDI\nHASDATA 1 960 QN\nE 0 90 3c 64\nE 960 80 3c 00\n>\n>\n"
+    },
+    {
+      "op": "select",
+      "playhead": 1.5,
+      "track": "track_vox"
+    },
+    {
+      "asPitchSource": false,
+      "op": "paste",
+      "text": "<TRACK\nNAME pasted\n<ITEM\nPOSITION 0.5\nLENGTH 1\n<SOURCE WAVE\nFILE \"<fixtures>/ts-port/reaper/media/stereo.wav\"\n>\n<PITCHENV\nACT 1 -1\nPT 0 2 0\n>\n>\n>\n"
+    },
+    {
+      "asPitchSource": false,
+      "op": "paste",
+      "text": ""
+    }
+  ],
+  "trace": [
+    {
+      "result": {
+        "compose": []
+      },
+      "state_blake3": "6914a19cde0386514c31744e4ae0adc64b17f9564243ee8ab105e2fd67865e3d",
+      "summary": {
+        "clips": 6,
+        "project_sec": 64.0,
+        "roots": [
+          "track_bus",
+          "track_new",
+          "track_ref"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan' parent=None order=0 compose=false",
+          "track_bus 'Bus' parent=None order=1 compose=false",
+          "track_vox 'Vox' parent=Some(\"track_bus\") order=0 compose=false",
+          "track_vox2 'Vox 2' parent=Some(\"track_bus\") order=1 compose=false",
+          "track_ref 'Ref' parent=None order=2 compose=false"
+        ]
+      }
+    },
+    {
+      "result": {
+        "compose": []
+      },
+      "state_blake3": "81344afebcef8cf5c95f1ae44f4e568903b58c96302292b504e3e75b8401f96f",
+      "summary": {
+        "clips": 6,
+        "project_sec": 64.0,
+        "roots": [
+          "track_bus",
+          "track_new",
+          "track_ref",
+          "track_vs"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan' parent=None order=0 compose=false",
+          "track_bus 'Bus' parent=None order=1 compose=false",
+          "track_vox 'Vox' parent=Some(\"track_bus\") order=0 compose=false",
+          "track_vox2 'Vox 2' parent=Some(\"track_bus\") order=1 compose=false",
+          "track_ref 'Ref' parent=None order=2 compose=false"
+        ]
+      }
+    },
+    {
+      "result": {
+        "compose": []
+      },
+      "state_blake3": "55421db2e3a48f50312a8c78de5b7aae2e406d86b48cf5afc663d53603be94dd",
+      "summary": null
+    },
+    {
+      "result": {
+        "compose": []
+      },
+      "state_blake3": "192b93db122738c88eec77437864614758ff456f141bb033fedd0813e97d9485",
+      "summary": null
+    },
+    {
+      "result": {
+        "compose": []
+      },
+      "state_blake3": "13a425a26e26d8cebf6cbcb9c7e78e68c0ad45d154fad53e253177624b680863",
+      "summary": {
+        "clips": 6,
+        "project_sec": 64.0,
+        "roots": [
+          "track_bus",
+          "track_new",
+          "track_ref",
+          "track_vox2",
+          "track_vs"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan' parent=None order=0 compose=false",
+          "track_bus 'Bus' parent=None order=1 compose=false",
+          "track_vox 'Vox' parent=Some(\"track_bus\") order=0 compose=false",
+          "track_vox2 'Vox 2' parent=Some(\"track_bus\") order=1 compose=false",
+          "track_ref 'Ref' parent=None order=2 compose=false"
+        ]
+      }
+    },
+    {
+      "result": {
+        "created": 15,
+        "roots": [
+          "group#3",
+          "track_bus",
+          "track_ref"
+        ]
+      },
+      "state_blake3": "cc7be7a84e8fa98218363b42f34f32c1602de85100f1f3ce52e01398d7c71a9e",
+      "summary": {
+        "clips": 21,
+        "project_sec": 64.0,
+        "roots": [
+          "group#1",
+          "group#2",
+          "track_bus",
+          "track_new",
+          "track_ref",
+          "track_vox2",
+          "track_vs"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan' parent=None order=0 compose=false",
+          "track_bus 'Bus' parent=None order=1 compose=false",
+          "track_vox 'Vox' parent=Some(\"track_bus\") order=0 compose=false",
+          "track_vox2 'Vox 2' parent=Some(\"track_bus\") order=1 compose=false",
+          "track_ref 'Ref' parent=None order=2 compose=false",
+          "group#1 'Lead' parent=None order=3 compose=false",
+          "group#2 'Track 2' parent=Some(\"group#1\") order=0 compose=false",
+          "group#3 'Keys' parent=None order=4 compose=false",
+          "group#4 'Odd sources' parent=None order=5 compose=false"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "28efccd9774a1ed9ad78031fe502c54b22bd53c5e1df410594c15d9d57b96c76",
+      "summary": null
+    },
+    {
+      "result": {
+        "compose": [
+          "track_vox"
+        ],
+        "created": 2,
+        "roots": [
+          "group#3",
+          "track_bus",
+          "track_ref"
+        ],
+        "skipped": [],
+        "target": [
+          2,
+          10,
+          [
+            1.0,
+            1.0,
+            0.5,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            1.0,
+            1.0
+          ]
+        ]
+      },
+      "state_blake3": "50ad9cc5139530e2f413b4b0dd8b734f4be89728beb40326c3f1fb5ecc7f7790",
+      "summary": {
+        "clips": 23,
+        "project_sec": 64.0,
+        "roots": [
+          "group#1",
+          "group#2",
+          "track_bus",
+          "track_new",
+          "track_ref",
+          "track_vox2",
+          "track_vs"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan' parent=None order=0 compose=false",
+          "track_bus 'Bus' parent=None order=1 compose=false",
+          "track_vox 'Vox' parent=Some(\"track_bus\") order=0 compose=true",
+          "track_vox2 'Vox 2' parent=Some(\"track_bus\") order=1 compose=false",
+          "track_ref 'Ref' parent=None order=2 compose=false",
+          "group#1 'Lead' parent=None order=3 compose=false",
+          "group#2 'Track 2' parent=Some(\"group#1\") order=0 compose=false",
+          "group#3 'Keys' parent=None order=4 compose=false",
+          "group#4 'Odd sources' parent=None order=5 compose=false"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "b13304b944ac4681325a4b5140b774279026e5e6bf5298abfbdb4c5cd37838df",
+      "summary": null
+    },
+    {
+      "result": {
+        "compose": [
+          "track_orphan"
+        ],
+        "created": 2,
+        "roots": [
+          "group#3",
+          "track_bus",
+          "track_ref"
+        ],
+        "skipped": [],
+        "target": [
+          0,
+          10,
+          [
+            1.0,
+            1.0,
+            0.5,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            1.0,
+            1.0
+          ]
+        ]
+      },
+      "state_blake3": "3a9ca8e38600b3f29afcb986c955fac9c3c3312789ca572fc4a92dd240a5a4b9",
+      "summary": {
+        "clips": 25,
+        "project_sec": 71.75,
+        "roots": [
+          "group#1",
+          "group#2",
+          "track_bus",
+          "track_new",
+          "track_orphan",
+          "track_ref",
+          "track_vox2",
+          "track_vs"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan' parent=None order=0 compose=true",
+          "track_bus 'Bus' parent=None order=1 compose=false",
+          "track_vox 'Vox' parent=Some(\"track_bus\") order=0 compose=true",
+          "track_vox2 'Vox 2' parent=Some(\"track_bus\") order=1 compose=false",
+          "track_ref 'Ref' parent=None order=2 compose=false",
+          "group#1 'Lead' parent=None order=3 compose=false",
+          "group#2 'Track 2' parent=Some(\"group#1\") order=0 compose=false",
+          "group#3 'Keys' parent=None order=4 compose=false",
+          "group#4 'Odd sources' parent=None order=5 compose=false"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "679854ebd9e373a5fe5511310c66119dc5e3203e776d57245baa7d2bcb1ada5a",
+      "summary": null
+    },
+    {
+      "result": {
+        "compose": [
+          "group#6"
+        ],
+        "created": 1,
+        "roots": [
+          "group#3",
+          "track_bus",
+          "track_ref"
+        ],
+        "skipped": [],
+        "target": [
+          2,
+          10,
+          [
+            1.0,
+            1.0,
+            0.5,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            1.0,
+            1.0
+          ]
+        ]
+      },
+      "state_blake3": "75e82c07729fd9006390233c7f63aa76224cbb6665422389a96d70567e425f43",
+      "summary": {
+        "clips": 26,
+        "project_sec": 71.75,
+        "roots": [
+          "group#1",
+          "group#2",
+          "group#6",
+          "track_bus",
+          "track_new",
+          "track_orphan",
+          "track_ref",
+          "track_vox2",
+          "track_vs"
+        ],
+        "tracks": [
+          "track_orphan 'Orphan' parent=None order=0 compose=true",
+          "track_bus 'Bus' parent=None order=1 compose=false",
+          "track_vox 'Vox' parent=Some(\"track_bus\") order=0 compose=true",
+          "track_vox2 'Vox 2' parent=Some(\"track_bus\") order=1 compose=false",
+          "track_ref 'Ref' parent=None order=2 compose=false",
+          "group#1 'Lead' parent=None order=3 compose=false",
+          "group#2 'Track 2' parent=Some(\"group#1\") order=0 compose=false",
+          "group#3 'Keys' parent=None order=4 compose=false",
+          "group#4 'Odd sources' parent=None order=5 compose=false",
+          "group#6 'pasted' parent=None order=6 compose=true"
+        ]
+      }
+    },
+    {
+      "result": {
+        "error": "Empty data"
+      },
+      "state_blake3": "75e82c07729fd9006390233c7f63aa76224cbb6665422389a96d70567e425f43",
+      "summary": null
+    }
+  ]
+}
