@@ -81,6 +81,9 @@ impl Names {
                 self.note(group);
             }
         }
+        for point in tl.tempo_map.iter().flatten() {
+            self.note(&point.id);
+        }
     }
 
     pub fn name(&self, id: &str) -> String {

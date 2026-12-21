@@ -26,6 +26,7 @@ import {
     optionalIndices,
     requireIndices,
     requireFloats,
+    requireBool,
     requireIndex,
     requireNumber,
     requireRecords,
@@ -53,6 +54,8 @@ import * as pitchRef from "./pitchReferenceCommands.ts";
 import { scanAndConvertFakeStereo } from "./channelScanCommands.ts";
 import * as paramBlocks from "./paramBlockCommands.ts";
 import * as platform from "./platformCommands.ts";
+import * as dialogs from "./dialogCommands.ts";
+import { importProject, importProjectDialog } from "./projectImportCommands.ts";
 import type { Session } from "./session.ts";
 
 export type { CommandArgs } from "./args.ts";
@@ -139,7 +142,16 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     new_project: (s) => timeline(newProject(s)),
     open_project: async (s, args) =>
         openReply(await openProject(s, requireString(args, "projectPath"), bool(args?.force))),
-    save_project: async (s, args) => saveReply(await saveProject(s, str(args?.notesMarkdown))),
+    save_project: async (s, args) => {
+        const notes = str(args?.notesMarkdown);
+        if (s.project.path === null) {
+            // Mobile saves into the library; desktop asks for a path (stage G3).
+            if (notes !== null) s.project.notesMarkdown = notes;
+            const unnamed = await dialogs.saveUnnamedProject(s);
+            if (unnamed !== null) return saveReply(unnamed);
+        }
+        return saveReply(await saveProject(s, notes));
+    },
     save_project_to_path: async (s, args) =>
         saveReply(
             await saveProjectToPath(
@@ -235,6 +247,43 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     set_log_settings: (s, args) => platform.setLogSettings(s, args),
     log_frontend_error: (s, args) => platform.logFrontendError(s, args),
     open_log_folder: (s) => platform.openLogFolder(s),
+
+    // Dialogs and the project library (stage G3).
+    open_audio_dialog: (s) => dialogs.openAudioDialog(s),
+    open_audio_dialog_multi: (s) => dialogs.openAudioDialogMulti(s),
+    open_audio_dialog_for_source: (s, args) =>
+        dialogs.openAudioDialogForSource(
+            s,
+            requireString(args, "sourcePath"),
+            requireString(args, "dialogTitle"),
+        ),
+    pick_output_path: (s) => dialogs.pickOutputPath(s),
+    pick_directory: (s) => dialogs.pickDirectory(s),
+    open_midi_dialog: (s) => dialogs.openMidiDialog(s),
+    pick_midi_output_path: (s) => dialogs.pickMidiOutputPath(s),
+    pick_files_bytes: (s, args) =>
+        dialogs.pickFilesBytes(
+            s,
+            requireStrings(args, "extensions"),
+            requireBool(args, "multiple"),
+            num(args?.maxBytes),
+        ),
+    save_output_to_location: (s, args) =>
+        dialogs.saveOutputToLocation(s, requireString(args, "path")),
+    open_project_dialog: (s) => dialogs.openProjectDialog(s),
+    import_project_dialog: (s) => importProjectDialog(s),
+    pick_project_save_path: (s, args) =>
+        dialogs.pickProjectSavePath(s, str(args?.format), str(args?.defaultName)),
+    save_project_as: async (s, args) =>
+        saveReply(await dialogs.saveProjectAs(s, str(args?.format), str(args?.notesMarkdown))),
+    list_projects: (s) => dialogs.listProjects(s),
+    import_project: (s, args) =>
+        importProject(
+            s,
+            requireString(args, "projectPath"),
+            bool(args?.placeAtPlayhead),
+            bool(args?.importTempoMap),
+        ),
 
     // Settings (stage G).
     get_ui_settings: (s) => appSettings.getUiSettings(s),
