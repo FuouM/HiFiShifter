@@ -49,6 +49,11 @@ ROOTS = [
     "CreateClipsBulkPayload",
     # Settings (stage G).
     "AppConfig",
+    # Source files and takes from media (stage D2c-4).
+    "CheckSourceFilesChangedPayload",
+    "SearchSourceFileMatchesPayload",
+    "SearchSourceFileMode",
+    "FakeStereoScanPayload",
     "MidiEditPatch",
     "MidiTakeSnapshot",
     "MidiTakeInit",

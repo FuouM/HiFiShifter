@@ -15,6 +15,13 @@ export interface FileStat {
     mtimeSec: number | null;
 }
 
+/** One entry of `std::fs::read_dir` (`file_type()` of the entry, links not followed). */
+export interface DirEntry {
+    name: string;
+    isDir: boolean;
+    isFile: boolean;
+}
+
 export interface HostFs {
     readonly flavor: PathFlavor;
     /** Current directory (absolute), for relative project paths. */
@@ -44,6 +51,8 @@ export interface HostFs {
     audioChannels?(path: string): Promise<number | null>;
     /** `app_paths::remap_legacy_app_path`: an old app-data path moved by a layout migration. */
     remapLegacyAppPath?(path: string): Promise<string | null>;
+    /** `std::fs::read_dir`: the entries of a directory, `null` when it can't be listed. */
+    readDir?(path: string): Promise<DirEntry[] | null>;
 }
 
 /** What saving needs on top of reading: whole files in and out. */
@@ -53,6 +62,10 @@ export interface HostFsWrite {
      * kernel writes a `.tmp_save` file, syncs it and renames it over the target).
      */
     writeFileAtomic(path: string, bytes: Uint8Array): Promise<void>;
+    /** `std::fs::create_dir_all`; rejects when the directory can't be made. */
+    createDirAll?(path: string): Promise<void>;
+    /** `std::fs::remove_file`; rejects when the file can't be removed. */
+    deleteFile?(path: string): Promise<void>;
 }
 
 /** The whole file, or `null` when it can't be read. */

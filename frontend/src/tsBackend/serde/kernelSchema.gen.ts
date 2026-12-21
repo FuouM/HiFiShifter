@@ -270,6 +270,41 @@ export const KERNEL_SCHEMA: SchemaTable = {
             {"name": "frontend_prefs", "key": "frontend_prefs", "ty": {"t": "map", "of": {"t": "prim", "p": "string"}, "sorted": true}, "default": {"k": "type"}},
         ],
     },
+    CheckSourceFilesChangedPayload: {
+        kind: "struct",
+        rust: "models.rs",
+        fields: [
+            {"name": "changed", "key": "changed", "ty": {"t": "vec", "of": {"t": "ref", "name": "SourceFileChangePayload"}}},
+        ],
+    },
+    SearchSourceFileMatchesPayload: {
+        kind: "struct",
+        rust: "models.rs",
+        fields: [
+            {"name": "matches", "key": "matches", "ty": {"t": "map", "of": {"t": "vec", "of": {"t": "ref", "name": "SourceFileMatchCandidatePayload"}}, "sorted": false}},
+        ],
+    },
+    SearchSourceFileMode: {
+        kind: "enum",
+        rust: "models.rs",
+        variants: [
+            {"name": "ByFileName", "key": "file_name", "shape": "unit"},
+            {"name": "ByExtensionHash", "key": "extension_hash", "shape": "unit"},
+        ],
+    },
+    FakeStereoScanPayload: {
+        kind: "struct",
+        rust: "models.rs",
+        fields: [
+            {"name": "ok", "key": "ok", "ty": {"t": "prim", "p": "bool"}},
+            {"name": "scanned", "key": "scanned", "ty": {"t": "prim", "p": "u64"}},
+            {"name": "converted", "key": "converted", "ty": {"t": "prim", "p": "u64"}},
+            {"name": "pending", "key": "pending", "ty": {"t": "prim", "p": "u64"}},
+            {"name": "entries", "key": "entries", "ty": {"t": "vec", "of": {"t": "ref", "name": "FakeStereoScanEntry"}}},
+            {"name": "pending_files", "key": "pending_files", "ty": {"t": "option", "of": {"t": "vec", "of": {"t": "prim", "p": "string"}}}, "skipIf": "isNone"},
+            {"name": "eligibility", "key": "eligibility", "ty": {"t": "ref", "name": "FakeStereoScanEligibility"}},
+        ],
+    },
     MidiEditPatch: {
         kind: "struct",
         rust: "midi_edit.rs",
@@ -740,6 +775,50 @@ export const KERNEL_SCHEMA: SchemaTable = {
             {"name": "height", "key": "height", "ty": {"t": "option", "of": {"t": "prim", "p": "f64"}}},
             {"name": "maximized", "key": "maximized", "ty": {"t": "option", "of": {"t": "prim", "p": "bool"}}},
             {"name": "fullscreen", "key": "fullscreen", "ty": {"t": "option", "of": {"t": "prim", "p": "bool"}}},
+        ],
+    },
+    SourceFileChangePayload: {
+        kind: "struct",
+        rust: "models.rs",
+        fields: [
+            {"name": "clip_id", "key": "clip_id", "ty": {"t": "prim", "p": "string"}},
+            {"name": "clip_name", "key": "clip_name", "ty": {"t": "prim", "p": "string"}},
+            {"name": "source_path", "key": "source_path", "ty": {"t": "prim", "p": "string"}},
+            {"name": "change", "key": "change", "ty": {"t": "prim", "p": "string"}},
+        ],
+    },
+    SourceFileMatchCandidatePayload: {
+        kind: "struct",
+        rust: "models.rs",
+        fields: [
+            {"name": "path", "key": "path", "ty": {"t": "prim", "p": "string"}},
+            {"name": "exact_hash", "key": "exact_hash", "ty": {"t": "prim", "p": "bool"}},
+        ],
+    },
+    FakeStereoScanEntry: {
+        kind: "struct",
+        rust: "models.rs",
+        fields: [
+            {"name": "clip_id", "key": "clip_id", "ty": {"t": "prim", "p": "string"}},
+            {"name": "take_id", "key": "take_id", "ty": {"t": "prim", "p": "string"}},
+            {"name": "name", "key": "name", "ty": {"t": "prim", "p": "string"}},
+            {"name": "verdict", "key": "verdict", "ty": {"t": "prim", "p": "string"}},
+            {"name": "applied_mode", "key": "applied_mode", "ty": {"t": "option", "of": {"t": "prim", "p": "i32"}}, "skipIf": "isNone"},
+            {"name": "violating_ratio", "key": "violating_ratio", "ty": {"t": "option", "of": {"t": "prim", "p": "f64"}}, "skipIf": "isNone"},
+            {"name": "max_abs_diff", "key": "max_abs_diff", "ty": {"t": "option", "of": {"t": "prim", "p": "f32"}}, "skipIf": "isNone"},
+        ],
+    },
+    FakeStereoScanEligibility: {
+        kind: "struct",
+        rust: "models.rs",
+        derivedDefault: true,
+        fields: [
+            {"name": "project_clips", "key": "project_clips", "ty": {"t": "prim", "p": "u64"}},
+            {"name": "matched_clips", "key": "matched_clips", "ty": {"t": "prim", "p": "u64"}},
+            {"name": "takes_seen", "key": "takes_seen", "ty": {"t": "prim", "p": "u64"}},
+            {"name": "skipped_no_source", "key": "skipped_no_source", "ty": {"t": "prim", "p": "u64"}},
+            {"name": "skipped_user_seal", "key": "skipped_user_seal", "ty": {"t": "prim", "p": "u64"}},
+            {"name": "overrode_user_seal", "key": "overrode_user_seal", "ty": {"t": "prim", "p": "u64"}},
         ],
     },
     MidiEditOp: {
