@@ -18,3 +18,9 @@ export function setIdGenerator(next: () => string): () => void {
         generate = previous;
     };
 }
+
+/** `Uuid::new_v4().to_string()`: the dashed form (clip group ids). */
+export function newUuid(): string {
+    const hex = generate();
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}

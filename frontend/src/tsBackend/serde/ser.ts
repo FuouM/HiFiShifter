@@ -90,6 +90,9 @@ function ryuLayout(negative: boolean, digits: string, sciExp: number): string {
 export function formatFloat(v: number, width: "f32" | "f64"): string {
     if (!Number.isFinite(v)) return "null";
     if (v === 0) return Object.is(v, -0) ? "-0.0" : "0.0";
+    // Small whole numbers (curve pads, frame counts) print as `N.0` in both widths; ryu only
+    // switches to exponent form far above this bound.
+    if (Number.isInteger(v) && Math.abs(v) < 1e7) return `${v}.0`;
     const { digits, exp } = width === "f32" ? shortestF32(v) : shortestF64(v);
     return ryuLayout(v < 0, digits, exp);
 }

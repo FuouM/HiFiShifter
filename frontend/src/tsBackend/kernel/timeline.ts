@@ -73,7 +73,7 @@ export function projectPitchReferences(tl: TimelineState): number {
     return repaired;
 }
 
-function migrateLegacyCommonCurvesInEntry(entry: TrackParamsState): void {
+export function migrateLegacyCommonCurvesInEntry(entry: TrackParamsState): void {
     const curves = entry.extra_curves;
     if (!("volume" in curves)) {
         if ("hifigan_volume" in curves) {
