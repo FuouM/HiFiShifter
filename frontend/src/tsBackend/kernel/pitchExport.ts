@@ -53,7 +53,10 @@ export function scaleSegments(tl: TimelineState): [number, number[]][] {
 /** `ScaleSegmentsCursor`: scale lookups for increasing times. */
 class ScaleCursor {
     private index = 0;
-    constructor(private readonly segments: [number, number[]][]) {}
+    private readonly segments: [number, number[]][];
+    constructor(segments: [number, number[]][]) {
+        this.segments = segments;
+    }
     notesAt(sec: number): number[] {
         while (
             this.index + 1 < this.segments.length &&
