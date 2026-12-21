@@ -10,6 +10,7 @@
 
 import type { HostDialogs } from "./dialogCommands.ts";
 import type { HostFileOps } from "./fileBrowserCommands.ts";
+import type { HostDiagnostics } from "./diagnosticsCommands.ts";
 import type { HostPlatform } from "./platformCommands.ts";
 import { frontendLog } from "../../services/frontendLog.ts";
 import { typeDefault } from "../serde/codec.ts";
@@ -211,6 +212,8 @@ export interface SessionHost {
     dialogs?: HostDialogs;
     /** Create, rename, trash, drives, decoding, the file manager (`fileBrowserCommands.ts`). */
     files?: HostFileOps;
+    /** What the diagnostics bundle needs from the running app (stage G6). */
+    diagnostics?: HostDiagnostics;
 }
 
 /** `hifishifter_clipboard`: the platform clipboard. */

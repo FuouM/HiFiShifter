@@ -52,6 +52,7 @@ import * as appSettings from "./settingsCommands.ts";
 import * as media from "./mediaTakeCommands.ts";
 import * as pitchRef from "./pitchReferenceCommands.ts";
 import { glueClipsCommand } from "./glueCommands.ts";
+import * as diagnostics from "./diagnosticsCommands.ts";
 import { scanAndConvertFakeStereo } from "./channelScanCommands.ts";
 import * as paramBlocks from "./paramBlockCommands.ts";
 import * as platform from "./platformCommands.ts";
@@ -391,6 +392,28 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     save_auto_backup_settings: (s, args) => appSettings.saveAutoBackupSettings(s, args),
     // Stage G5b.
     run_timed_auto_backup: (s, args) => runTimedAutoBackup(s, requireString(args, "pathTemplate")),
+    // Stage G6.
+    export_layout_json: (s, args) => diagnostics.exportLayoutJson(s, requireString(args, "json")),
+    export_theme_json: (s, args) =>
+        diagnostics.exportThemeJson(
+            s,
+            requireString(args, "json"),
+            requireString(args, "defaultFileName"),
+        ),
+    export_vibrato_presets_json: (s, args) =>
+        diagnostics.exportVibratoPresetsJson(
+            s,
+            requireString(args, "json"),
+            requireString(args, "defaultFileName"),
+        ),
+    pick_diagnostics_output_path: (s, args) =>
+        diagnostics.pickDiagnosticsOutputPath(s, str(args?.dialogTitle)),
+    export_diagnostics: (s, args) =>
+        diagnostics.exportDiagnostics(
+            s,
+            requireString(args, "outputPath"),
+            args?.frontendSettings ?? null,
+        ),
     get_recording_settings: (s) => appSettings.getRecordingSettings(s),
     save_recording_settings: (s, args) => appSettings.saveRecordingSettings(s, args),
     get_midi_take: (s, args) => midi.getMidiTakeCommand(s, args),

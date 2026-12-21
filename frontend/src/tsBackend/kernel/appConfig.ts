@@ -19,6 +19,7 @@ import type {
     RenderCacheSettings,
     TimelineSnapSettings,
     UiSettings,
+    WindowState,
 } from "../serde/kernelSchema.gen.ts";
 import { toJsonText } from "../serde/ser.ts";
 import { parseJsonWire, type Wire } from "../serde/wire.ts";
@@ -418,4 +419,29 @@ export function updateFrontendPrefs(
         change(cfg.frontend_prefs);
         return { ...cfg.frontend_prefs };
     });
+}
+
+const MIN_WINDOW_WIDTH = 200;
+const MIN_WINDOW_HEIGHT = 160;
+/** Sentinels such as -32768 mark unusable positions. */
+const INVALID_COORD_MIN = -32000;
+const MAX_COORD_ABS = 1_000_000;
+
+/** `sanitize_window_state`: sizes out of range and sentinel or absurd coordinates dropped. */
+export function sanitizeWindowState(ws: WindowState): WindowState {
+    const out = { ...ws };
+    const size = (v: number | null, min: number) =>
+        v !== null && (!Number.isFinite(v) || v < min || v > 100_000) ? null : v;
+    const coord = (v: number | null) =>
+        v !== null && (v <= INVALID_COORD_MIN || Math.abs(v) > MAX_COORD_ABS) ? null : v;
+    out.width = size(out.width, MIN_WINDOW_WIDTH);
+    out.height = size(out.height, MIN_WINDOW_HEIGHT);
+    out.x = coord(out.x);
+    out.y = coord(out.y);
+    return out;
+}
+
+/** `load_window_state`. */
+export async function loadWindowState(env: ConfigStoreEnv): Promise<WindowState> {
+    return sanitizeWindowState((await loadConfig(env)).window);
 }

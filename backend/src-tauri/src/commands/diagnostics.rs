@@ -269,7 +269,18 @@ fn build_settings_info(
     state: &State<'_, AppState>,
     frontend_settings: Option<serde_json::Value>,
 ) -> serde_json::Value {
-    let backend = match state.config_dir.get() {
+    settings_info(
+        state.config_dir.get().map(PathBuf::as_path),
+        frontend_settings,
+    )
+}
+
+/// [`build_settings_info`] for a config directory (`None`: no backend settings).
+fn settings_info(
+    config_dir: Option<&Path>,
+    frontend_settings: Option<serde_json::Value>,
+) -> serde_json::Value {
+    let backend = match config_dir {
         Some(dir) => serde_json::json!({
             "ui": hifishifter_kernel::config::load_ui_settings(dir),
             "export": hifishifter_kernel::config::load_export_settings(dir),
@@ -509,6 +520,9 @@ pub(super) fn log_frontend_error(
     log::log!(target: "frontend", level, "{line}");
     serde_json::json!({ "ok": true })
 }
+
+#[cfg(test)]
+mod ts_port;
 
 #[cfg(test)]
 mod tests {
