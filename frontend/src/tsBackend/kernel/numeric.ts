@@ -106,3 +106,32 @@ export function formatFixed(v: number, prec: number): string {
     }
     return negative ? `-${digits}` : digits;
 }
+
+/**
+ * Rust `format!("{}", v)` for an f64: the shortest round-trip digits written out in plain
+ * decimal (never an exponent), `-0` for negative zero, `NaN` / `inf` / `-inf`.
+ */
+export function displayF64(v: number): string {
+    if (Number.isNaN(v)) return "NaN";
+    if (!Number.isFinite(v)) return v > 0 ? "inf" : "-inf";
+    if (v === 0) return Object.is(v, -0) ? "-0" : "0";
+    const [mantissa, expText] = Math.abs(v).toExponential().split("e");
+    const digits = mantissa.replace(".", "");
+    const point = Number(expText) + 1;
+    let text: string;
+    if (point <= 0) text = `0.${"0".repeat(-point)}${digits}`;
+    else if (point >= digits.length) text = digits + "0".repeat(point - digits.length);
+    else text = `${digits.slice(0, point)}.${digits.slice(point)}`;
+    return v < 0 ? `-${text}` : text;
+}
+
+/** Rust `f64::round` (half away from zero). */
+export function roundHalfAway(v: number): number {
+    return Math.sign(v) * Math.round(Math.abs(v));
+}
+
+/** Rust `v as u32` for an f64: saturating, NaN -> 0. */
+export function asU32(v: number): number {
+    if (Number.isNaN(v)) return 0;
+    return Math.min(Math.max(Math.trunc(v), 0), 0xffffffff);
+}
