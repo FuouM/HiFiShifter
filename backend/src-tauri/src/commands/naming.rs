@@ -3,7 +3,6 @@
 
 use crate::state::AppState;
 use chrono::format::{Item, StrftimeItems};
-use chrono::Local;
 use hifishifter_kernel::sync::MutexExt;
 use std::path::{Path, PathBuf};
 use tauri::Window;
@@ -74,7 +73,13 @@ pub(crate) fn resolve_project_name(state: &AppState) -> String {
 /// whether the template had invalid specifiers: those are written literally instead (only the
 /// broken `%`, valid specifiers around it still format). Never panics: chrono's `Display`
 /// panics on an invalid item, so the template is validated before formatting.
-pub(crate) fn apply_time_format(template: &str, time: chrono::DateTime<Local>) -> (String, bool) {
+pub(crate) fn apply_time_format<Tz: chrono::TimeZone>(
+    template: &str,
+    time: chrono::DateTime<Tz>,
+) -> (String, bool)
+where
+    Tz::Offset: std::fmt::Display,
+{
     if is_valid_time_format(template) {
         return (time.format(template).to_string(), false);
     }
@@ -122,7 +127,7 @@ fn sanitize_time_format(template: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
+    use chrono::{Local, TimeZone};
 
     fn at() -> chrono::DateTime<Local> {
         Local.with_ymd_and_hms(2026, 3, 4, 5, 6, 7).unwrap()
@@ -151,3 +156,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod ts_port;

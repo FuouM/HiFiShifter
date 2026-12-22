@@ -192,6 +192,11 @@ export interface SessionHost {
     /** The system temp directory, the last resort for dropped media. */
     tempDir?: string;
     /**
+     * `resolve_documents_dir`: the user's documents folder, where `<ProjectFolder>` points for
+     * an unsaved project (absent: `.`).
+     */
+    documentsDir?: string;
+    /**
      * The machine and windowing side of the core commands: build identity, engine state,
      * safe-area insets, the logger (`platformCommands.ts`).
      */
