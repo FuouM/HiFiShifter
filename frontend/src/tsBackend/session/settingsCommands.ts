@@ -33,8 +33,14 @@ import type {
     UiSettings,
 } from "../serde/kernelSchema.gen.ts";
 import type { Wire } from "../serde/wire.ts";
-import { requireStrings, type CommandArgs } from "./args.ts";
-import type { Session } from "./session.ts";
+import {
+    requireBool,
+    requireNumber,
+    requireString,
+    requireStrings,
+    type CommandArgs,
+} from "./args.ts";
+import type { MetronomeSettings, Session } from "./session.ts";
 
 export function configEnv(session: Session): ConfigStoreEnv | null {
     const dir = session.host.configDir;
@@ -74,7 +80,48 @@ export function applyUiSettings(session: Session, ui: UiSettings): void {
             monoTargetMode: policy.mono_target_mode,
             toleranceVersion: policy.tolerance_version,
         },
+        metronome: metronomeSettings(
+            ui.metronome_enabled,
+            ui.metronome_gain,
+            ui.metronome_mode,
+            ui.metronome_accent,
+            ui.metronome_sound,
+        ),
     });
+}
+
+/** The metronome fields as `set_metronome` stores them: gain clamped, unknown names mapped. */
+function metronomeSettings(
+    enabled: boolean,
+    gain: number,
+    mode: string,
+    accent: boolean,
+    sound: string,
+): MetronomeSettings {
+    return {
+        enabled,
+        gain: Math.min(Math.max(gain, 0), 1),
+        mode: mode === "beat" || mode === "bar" ? mode : "grid",
+        accent,
+        sound: sound === "woodblock" || sound === "beep" ? sound : "click",
+    };
+}
+
+/**
+ * `set_metronome` (`commands/playback.rs`): updates the in-process settings cache, not the
+ * stored settings, and hands the result to the engine.
+ */
+export function setMetronome(session: Session, args: CommandArgs): { ok: true } {
+    const metronome = metronomeSettings(
+        requireBool(args, "enabled"),
+        requireNumber(args, "gain"),
+        requireString(args, "mode"),
+        requireBool(args, "accent"),
+        requireString(args, "sound"),
+    );
+    session.settings.metronome = metronome;
+    session.host.onMetronomeChanged?.(metronome);
+    return { ok: true };
 }
 
 /** `get_ui_settings`: the stored settings, normalized and applied. */
