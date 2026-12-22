@@ -47,6 +47,12 @@ export function requireStrings(args: CommandArgs, key: string): string[] {
     return v as string[];
 }
 
+/** An `Option<Vec<String>>`: absent or null is null; anything else must be strings. */
+export function optionalStrings(args: CommandArgs, key: string): string[] | null {
+    const v = args?.[key];
+    return v === undefined || v === null ? null : requireStrings(args, key);
+}
+
 /** A `Vec<usize>`: an array of non-negative integers, else "invalid args". */
 export function requireIndices(args: CommandArgs, key: string): number[] {
     const v = args?.[key];
