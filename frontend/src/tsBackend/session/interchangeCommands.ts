@@ -160,7 +160,7 @@ export async function importVocalShifterProject(
     const result = imported.value;
     // VocalShifter carries no channel layout: the import channel policy decides (it may
     // decode audio, so it runs before the session changes).
-    await session.host.applyChannelPolicy?.(result.timeline.clips);
+    await session.applyChannelPolicy(result.timeline.clips);
     for (const clip of result.timeline.clips) await populateClipFileMetadata(fs, clip);
 
     session.checkpointTimeline(OP.importVocalShifter);

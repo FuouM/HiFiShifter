@@ -66,6 +66,7 @@ f32 fields hold `Math.fround` values and f32 arithmetic is rounded once per oper
 | `ts_port_vocalshifter_clipboard.rs`                                    | `fixtures/ts-port/vocalshifter-clipboard.json` (inputs in `fixtures/ts-port/vocalshifter/`) | `kernel/interchange/vocalshifter/clipboard.parity.test.ts`     |
 | `src-tauri/src/project_fragment/ts_port.rs` (app crate)                | `fixtures/ts-port/project-fragment-trace.json`                                              | `kernel/projectFragment.parity.test.ts`                        |
 | `src-tauri/src/commands/vocalshifter_clipboard/ts_port.rs` (app crate) | `fixtures/ts-port/vocalshifter-clb-trace.json` (inputs in `fixtures/ts-port/vocalshifter/`) | `kernel/interchange/vocalshifter/clb.parity.test.ts`           |
+| `ts_port_channel_policy.rs`                                            | `fixtures/ts-port/channel-policy.json` (inputs in `fixtures/ts-port/channel/`)              | `kernel/channelPolicy.parity.test.ts`                          |
 
 The app crate's test runs from `backend/src-tauri` with `cargo test --no-default-features --lib
 project_fragment::ts_port` and writes into the kernel's fixture folder. The traces hash

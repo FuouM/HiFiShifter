@@ -106,7 +106,7 @@ export async function pasteVspProject(session: Session, path: string): Promise<R
     if (!imported.ok) return { ok: false, error: `clipboard_parse_failed: ${imported.error}` };
     const result = imported.value;
     // No channel layout in a VocalShifter clipboard either: the import policy decides.
-    await session.host.applyChannelPolicy?.(result.timeline.clips);
+    await session.applyChannelPolicy(result.timeline.clips);
     const compose = Object.keys(result.timeline.params_by_root_track).sort();
     const prepared: Clip[] = [];
     for (const clip of result.timeline.clips) {

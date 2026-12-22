@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import fixtureText from "../../../../../../backend/hifishifter-kernel/tests/fixtures/ts-port/vocalshifter-clb-trace.json?raw";
 import { decode, encode } from "../../../serde/codec.ts";
 import type { PitchAnalysisAlgo, TimelineState } from "../../../serde/kernelSchema.gen.ts";
+import { DEFAULT_CHANNEL_IMPORT_POLICY } from "../../channelPolicy.ts";
 import { Session } from "../../../session/session.ts";
 import { pasteClbFile, pasteVspProject } from "../../../session/vocalshifterPasteCommands.ts";
 import { blake3Hex } from "../../blake3.ts";
@@ -123,7 +124,11 @@ describe("VocalShifter clipboard paste", () => {
         { timeout: 120_000 },
         async () => {
             let clock = 0;
-            const session = new Session({ fs: await fixtureFs(), nowMs: () => (clock += 10) });
+            // The app crate's trace runs with the channel policy off.
+            const session = new Session(
+                { fs: await fixtureFs(), nowMs: () => (clock += 10) },
+                { channelImportPolicy: { ...DEFAULT_CHANNEL_IMPORT_POLICY, mode: "off" } },
+            );
             session.timeline = await seed();
             const names = new Names();
             names.noteTimeline(session.timeline);
