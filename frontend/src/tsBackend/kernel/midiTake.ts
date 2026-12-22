@@ -15,7 +15,7 @@ import type {
     PitchSourceTarget,
 } from "../serde/kernelSchema.gen.ts";
 import { blake3Hex } from "./blake3.ts";
-import { clamp, f32, fmax, totalCmp } from "./numeric.ts";
+import { clamp, f32, fmax, fmin, totalCmp } from "./numeric.ts";
 
 /** `MIDI_TAKE_MAX_SEC`: 24 hours. */
 export const MIDI_TAKE_MAX_SEC = 86_400;
@@ -241,4 +241,72 @@ export function midiRefreshHash(data: MidiTakeData): void {
         ["key_signatures", list("MidiKeySignatureEvent", data.key_signatures)],
     ]);
     data.content_hash = blake3Hex(utf8.encode(toJsonText(canonical, { asValue: true })));
+}
+
+/** `MidiTakeData::default`: an empty take named "MIDI", not a pitch source. */
+export function defaultMidiTake(): MidiTakeData {
+    return {
+        pitch_source: { enabled: false, options: defaultPitchSourceOptions() },
+        pitch_target: "Own",
+        legacy_role: null,
+        legacy_pitch_reference: null,
+        notes: [],
+        expression: [],
+        length_sec: 0,
+        source_bpm: 0,
+        ticks_per_beat: 0,
+        pitch_bend_ranges: defaultPitchBendRanges(),
+        tempo_map: [],
+        time_signatures: [],
+        key_signatures: [],
+        name: "MIDI",
+        source_path: "",
+        content_hash: "",
+        preview: MANUAL_DEFAULTS.MidiPreviewSettings() as MidiPreviewSettings,
+    };
+}
+
+/** Every time of the take: notes (start and end), expression, tempo, meter and key events. */
+function eachTime(data: MidiTakeData, f: (t: number) => number): void {
+    for (const note of data.notes) {
+        note.start_sec = f(note.start_sec);
+        note.end_sec = f(note.end_sec);
+    }
+    for (const list of [data.expression, data.tempo_map, data.time_signatures, data.key_signatures])
+        for (const event of list) event.time_sec = f(event.time_sec);
+}
+
+/** `scale_time`: every time and the length times `factor` (finite and positive only). */
+export function midiScaleTime(data: MidiTakeData, factor: number): void {
+    if (!Number.isFinite(factor) || factor <= 0) return;
+    eachTime(data, (t) => t * factor);
+    data.length_sec *= factor;
+    midiRefreshHash(data);
+}
+
+/** `trim_leading_silence`: everything moved back by the first note or expression time. */
+export function midiTrimLeadingSilence(data: MidiTakeData): void {
+    const first = [
+        ...data.notes.map((n) => n.start_sec),
+        ...data.expression.map((e) => e.time_sec),
+    ].reduce((acc, t) => fmin(acc, t), Infinity);
+    if (!Number.isFinite(first)) return;
+    eachTime(data, (t) => fmax(t - first, 0));
+    data.length_sec = fmax(data.length_sec - first, 0);
+    midiRefreshHash(data);
+}
+
+/** `merge_from`: another take's notes and expression, shifted by `offsetSec`. */
+export function midiMergeFrom(data: MidiTakeData, other: MidiTakeData, offsetSec: number): void {
+    for (const note of other.notes)
+        data.notes.push({
+            ...note,
+            start_sec: note.start_sec + offsetSec,
+            end_sec: note.end_sec + offsetSec,
+        });
+    for (const event of other.expression)
+        data.expression.push({ ...structuredClone(event), time_sec: event.time_sec + offsetSec });
+    data.length_sec = fmax(data.length_sec, midiEffectiveLengthSec(other) + offsetSec);
+    midiNormalize(data);
+    midiRefreshHash(data);
 }
