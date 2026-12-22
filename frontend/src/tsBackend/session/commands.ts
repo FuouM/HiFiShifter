@@ -32,6 +32,7 @@ import * as midi from "./midiCommands.ts";
 import * as settings from "./projectSettingsCommands.ts";
 import * as edit from "./editCommands.ts";
 import * as interchange from "./interchangeCommands.ts";
+import * as clipboard from "./timelineClipboardCommands.ts";
 import type { Session } from "./session.ts";
 
 export type { CommandArgs } from "./args.ts";
@@ -197,4 +198,21 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     open_vocalshifter_dialog: (s) => interchange.openVocalShifterDialog(s),
     import_vocalshifter_project: (s, args) =>
         interchange.importVocalShifterProject(s, requireString(args, "vspPath")),
+
+    // Stage E5c: the timeline clipboard (timelineClipboardCommands.ts).
+    copy_timeline_clips: (s, args) =>
+        clipboard.copyTimelineClips(s, requireStrings(args, "clipIds")),
+    copy_timeline_tracks: (s, args) =>
+        clipboard.copyTimelineTracks(s, requireStrings(args, "trackIds")),
+    paste_timeline_clipboard: (s, args) => clipboard.pasteTimelineClipboard(s, str(args?.mode)),
+    has_timeline_clipboard: (s) => clipboard.hasTimelineClipboard(s),
+    clipboard_kind: (s) => clipboard.clipboardKind(s),
+    write_clipboard_text: (s, args) => clipboard.writeClipboardText(s, requireString(args, "text")),
+    write_system_clipboard_object: (s, args) =>
+        clipboard.writeSystemClipboardObject(
+            s,
+            requireString(args, "payload"),
+            str(args?.textSummary),
+        ),
+    read_system_clipboard_object: (s) => clipboard.readSystemClipboardObject(s),
 };

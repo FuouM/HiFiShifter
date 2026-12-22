@@ -36,6 +36,7 @@ import {
 } from "../kernel/split.ts";
 import type { HostFs, HostFsWrite } from "../kernel/host.ts";
 import { newId } from "../kernel/ids.ts";
+import type { UnvoicedFill } from "../kernel/pitchBridge.ts";
 import { sourceDigest, timelineEqualExceptBlocks } from "../kernel/paramBlocks.ts";
 import { toPayload, toPayloadLite, toPayloadScoped } from "../kernel/payload.ts";
 import {
@@ -80,6 +81,8 @@ export interface SessionSettings {
      * pitch references (else as MIDI takes).
      */
     reaperMidiImportPitchSource: boolean;
+    /** `config::unvoiced_pitch_policy`: how unvoiced frames are filled in exported pitch. */
+    unvoicedPitchPolicy: UnvoicedFill;
 }
 
 export const DEFAULT_SESSION_SETTINGS: SessionSettings = {
@@ -92,6 +95,7 @@ export const DEFAULT_SESSION_SETTINGS: SessionSettings = {
     syncEditsAcrossTakes: true,
     splitTransition: DEFAULT_SPLIT_TRANSITION_SETTINGS,
     reaperMidiImportPitchSource: true,
+    unvoicedPitchPolicy: "bridge",
 };
 
 /** The parts of the machine the session talks to. */
@@ -116,6 +120,11 @@ export interface SessionHost {
     /** The system clipboard formats the interchange commands read. */
     clipboard?: HostClipboard;
     /**
+     * `pitch_analysis::maybe_schedule_dyn_orig`: the energy channel of a root, which the
+     * REAPER export of a timeline copy reads.
+     */
+    scheduleDynOrig?(rootTrackId: string): void;
+    /**
      * `channel_policy::apply_policy_to_clips`: the import channel policy on freshly imported
      * clips (it decodes audio). Returns how many takes it rewrote.
      */
@@ -126,6 +135,22 @@ export interface SessionHost {
 
 /** `hifishifter_clipboard`: the platform clipboard. */
 export interface HostClipboard {
+    /**
+     * `system_clipboard::read_bytes`: the app's private slot (a project fragment or a
+     * param-line JSON), null when it holds nothing of ours, or the platform's error.
+     */
+    readObject?(): Promise<{ ok: true; value: Uint8Array | null } | { ok: false; error: string }>;
+    /**
+     * `system_clipboard::write_bytes_with_reaper`: replaces the whole clipboard with the slot
+     * bytes, the plain-text `summary` and, when given, REAPERMedia.
+     */
+    writeObject?(
+        bytes: Uint8Array,
+        summary: string,
+        reaperMedia: Uint8Array | null,
+    ): Promise<{ ok: true } | { ok: false; error: string }>;
+    /** `system_clipboard::write_text`. */
+    writeText?(text: string): Promise<{ ok: true } | { ok: false; error: string }>;
     /** `reaper_media::read_reaper_media`: the REAPERMedia bytes, or the platform's error code. */
     readReaperMedia(): Promise<{ ok: true; value: Uint8Array } | { ok: false; error: string }>;
     /** `has_reaper_clipboard`: whether the clipboard holds REAPERMedia data. */
