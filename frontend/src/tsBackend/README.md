@@ -70,6 +70,7 @@ f32 fields hold `Math.fround` values and f32 arithmetic is rounded once per oper
 | `ts_port_param_frames.rs`                                              | `fixtures/ts-port/param-frames-trace.json`                                                  | `kernel/paramFrames.parity.test.ts`                            |
 | `ts_port_param_transforms.rs`                                          | `fixtures/ts-port/param-transforms-trace.json`                                              | `kernel/paramTransforms.parity.test.ts`                        |
 | `ts_port_midi_export.rs`                                               | `fixtures/ts-port/midi-export.json` (inputs in `fixtures/ts-port/midi/`)                    | `kernel/midiExport.parity.test.ts`                             |
+| `ts_port_midi_commands.rs`                                             | `fixtures/ts-port/midi-commands-trace.json` (inputs in `fixtures/ts-port/midi/`)            | `session/midiFileCommands.parity.test.ts`                      |
 
 The app crate's test runs from `backend/src-tauri` with `cargo test --no-default-features --lib
 project_fragment::ts_port` and writes into the kernel's fixture folder. The traces hash

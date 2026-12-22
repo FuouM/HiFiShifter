@@ -32,7 +32,7 @@ const OP = { paramPaste: "param_paste", importVocalShifter: "import_vocalshifter
 type Reply = Record<string, unknown>;
 
 /** `selectionRanges`: `{startFrame, frameCount}` items, or null when absent or mistyped. */
-function selectionRanges(v: unknown): SelectionFrameRange[] | null {
+export function selectionRanges(v: unknown): SelectionFrameRange[] | null {
     if (!Array.isArray(v)) return null;
     const out: SelectionFrameRange[] = [];
     for (const r of v) {
