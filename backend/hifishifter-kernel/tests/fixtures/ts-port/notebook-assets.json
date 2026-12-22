@@ -1,0 +1,479 @@
+{
+  "exts": [
+    [
+      "png",
+      "png"
+    ],
+    [
+      ".PNG",
+      "png"
+    ],
+    [
+      "..jpg",
+      "jpg"
+    ],
+    [
+      " .Web-P ",
+      "webp"
+    ],
+    [
+      "",
+      "bin"
+    ],
+    [
+      "...",
+      "bin"
+    ],
+    [
+      "ab$cd",
+      "abcd"
+    ],
+    [
+      "verylongextension1234",
+      "verylongextensio"
+    ],
+    [
+      "ｐｎｇ",
+      "bin"
+    ],
+    [
+      "﻿png",
+      "png"
+    ]
+  ],
+  "fileTypes": [
+    {
+      "asset": {
+        "extensions": [
+          "md"
+        ],
+        "name": "MD File"
+      },
+      "document": {
+        "extensions": [
+          "md"
+        ],
+        "name": "Markdown Document"
+      },
+      "ext": "md"
+    },
+    {
+      "asset": {
+        "extensions": [
+          "html"
+        ],
+        "name": "HTML File"
+      },
+      "document": {
+        "extensions": [
+          "html"
+        ],
+        "name": "HTML Document"
+      },
+      "ext": ".HTML"
+    },
+    {
+      "asset": {
+        "extensions": [
+          "png"
+        ],
+        "name": "PNG File"
+      },
+      "document": {
+        "extensions": [
+          "png"
+        ],
+        "name": "PNG File"
+      },
+      "ext": "png"
+    },
+    {
+      "asset": {
+        "extensions": [],
+        "name": "File"
+      },
+      "document": {
+        "extensions": [],
+        "name": "File"
+      },
+      "ext": ""
+    },
+    {
+      "asset": {
+        "extensions": [
+          "hsf"
+        ],
+        "name": "HSF File"
+      },
+      "document": {
+        "extensions": [
+          "hsf"
+        ],
+        "name": "HSF File"
+      },
+      "ext": " Hsf "
+    }
+  ],
+  "ids": [
+    [
+      "img-1",
+      {
+        "ok": "img-1"
+      }
+    ],
+    [
+      "  spaced_id  ",
+      {
+        "ok": "spaced_id"
+      }
+    ],
+    [
+      "",
+      {
+        "error": "notebook_asset_id_empty"
+      }
+    ],
+    [
+      "   ",
+      {
+        "error": "notebook_asset_id_empty"
+      }
+    ],
+    [
+      "has space",
+      {
+        "error": "notebook_asset_id_invalid: has space"
+      }
+    ],
+    [
+      "dot.id",
+      {
+        "error": "notebook_asset_id_invalid: dot.id"
+      }
+    ],
+    [
+      "中文",
+      {
+        "error": "notebook_asset_id_invalid: 中文"
+      }
+    ],
+    [
+      "﻿bom",
+      {
+        "error": "notebook_asset_id_invalid: ﻿bom"
+      }
+    ],
+    [
+      "a",
+      {
+        "ok": "a"
+      }
+    ]
+  ],
+  "mimes": [
+    [
+      "image/png",
+      "png",
+      "image/png"
+    ],
+    [
+      " IMAGE/JPEG ",
+      "jpg",
+      "image/jpeg"
+    ],
+    [
+      "text/html",
+      "png",
+      "image/png"
+    ],
+    [
+      "text/html",
+      "hsf",
+      "application/x-hifishifter-fragment"
+    ],
+    [
+      "text/html",
+      "hsp",
+      "application/json"
+    ],
+    [
+      "text/html",
+      "tiff",
+      "application/octet-stream"
+    ],
+    [
+      "",
+      "gif",
+      "image/gif"
+    ],
+    [
+      "image/svg+xml",
+      "svg",
+      "image/svg+xml"
+    ],
+    [
+      "image/png;charset=x",
+      "png",
+      "image/png"
+    ],
+    [
+      "application/json",
+      "png",
+      "application/json"
+    ],
+    [
+      "application/x-hifishifter-fragment",
+      "bin",
+      "application/x-hifishifter-fragment"
+    ],
+    [
+      "image/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "webp",
+      "image/webp"
+    ],
+    [
+      "ımage/png",
+      "avif",
+      "image/avif"
+    ],
+    [
+      "image/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "png",
+      "image/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    [
+      "image/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "png",
+      "image/png"
+    ]
+  ],
+  "names": [
+    [
+      "notes",
+      "notes"
+    ],
+    [
+      "../../etc/passwd",
+      "....etcpasswd"
+    ],
+    [
+      "a:b*c?d\"e<f>g|h",
+      "abcdefgh"
+    ],
+    [
+      "  ",
+      "untitled"
+    ],
+    [
+      "tab\there\u0007",
+      "tabhere"
+    ],
+    [
+      "﻿",
+      "﻿"
+    ],
+    [
+      " 名前 ",
+      "名前"
+    ],
+    [
+      "x",
+      "x"
+    ]
+  ],
+  "prune": {
+    "left": [
+      "keep"
+    ],
+    "removed": 2
+  },
+  "readTree": [
+    [
+      "a.png",
+      10
+    ],
+    [
+      "b.JPG",
+      20
+    ],
+    [
+      "c.txt",
+      5
+    ],
+    [
+      "noext",
+      3
+    ],
+    [
+      "big.webp",
+      100
+    ]
+  ],
+  "reads": [
+    {
+      "maxBytes": null,
+      "name": "a.png",
+      "result": {
+        "ext": "png",
+        "len": 10,
+        "mime": "image/png",
+        "ok": true
+      }
+    },
+    {
+      "maxBytes": 20,
+      "name": "b.JPG",
+      "result": {
+        "ext": "jpg",
+        "len": 20,
+        "mime": "image/jpeg",
+        "ok": true
+      }
+    },
+    {
+      "maxBytes": 19,
+      "name": "b.JPG",
+      "result": {
+        "error": "notebook_file_too_large: 20",
+        "ok": false
+      }
+    },
+    {
+      "maxBytes": null,
+      "name": "c.txt",
+      "result": {
+        "error": "notebook_unsupported_image_ext: txt",
+        "ok": false
+      }
+    },
+    {
+      "maxBytes": null,
+      "name": "noext",
+      "result": {
+        "error": "notebook_unsupported_image_ext: ",
+        "ok": false
+      }
+    },
+    {
+      "maxBytes": null,
+      "name": "missing.png",
+      "result": {
+        "error": "notebook_not_a_file: <files>/missing.png",
+        "ok": false
+      }
+    },
+    {
+      "maxBytes": null,
+      "name": "dir.png",
+      "result": {
+        "error": "notebook_not_a_file: <files>/dir.png",
+        "ok": false
+      }
+    },
+    {
+      "maxBytes": 18446744073709551615,
+      "name": "big.webp",
+      "result": {
+        "ext": "webp",
+        "len": 100,
+        "mime": "image/webp",
+        "ok": true
+      }
+    }
+  ],
+  "scans": [
+    {
+      "content": "![a](hifi-asset://img-1.png) and ![b](hifi-asset://img_2#w=320)",
+      "referenced": [
+        "img-1",
+        "img_2"
+      ],
+      "refs": [
+        {
+          "ext": "png",
+          "id": "img-1",
+          "text": "hifi-asset://img-1.png",
+          "width": null
+        },
+        {
+          "ext": null,
+          "id": "img_2",
+          "text": "hifi-asset://img_2#w=320",
+          "width": 320
+        }
+      ]
+    },
+    {
+      "content": "hifi-asset://a.PNG#w=12 hifi-asset://b.#w= hifi-asset:// hifi-asset://c.jpg#w=99999999999",
+      "referenced": [
+        "a",
+        "b",
+        "c"
+      ],
+      "refs": [
+        {
+          "ext": "png",
+          "id": "a",
+          "text": "hifi-asset://a.PNG#w=12",
+          "width": 12
+        },
+        {
+          "ext": null,
+          "id": "b",
+          "text": "hifi-asset://b",
+          "width": null
+        },
+        {
+          "ext": "jpg",
+          "id": "c",
+          "text": "hifi-asset://c.jpg#w=99999999999",
+          "width": null
+        }
+      ]
+    },
+    {
+      "content": "hifi-asset://中 hifi-asset://x-y_z.webp.png hifi-asset://hifi-asset://k",
+      "referenced": [
+        "hifi-asset",
+        "x-y_z"
+      ],
+      "refs": [
+        {
+          "ext": "webp",
+          "id": "x-y_z",
+          "text": "hifi-asset://x-y_z.webp",
+          "width": null
+        },
+        {
+          "ext": null,
+          "id": "hifi-asset",
+          "text": "hifi-asset://hifi-asset",
+          "width": null
+        }
+      ]
+    },
+    {
+      "content": "日本 hifi-asset://pic.gif#w=007 tail",
+      "referenced": [
+        "pic"
+      ],
+      "refs": [
+        {
+          "ext": "gif",
+          "id": "pic",
+          "text": "hifi-asset://pic.gif#w=007",
+          "width": 7
+        }
+      ]
+    },
+    {
+      "content": "```\nid: clip-7\n  id:  spaced-8 \nid: bad id\nid:\nid: 中\n```\r\nid: crlf-9\r\n",
+      "referenced": [
+        "clip-7",
+        "crlf-9",
+        "spaced-8"
+      ],
+      "refs": []
+    }
+  ]
+}

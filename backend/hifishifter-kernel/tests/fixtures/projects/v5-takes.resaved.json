@@ -1,0 +1,241 @@
+{
+  "clip_projections": [
+    {
+      "channel_mode": 2,
+      "duration_frames": 154350,
+      "duration_sec": 3.5,
+      "gain": 0.6000000238418579,
+      "id": "clip_comp",
+      "loop_enabled": false,
+      "muted": false,
+      "playback_rate": 1.0,
+      "reversed": false,
+      "source_channels": 2,
+      "source_end_sec": 3.25,
+      "source_file_fingerprint": null,
+      "source_path": "<fixtures>/hfs-fixture-media/take-2.wav",
+      "source_path_relative": "hfs-fixture-media/take-2.wav",
+      "source_sample_rate": 44100,
+      "source_start_sec": 0.25
+    },
+    {
+      "channel_mode": 3,
+      "duration_frames": 96000,
+      "duration_sec": 2.0,
+      "gain": 1.0,
+      "id": "clip_bgv",
+      "loop_enabled": true,
+      "muted": false,
+      "playback_rate": 1.0,
+      "reversed": false,
+      "source_channels": 2,
+      "source_end_sec": 2.0,
+      "source_file_fingerprint": null,
+      "source_path": "<fixtures>/hfs-fixture-media/bgv.wav",
+      "source_path_relative": "hfs-fixture-media/bgv.wav",
+      "source_sample_rate": 48000,
+      "source_start_sec": 0.0
+    }
+  ],
+  "missing_files": [
+    "<fixtures>/hfs-fixture-media/bgv.wav",
+    "<fixtures>/hfs-fixture-media/take-1.wav",
+    "<fixtures>/hfs-fixture-media/take-2.wav"
+  ],
+  "project": {
+    "base_scale": "A",
+    "beats_per_bar": 3,
+    "grid_size": "1/8",
+    "name": "v5-takes",
+    "notes_markdown": "# Session notes\n\nComp from take 2.",
+    "save_undo_history": true,
+    "time_signature_denominator": 4,
+    "timeline": {
+      "bpm": 96.0,
+      "clips": [
+        {
+          "active_take_id": "take_2",
+          "auto_fade_in_sec": 0.0,
+          "auto_fade_out_sec": 0.0,
+          "clip_gain": 1.0,
+          "clip_playback_rate": 1.0,
+          "color": "blue",
+          "content_identity": {
+            "token": "file://<fixtures>/hfs-fixture-media/take-2.wav"
+          },
+          "fade_in_dir": 0.0,
+          "fade_in_s": 0.0,
+          "fade_in_sec": 0.05,
+          "fade_in_shape": 0.0,
+          "fade_out_dir": 0.0,
+          "fade_out_s": 0.0,
+          "fade_out_sec": 0.3,
+          "fade_out_shape": 0.0,
+          "id": "clip_comp",
+          "length_sec": 3.0,
+          "muted": false,
+          "name": "take-2.wav",
+          "snap_offset_sec": 0.0,
+          "start_sec": 0.0,
+          "takes": [
+            {
+              "channel_mode": 0,
+              "duration_frames": 132300,
+              "duration_sec": 3.0,
+              "gain": 0.8999999761581421,
+              "id": "take_1",
+              "loop_enabled": false,
+              "name": "take-1.wav",
+              "pitch_range": null,
+              "playback_rate": 1.0,
+              "reversed": false,
+              "source_channels": 1,
+              "source_end_sec": 3.0,
+              "source_path": "<fixtures>/hfs-fixture-media/take-1.wav",
+              "source_path_relative": "hfs-fixture-media/take-1.wav",
+              "source_sample_rate": 44100,
+              "source_start_sec": 0.0,
+              "waveform_preview": null
+            },
+            {
+              "channel_mode": 2,
+              "content_identity": {
+                "token": "file://<fixtures>/hfs-fixture-media/take-2.wav"
+              },
+              "duration_frames": 154350,
+              "duration_sec": 3.5,
+              "gain": 0.6000000238418579,
+              "id": "take_2",
+              "loop_enabled": false,
+              "name": "take-2.wav",
+              "pitch_range": null,
+              "playback_rate": 1.0,
+              "reversed": false,
+              "source_channels": 2,
+              "source_end_sec": 3.25,
+              "source_path": "<fixtures>/hfs-fixture-media/take-2.wav",
+              "source_path_relative": "hfs-fixture-media/take-2.wav",
+              "source_sample_rate": 44100,
+              "source_start_sec": 0.25,
+              "waveform_preview": null
+            }
+          ],
+          "track_id": "track_main"
+        },
+        {
+          "active_take_id": "take_bgv",
+          "auto_fade_in_sec": 0.0,
+          "auto_fade_out_sec": 0.0,
+          "clip_gain": 1.0,
+          "clip_playback_rate": 1.0,
+          "color": "emerald",
+          "content_identity": {
+            "token": "file://<fixtures>/hfs-fixture-media/bgv.wav"
+          },
+          "fade_in_dir": 0.0,
+          "fade_in_s": 0.0,
+          "fade_in_sec": 0.0,
+          "fade_in_shape": 0.0,
+          "fade_out_dir": 0.0,
+          "fade_out_s": 0.0,
+          "fade_out_sec": 0.0,
+          "fade_out_shape": 0.0,
+          "id": "clip_bgv",
+          "length_sec": 2.0,
+          "muted": false,
+          "name": "bgv.wav",
+          "snap_offset_sec": 0.0,
+          "start_sec": 1.0,
+          "takes": [
+            {
+              "channel_decision": {
+                "chosenMode": 3,
+                "origin": 1,
+                "policySig": 0,
+                "verdict": 0
+              },
+              "channel_mode": 3,
+              "content_identity": {
+                "token": "file://<fixtures>/hfs-fixture-media/bgv.wav"
+              },
+              "duration_frames": 96000,
+              "duration_sec": 2.0,
+              "gain": 1.0,
+              "id": "take_bgv",
+              "loop_enabled": true,
+              "name": "bgv.wav",
+              "pitch_range": null,
+              "playback_rate": 1.0,
+              "reversed": false,
+              "source_channels": 2,
+              "source_end_sec": 2.0,
+              "source_path": "<fixtures>/hfs-fixture-media/bgv.wav",
+              "source_path_relative": "hfs-fixture-media/bgv.wav",
+              "source_sample_rate": 48000,
+              "source_start_sec": 0.0,
+              "waveform_preview": null
+            }
+          ],
+          "track_id": "track_bgv"
+        }
+      ],
+      "next_track_order": 3,
+      "params_by_root_track": {
+        "track_main": {
+          "extra_curves": {
+            "breath_gain": [
+              1.0,
+              1.5,
+              1.5,
+              1.0
+            ]
+          },
+          "extra_params": {
+            "breath_enabled": 1.0
+          }
+        }
+      },
+      "playhead_sec": 1.25,
+      "project_scale_notes": [
+        0,
+        2,
+        4,
+        5,
+        7,
+        9,
+        11
+      ],
+      "project_sec": 16.0,
+      "selected_clip_id": "clip_comp",
+      "selected_track_id": "track_main",
+      "tracks": [
+        {
+          "color": "#74787e",
+          "compose_enabled": false,
+          "id": "track_main",
+          "muted": false,
+          "name": "Main",
+          "order": 0,
+          "parent_id": null,
+          "pitch_analysis_algo": "nsf_hifigan_onnx",
+          "solo": false,
+          "volume": 1.0
+        },
+        {
+          "color": "#4f7cac",
+          "compose_enabled": false,
+          "id": "track_bgv",
+          "muted": false,
+          "name": "BGV",
+          "order": 1,
+          "parent_id": null,
+          "pitch_analysis_algo": "nsf_hifigan_onnx",
+          "solo": false,
+          "volume": 0.699999988079071
+        }
+      ]
+    },
+    "use_custom_scale": false,
+    "version": 8
+  }
+}

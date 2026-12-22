@@ -1,0 +1,9 @@
+{
+  "base_sec": 1.5,
+  "duration_sec": 120.0,
+  "is_playing": true,
+  "ok": true,
+  "position_sec": 2.25,
+  "target": "synthesized",
+  "waiting_for_render": false
+}

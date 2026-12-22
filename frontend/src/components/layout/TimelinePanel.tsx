@@ -1,243 +1,207 @@
 /**
- * TimelinePanel — Timeline 面板 UI 组件（精简后）
- *
- * 所有业务逻辑已拆分至 4 个 hook：
- * - useTimelineState        → state / ref / viewport / scroll / 坐标转换
- * - useTimelineDragDrop     → Tauri 原生拖放 + 文件浏览器面板自定义拖拽
- * - useTimelineClipActions  → Clip 多选 + 操作回调
- * - useTimelineEventHandlers→ 全局事件监听
- *
- * 此文件只保留：JSX 渲染 + 胶水 + 拖拽 hooks 桥接
+ * TimelinePanel: Timeline panel UI component (slimmed down); logic lives in 4 hooks. The track area is always hosted by the WebGL2 kernel — no fallback path.
+ * Design notes: docs/frontend/components/layout/TimelinePanel.md
  */
-import React, { useMemo } from "react";
-import { Flex, Dialog, Button, Text } from "@radix-ui/themes";
+import React, { useMemo, Profiler } from "react";
+import { Flex } from "@radix-ui/themes";
 import { useI18n } from "../../i18n/I18nProvider";
+import { useAppTheme } from "../../theme/AppThemeProvider";
 import { useAppSelector } from "../../app/hooks";
+import { DockGutter } from "../dock/DockGutter";
+import { DEFAULT_GUTTER_SIZES, GUTTER_LIMITS } from "../../features/dock/dockSchema";
+import { setGutterSize } from "../../features/dock/dockSlice";
+import { resolveSplitTargetsAtSec } from "./timeline/splitTargets";
+import { FadeContextMenuHost } from "./timeline/FadeContextMenuHost";
+import { createPortal } from "react-dom";
 import {
-    addTrackRemote,
-    closeClipFormantToolWindow,
-    duplicateTrackRemote,
-    removeTrackRemote,
-    selectTrackRemote,
-    setClipFormantToolWindowPosition,
-    setTrackStateRemote,
-    seekPlayhead,
-    moveTrackRemote,
-    setClipMuted,
-    importAudioAtPosition,
-    importAudioFileAtPosition,
-    importMidiAsClip,
-    replaceMidiClipDataRemote,
-    importMultipleAudioAtPosition,
     setClipStateRemote,
-    setClipFades,
-    glueClipsRemote,
-    convertClipsToPitchReferenceRemote,
-    updatePitchReferenceRemote,
-    removeClipsRemote,
-    setTrackName,
-    setTrackVolume,
-} from "../../features/session/sessionSlice";
-
-import { NEW_TRACK_SENTINEL, useClipDrag } from "./timeline/hooks/useClipDrag";
-import { useEditDrag } from "./timeline/hooks/useEditDrag";
-import { useSlipDrag } from "./timeline/hooks/useSlipDrag";
-import { getInsertBelowTargetIndex } from "./timeline/trackContextMenuPlacement";
-import { collectFadeContextClips } from "./timeline/clipFadeContext";
-import { emitExternalFileAction } from "../../features/session/projectOpenEvents";
-import { webApi } from "../../services/webviewApi";
-import { coreApi } from "../../services/api/core";
-import { paramsApi } from "../../services/api/params";
-import { resolveRootTrackId } from "../../features/session/trackUtils";
-import { SCALE_NOTES } from "../../utils/musicalScales";
-import { QuickClipExportDialog } from "./QuickClipExportDialog";
-import { MidiTrackSelectDialog } from "./MidiTrackSelectDialog";
-
+    setClipActiveTakeRemote,
+    closeTrackGapsRemote,
+} from "../../features/session/thunks/timelineThunks";
 import {
-    BackgroundGrid,
-    ClipContextMenu,
-    TRACK_ADD_ROW_HEIGHT,
-    TrackAreaContextMenu,
-    TimelineCanvasViewport,
-    TimelineScrollArea,
-    TimeRuler,
-    TrackLane,
-    TrackList,
-    detectExternalPathAction,
-    extractLocalFilePath,
-    hasFileDrag,
-} from "./timeline";
-
-// ── 拆分出的 hooks ──────────────────────────────────────────
+    closeClipFormantToolWindow,
+    setClipFormantToolWindowPosition,
+} from "../../features/session/slices/paramEditorPrefsSlice";
+import {
+    hydrateMidiTakeNotes,
+    setMidiEditorBinding,
+} from "../../features/session/slices/documentSlice";
+import { setClipSelection as setClipSelectionAction } from "../../features/session/slices/selectionSlice";
+import type { ClipSelectionSnapshot } from "../../features/selection/clipSelectionModel";
+import { AppTooltipBubble } from "../AppTooltip";
+import { QuickClipExportDialog } from "./QuickClipExportDialog";
+import { SilenceDetectionDialog } from "./timeline/SilenceDetectionDialog";
+import { store } from "../../app/store";
+import { TrackAreaContextMenu, TimeRuler, TrackList } from "./timeline";
+import { beginMiddlePan } from "./shared/middlePan";
+import { timeRulerHeightPx } from "./timeline/rulerHeight";
+import { clearSnapHighlights } from "../../utils/snapHighlight";
+import { TimelineKernelView } from "./timeline/kernel/TimelineKernelView";
+import { isKernelAvailable } from "./timeline/kernel/kernelAvailability";
+import { KernelUnavailableNotice } from "./timeline/kernel/KernelUnavailableNotice";
+import type { TimelineKernelHost } from "./timeline/kernel/host/timelineKernelHost";
+import { TimelineDisplaySettingsDialog } from "./TimelineDisplaySettingsDialog";
+import { resolveTimelineScrollRange } from "./timeline/runtime/timelineScrollRange";
 import { useTimelineState } from "./timeline/hooks/useTimelineState";
+import { useTimelineKernelSeekDrag } from "./timeline/hooks/useTimelineKernelSeekDrag";
+import { useTimelineKernelTrim } from "./timeline/hooks/useTimelineKernelTrim";
+import { useTimelineKernelFade } from "./timeline/hooks/useTimelineKernelFade";
+import { useTimelineKernelSelection } from "./timeline/hooks/useTimelineKernelSelection";
+import { useTimelineKernelGainCrossfade } from "./timeline/hooks/useTimelineKernelGainCrossfade";
+import { useGainAudition } from "./timeline/hooks/useGainAudition";
+import { useTimelineTrackActions } from "./timeline/hooks/useTimelineTrackActions";
+import { useTimelineRuler } from "./timeline/hooks/useTimelineRuler";
+import { useTimelineMidiActions } from "./timeline/hooks/useTimelineMidiActions";
+import { useTimelineFileDrop } from "./timeline/hooks/useTimelineFileDrop";
+import { useTimelineViewportController } from "./timeline/hooks/useTimelineViewportController";
+import { TimelineTransportBridge } from "./timeline/TimelineTransportBridge";
 import { useTimelineDragDrop } from "./timeline/hooks/useTimelineDragDrop";
 import { useTimelineClipActions } from "./timeline/hooks/useTimelineClipActions";
 import { useTimelineEventHandlers } from "./timeline/hooks/useTimelineEventHandlers";
-import { expandClipIdsWithGroups } from "./timeline/hooks/useGroupExpansion";
-import { useVisualPlayhead } from "../../hooks/useVisualPlayhead";
-import { computeAutoFollowScrollLeft } from "../../utils/autoFollowScroll";
-import { writeSystemClipboardObject } from "../../utils/systemClipboard";
-import { buildSparseClipRenderModel } from "./timeline/runtime/timelineCanvasModel";
-import { buildTimelineRenderModel } from "./timeline/runtime/timelineRenderModel";
-import { resolveQuickExportClipIds } from "./timeline/quickExportSelection";
-import type { ClipFormantMorph } from "../../features/session/sessionTypes";
+import { useDebouncedPersist } from "../../hooks/useDebouncedPersist";
+import { ClipRateEditorDialog } from "./timeline/ClipRateEditorDialog";
+import { type ClipFormantMorph } from "../../features/session/sessionTypes";
 import { ClipFormantToolWindow } from "./timeline/clip/ClipFormantToolWindow";
+import { timelineViewportBus } from "../../utils/timelineViewportBus";
+import { blurFocusedInputOnBackgroundPointerDown } from "./timelinePanel/blurFocusedInput";
+import {
+    buildKernelDropPreviewProp,
+    buildKernelGhostProp,
+    buildNewTrackDropProp,
+} from "./timelinePanel/kernelOverlayProps";
+import { SameSourceReplaceConfirmDialog } from "./timelinePanel/SameSourceReplaceConfirmDialog";
+import { TimelineClipContextMenu } from "./timelinePanel/TimelineClipContextMenu";
+import { TimelineImportMenus } from "./timelinePanel/TimelineImportMenus";
+import { TimelineMidiDialogs } from "./timelinePanel/TimelineMidiDialogs";
+import { useFadeShapeCycle } from "./timelinePanel/useFadeShapeCycle";
+import { useKernelAvailability } from "./timelinePanel/useKernelAvailability";
+import { useKernelClipPitchIntercept } from "./timelinePanel/useKernelClipPitchIntercept";
+import {
+    useKernelInteractions,
+    type KernelClipPointerDownArgs,
+} from "./timelinePanel/useKernelInteractions";
+import {
+    selectDisabledGroupIds,
+    selectMidiEditorBinding,
+    selectSilencePreviewSegments,
+} from "../../features/session/selectors/document";
+import { selectIgnoreGrouping } from "../../features/session/selectors/editorPrefs";
+import { selectIsPlaying } from "../../features/session/selectors/transport";
+import { selectClipSelectionSnapshot } from "../../features/session/selectors/selection";
+import { useMidiTakeNoteHydration } from "./pianoRoll/panel/useMidiTakeNoteHydration";
 
-const TimelineTransportBridge = React.memo(function TimelineTransportBridge(props: {
-    pxPerSecRef: React.MutableRefObject<number>;
-    playheadRef: React.MutableRefObject<HTMLDivElement | null>;
-    rulerPlayheadLineRef: React.MutableRefObject<HTMLDivElement | null>;
-    rulerPlayheadHeadRef: React.MutableRefObject<HTMLDivElement | null>;
-    scrollRef: React.MutableRefObject<HTMLDivElement | null>;
-    syncScrollLeft: (next: number) => void;
-    autoScrollEnabled: boolean;
-}) {
-    const {
-        pxPerSecRef,
-        playheadRef,
-        rulerPlayheadLineRef,
-        rulerPlayheadHeadRef,
-        scrollRef,
-        syncScrollLeft,
-        autoScrollEnabled,
-    } = props;
-    const transport = useAppSelector((state) => ({
-        playheadSec: state.session.playheadSec,
-        isPlaying: state.session.runtime.isPlaying,
-        playbackPositionSec: state.session.runtime.playbackPositionSec,
-    }));
-
-    const isTransportAdvancing = transport.isPlaying && transport.playbackPositionSec > 1e-4;
-
-    useVisualPlayhead({
-        syncedPlayheadSec: transport.playheadSec,
-        isTransportAdvancing,
-        onFrame: React.useCallback(
-            (visualPlayheadSec: number) => {
-                const playheadLeftPx = visualPlayheadSec * pxPerSecRef.current;
-                if (playheadRef.current) {
-                    playheadRef.current.style.left = `${playheadLeftPx}px`;
-                }
-                if (rulerPlayheadLineRef.current) {
-                    rulerPlayheadLineRef.current.style.left = `${playheadLeftPx}px`;
-                }
-                if (rulerPlayheadHeadRef.current) {
-                    rulerPlayheadHeadRef.current.style.left = `${playheadLeftPx}px`;
-                }
-                if (!autoScrollEnabled || !transport.isPlaying) return;
-                const scroller = scrollRef.current;
-                if (!scroller) return;
-                const next = computeAutoFollowScrollLeft({
-                    playheadSec: visualPlayheadSec,
-                    pxPerSec: pxPerSecRef.current,
-                    viewportWidth: scroller.clientWidth,
-                    contentWidth: scroller.scrollWidth,
-                });
-                if (Math.abs(scroller.scrollLeft - next) <= 0.5) return;
-                scroller.scrollLeft = next;
-                syncScrollLeft(next);
-            },
-            [
-                autoScrollEnabled,
-                pxPerSecRef,
-                playheadRef,
-                rulerPlayheadHeadRef,
-                rulerPlayheadLineRef,
-                scrollRef,
-                syncScrollLeft,
-                transport.isPlaying,
-            ],
-        ),
-    });
-
-    return null;
-});
-
-interface TimelinePanelProps {
-    midiClipDialogOpen: boolean;
-    midiClipPath: string | null;
-    midiClipStartSec: number;
-    midiClipTrackId: string | null;
-    fillGaps: boolean;
-    multiTrackMerge: boolean;
-    importBpmAsProject: boolean;
-    noteBpmMode: string;
-    specifiedBpm: number;
-    onMidiClipDialogOpenChange: (open: boolean) => void;
-    onMidiClipPathChange: (path: string | null) => void;
-    onMidiClipStartSecChange: (sec: number) => void;
-    onMidiClipTrackIdChange: (trackId: string | null) => void;
-    onFillGapsChange: (v: boolean) => void;
-    onMultiTrackMergeChange: (v: boolean) => void;
-    onImportBpmAsProjectChange: (v: boolean) => void;
-    onNoteBpmModeChange: (v: string) => void;
-    onSpecifiedBpmChange: (v: number) => void;
-    midiClipClipboardGuid?: string | null;
-    importPosition: string;
-    onImportPositionChange: (position: string) => void;
-    closeLeadingGap: boolean;
-    onCloseLeadingGapChange: (v: boolean) => void;
-    midiDialogSource: "menu" | "dragDrop";
-    onMidiDialogSourceChange: (v: "menu" | "dragDrop") => void;
-    importTargetMenu?: string;
-    onImportTargetMenuChange?: (v: string) => void;
-    importTargetDragDrop?: string;
-    onImportTargetDragDropChange?: (v: string) => void;
-}
-
-export const TimelinePanel: React.FC<TimelinePanelProps> = ({
-    midiClipDialogOpen,
-    midiClipPath,
-    midiClipStartSec,
-    midiClipTrackId,
-    fillGaps,
-    multiTrackMerge,
-    importBpmAsProject,
-    noteBpmMode,
-    specifiedBpm,
-    onMidiClipDialogOpenChange,
-    onMidiClipPathChange,
-    onMidiClipStartSecChange,
-    onMidiClipTrackIdChange,
-    onFillGapsChange,
-    onMultiTrackMergeChange,
-    onImportBpmAsProjectChange,
-    onNoteBpmModeChange,
-    onSpecifiedBpmChange,
-    midiClipClipboardGuid,
-    importPosition,
-    onImportPositionChange,
-    closeLeadingGap,
-    onCloseLeadingGapChange,
-    midiDialogSource,
-    onMidiDialogSourceChange,
-    importTargetMenu,
-    onImportTargetMenuChange,
-    importTargetDragDrop,
-    onImportTargetDragDropChange,
-}) => {
-    const importTarget = midiDialogSource === "dragDrop" ? importTargetDragDrop : importTargetMenu;
-    const onImportTargetChange =
-        midiDialogSource === "dragDrop" ? onImportTargetDragDropChange : onImportTargetMenuChange;
-    const { t } = useI18n();
-    const ignoreGrouping = useAppSelector((state) => state.session.ignoreGrouping);
-    const disabledGroupIds = useAppSelector((state) => state.session.disabledGroupIds);
-    const rulerPlayheadLineRef = React.useRef<HTMLDivElement | null>(null);
-    const rulerPlayheadHeadRef = React.useRef<HTMLDivElement | null>(null);
-    const [timelineScrollTop, setTimelineScrollTop] = React.useState(0);
+export const TimelinePanel: React.FC = () => {
+    const { t, tf, tVars } = useI18n();
+    // 轨道头宽度是**布局状态**的一部分（用户调过的尺寸必须随布局持久化），
+    // 取代了原先写死的 `w-64`。
+    const trackHeaderWidthPx = useAppSelector(
+        (state) => state.dock.layout.gutters.timelineTrackHeaderPx,
+    );
+    const trackHeaderRef = React.useRef<HTMLDivElement | null>(null);
+    const ignoreGrouping = useAppSelector(selectIgnoreGrouping);
+    const disabledGroupIds = useAppSelector(selectDisabledGroupIds);
+    /**
+     * 静音检测预览区段（内核模式用）。
+     *
+     * 由静音检测对话框实时写入；内核把它画成半透明红色覆盖层。`TimelineSessionSlice`
+     * 不含该字段，因此在这里单独选择（与旧实现 `ClipItem` 的取值方式一致）。
+     */
+    const silencePreviewSegments = useAppSelector(selectSilencePreviewSegments);
+    // 时间轴 scroller 水平滚动条的占用高度（offsetHeight - clientHeight）。
+    // 轨道头底部按此留出同高占位（bottomGutterHeightPx），保证轨道头与
+    // 时间轴区域的竖直滚动范围严格一致。
+    const [horizontalScrollbarGutterPx, setHorizontalScrollbarGutterPx] = React.useState(0);
+    // 【已删除：timelineViewportHeightPx】它只为旧实现的 `TimelineSurface` 的
+    // `playheadHeightPx` 供数（把播放光标延伸到时间轴可视区底部）。内核路径的
+    // 播放头是内核容器（视口元素）的直接子节点、恒 `top-0 bottom-0`，高度天然
+    // 等于可视区高度，无需测量——留着这个 state 只会是永不读取的死状态。
     const [quickExportDialog, setQuickExportDialog] = React.useState<{
         open: boolean;
         clipIds: string[];
     }>({ open: false, clipIds: [] });
+    const [silenceDialogIds, setSilenceDialogIds] = React.useState<string[] | null>(null);
 
     const [replaceMidiDialog, setReplaceMidiDialog] = React.useState<{
         open: boolean;
         clipId: string | null;
         midiPath: string | null;
     }>({ open: false, clipId: null, midiPath: null });
+    const [splitMidiDialog, setSplitMidiDialog] = React.useState<{
+        open: boolean;
+        clipId: string | null;
+        midiPath: string | null;
+    }>({ open: false, clipId: null, midiPath: null });
+    const [timeDisplaySettingsOpen, setTimeDisplaySettingsOpen] = React.useState(false);
+
+    // 文件浏览器拖入 HiFiShifter 工程（hshp/hsp）时的「打开工程 / 导入工程」菜单。
+    const [projectActionMenu, setProjectActionMenu] = React.useState<{
+        x: number;
+        y: number;
+        path: string;
+    } | null>(null);
 
     // ── 1. State / refs / viewport / scroll / 坐标转换 ──────
-    const state = useTimelineState();
+    /**
+     * 内核宿主句柄（仅内核模式下非空）。
+     *
+     * 用途：把「轨道头滚动」这类外部意图转发给内核（`setScrollTop`），以及让
+     * 标尺点击 seek / 拖入落点 / 参数编辑器同步等需要「当前视口」的逻辑在两种
+     * 模式下共用一份取值。
+     *
+     * 特殊说明：必须在 `useTimelineState()` **之前**声明——该 hook 需要它来
+     * 落地「参数编辑器视图同步」（内核模式没有原生 scroller 可写）。
+     */
+    const kernelHostRef = React.useRef<TimelineKernelHost | null>(null);
+
+    const { kernelUnavailableReason, handleKernelUnavailable } = useKernelAvailability();
+
+    /**
+     * 「clip 左键按下拦截」句柄（内核在启动自己的手势之前调用）。
+     *
+     * 【为什么用 ref 中转】拦截需要复用旧实现的 `useClipPitchDrag`（它在面板里
+     * 于渲染流程的**后段**才实例化），而内核交互对象在**前段**构建。用 ref 中转
+     * 既避免把 hook 调用提前（改动面大），也不产生 TDZ。
+     *
+     * @returns true = 面板已接管，内核不得再启动自己的手势。
+     */
+    const kernelClipInterceptRef = React.useRef<
+        ((args: KernelClipPointerDownArgs) => boolean) | null
+    >(null);
+    const state = useTimelineState({ kernelHostRef });
+    // 视觉插值播放头的共享读取点：bridge 的 onFrame 每帧写入（与绘制同源），
+    // 缩放锚点与内核宿主（经 `playheadSec` getter）读取同一值——播放中缩放不得
+    // 以 33Hz 轮询的 store 滞后值锚定，否则播放头会跳变 δ·Δpx（δ = 轮询间隔内的
+    // 插值领先量）。
+    const visualPlayheadSecRef = React.useRef(0);
+    const getVisualPlayheadSec = React.useCallback(() => visualPlayheadSecRef.current, []);
+    /**
+     * 请求时间轴内核重绘播放头。
+     *
+     * 【为什么走 hostRef 而不是 React state】播放头每帧都可能移动，走 React 会
+     * 把 60fps 的更新灌进渲染；这里只做一次命令式标脏。
+     *
+     * 特殊说明：**不是** `invalidateScene()`——那个会置 `sceneDirty` 并在下一帧
+     * 重建全部 GPU 几何，播放中每帧重建等于自毁性能（见宿主接口说明）。
+     */
+    const handleRequestPlayheadRepaint = React.useCallback(() => {
+        kernelHostRef.current?.invalidatePlayhead();
+    }, []);
+    // 面板卸载时清空吸附竖线高亮（拖拽手势异常中断的兜底）。
+    React.useEffect(() => {
+        return () => {
+            clearSnapHighlights();
+        };
+    }, []);
+
+    // 播放开始（键盘快捷键 / 播放按钮 / 远端传输皆可触发）＝拖拽视觉语境终止：
+    // 按住鼠标拖拽期间开始播放时，吸附竖线高亮必须立即消失，而不是冻结在原地
+    // 直到松手才被手势结束逻辑清理。
+    const timelineRuntimeIsPlaying = useAppSelector(selectIsPlaying);
+    React.useEffect(() => {
+        if (timelineRuntimeIsPlaying) {
+            clearSnapHighlights();
+        }
+    }, [timelineRuntimeIsPlaying]);
     const {
         dispatch,
         s,
@@ -245,74 +209,140 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         scrollRef,
         trackListScrollRef,
         rulerContentRef,
-        playheadRef,
+        rulerPlayheadLineRef,
+        rulerPlayheadHeadRef,
         dropPreviewRef,
-        playheadDragRef,
         lastClickedClipIdRef,
         pxPerSecRef,
         viewportWidthRef,
         rowHeightRef,
-        scrollLeft,
         pxPerSec,
         setPxPerSec,
         viewportWidth,
+        setViewportWidth,
         rowHeight,
         setRowHeight,
-        altPressed,
         trackVolumeUi,
+
         setTrackVolumeUi,
         sameSourceConfirmOpen,
         setSameSourceConfirmOpen,
         sameSourceConfirmResolverRef,
-        secPerBeat,
         pxPerBeat,
         contentWidth,
         contentHeight,
         dynamicProjectSec,
-        bars,
-        viewportStartSec,
-        viewportEndSec,
-        scrollHorizontalKb,
-        scrollVerticalKb,
-        horizontalZoomKb,
+        timelineTicks,
+        scrollLeft,
+        rulerScrollLeft,
         verticalZoomKb,
         paramFineAdjustKb,
-        slipEditKb,
-        noSnapKb,
+        pitchDragKb,
         copyDragKb,
         dropPreview,
         setDropPreview,
-        clipDropNewTrack,
-        setClipDropNewTrack,
         pendingDropDurationPathRef,
         syncScrollLeft,
-        setScrollLeftAction,
+        setScrollLeftState,
         beatFromClientX,
-        trackIdFromClientY,
         rowTopForTrackId,
         ensureDropPreviewDuration,
         getDropPreviewWidthPx,
-        snapBeat,
-        isEditableTarget,
-        isPointerOnNativeScrollbar,
-        startPanPointer,
+        snapTimeline,
         setPlayheadFromClientX,
-        startDeferredPlayheadSeek,
         keyboardZoomPendingRef,
     } = state;
 
-    // ── 记录最近点击的 clientX，用于 Shift 范围选择的锚点位置
+    /*
+     * lite 载荷不带 clip 级 MIDI notes（只有 midi_take_note_count / hash）。
+     * 冷启动时对缺少音符的 MIDI clip 按需取一次；同一 clip + hash 只请求一次。
+     */
+    /*
+     * 音符补水：与参数编辑器共用同一个 hook（见 `useMidiTakeNoteHydration`）。
+     * 两处各写一份会让"同一条 clip 被两个面板各请求一次"，而且补水的键
+     * （clip + hash）会在两处各维护一份。
+     */
+    useMidiTakeNoteHydration({
+        clips: s.clips,
+        // 展开全部 Take 时，非活跃 MIDI Take 的 lane 才有内容要画 —— 也只有那时
+        // 才值得为它补一次音符。
+        includeInactiveTakes: s.showAllTakes,
+        hydrate: React.useCallback(
+            (payload: Parameters<typeof hydrateMidiTakeNotes>[0]) =>
+                dispatch(hydrateMidiTakeNotes(payload)),
+            [dispatch],
+        ),
+    });
+
+    /**
+     * 模式无关的视口访问器。
+     *
+     * 内核模式下旧滚动容器不挂载（`scrollRef.current === null`），凡是「读/写视口」
+     * 的逻辑（拖入落点、自动滚屏、键盘缩放、聚焦光标、参数编辑器同步）都必须经它，
+     * 而不是各自判断模式。
+     *
+     * 特殊说明：引用必须**稳定**——下游 hook 把它作为 effect 依赖，随渲染重建会
+     * 导致事件监听反复重注册。因此惰性创建一次并缓存。
+     */
+    const {
+        viewportAccess,
+        resolveTrackIdAtClientY,
+        resolveDropTrackIdAtClientY,
+        resolveDropTrackIndexAtClientY,
+        resolveDropRowFractionAtClientY,
+        handleKernelScrollLeftCommit,
+        handleKernelZoomRequest,
+        handleRulerWheel,
+    } = useTimelineViewportController({
+        state,
+        s,
+        dispatch,
+        kernelHostRef,
+        setHorizontalScrollbarGutterPx,
+        visualPlayheadSecRef,
+    });
+
+    const {
+        timeContext,
+        timeValueFormatCtx,
+        projectScale,
+        handleTempoMapChange,
+        handleTempoMapCommit,
+        handleRulerOpenSettings,
+        handleRulerCopyPlayheadTime,
+        handleRulerMouseDown,
+    } = useTimelineRuler({
+        state,
+        s,
+        dispatch,
+        kernelHostRef,
+        setTimeDisplaySettingsOpen,
+    });
     const lastClickedClientXRef = React.useRef<number | null>(null);
+
+    // ── 时间轴缩放与行高的持久化 ─────────────────────────────
+    //
+    // 旧实现由 `TimelineScrollArea`（原生滚动容器）负责写这两个键；"内核唯一路径"
+    // 改造删掉该组件时**没有把写入点接回来**，于是读取侧（`useTimelineState` 初始化
+    // 读 `hifishifter.pxPerSec` / `hifishifter.rowHeight`）一直在，但再没有人写
+    // ——表现为每次重启都回到默认缩放与行高。这里接回同一对键名与取值语义。
+    //
+    // 用防抖 hook 而不是直接 `localStorage.setItem`：滚轮缩放是高频事件，同步落盘
+    // 会与同帧的渲染 / 重绘挤在一起（见 `useDebouncedPersist` 文件头）。
+    useDebouncedPersist("hifishifter.pxPerSec", pxPerSec);
+    useDebouncedPersist("hifishifter.rowHeight", rowHeight);
 
     // ── 2. Clip 多选 + 操作回调 ─────────────────────────────
     const clipActions = useTimelineClipActions({
         sessionRef,
         scrollRef,
+        // 模式无关视口：范围选择的「点击位置 → 工程秒」换算需要它（内核模式下
+        // 原生 scroller 不存在，缺了它会退化成用 clip 起点近似）。
+        viewport: viewportAccess,
         lastClickedClipIdRef,
         lastClickedClientXRef,
         pxPerSec,
         pxPerBeat,
-        rowHeight,
         ignoreGrouping,
         disabledGroupIds,
         dispatch,
@@ -320,6 +350,15 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         setSameSourceConfirmOpen,
         setPlayheadFromClientX,
     });
+    /*
+     * Clip 选择只有一个真值（`session.clipSelection`）。两个旧字段是它的投影，
+     * 仍然从 `clipActions` 拿 —— 但框选写入走下面这个**一次写完整快照**的入口。
+     */
+    const clipSelection = useAppSelector(selectClipSelectionSnapshot);
+    const setClipSelection = React.useCallback(
+        (snapshot: ClipSelectionSnapshot) => dispatch(setClipSelectionAction(snapshot)),
+        [dispatch],
+    );
     const {
         multiSelectedClipIds,
         multiSelectedSet,
@@ -330,11 +369,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         setTrackAreaMenu,
         importModeMenu,
         setImportModeMenu,
-        renamingClipId,
-        selectionRect,
-        onSelectionRectPointerDown,
-        clipClipboardRef,
-        buildClipClipboardTemplates,
+        clipboardAvailable,
+        copyClips,
+        cutClips,
         groupClips,
         ungroupClips,
         toggleGroupDisabled,
@@ -342,22 +379,36 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         replaceClipSources,
         splitClipIdsAtPlayhead,
         splitSelectedAtPlayhead,
-        selectClipRangeByRect,
-        rangeSelectAnchorClipId,
-        recordLastClickPosition,
         pasteClipsAtPlayhead,
         clearContextMenu,
-        ensureTrackLaneSelected,
-        selectTrackLaneClipRemote,
-        openTrackLaneContextMenu,
-        seekFromTrackLaneClientX,
         toggleTrackLaneClipMuted,
-        toggleTrackLaneCtrlSelection,
-        toggleTrackLaneMultiSelect,
         commitTrackLaneRename,
-        handleTrackLaneRenameDone,
         commitTrackLaneGain,
+        commitTrackLaneRate,
     } = clipActions;
+    // 右键播放速率角标 → 高级编辑浮层（BPM 换算）的目标 Clip 与锚点。
+    const [rateEditorClipId, setRateEditorClipId] = React.useState<string | null>(null);
+    const [rateEditorPosition, setRateEditorPosition] = React.useState<{
+        x: number;
+        y: number;
+    } | null>(null);
+    const openRateBadgeMenu = React.useCallback(
+        (clipId: string, screenX: number, screenY: number) => {
+            setRateEditorClipId(clipId);
+            setRateEditorPosition({ x: screenX, y: screenY });
+        },
+        [],
+    );
+
+    // 角标行内编辑提交：按字段路由到速率（自动调整时长）/增益提交。
+    // 传给 React.memo 化的 TrackList / TrackLane 的回调必须引用稳定，
+    // 否则每次 TimelinePanel 渲染（播放头提交值、滚动、修饰键）都会击穿 memo。
+    const handleToggleGroupDisabled = React.useCallback(
+        (groupId: string) => {
+            toggleGroupDisabled(groupId);
+        },
+        [toggleGroupDisabled],
+    );
     const commitTrackLaneFormantMorph = React.useCallback(
         (clipId: string, value: ClipFormantMorph, checkpoint: boolean) => {
             void dispatch(
@@ -370,6 +421,30 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         },
         [dispatch],
     );
+    const activateTrackLaneTake = React.useCallback(
+        (clipId: string, takeId: string) => {
+            void dispatch(setClipActiveTakeRemote({ clipId, takeId }));
+            /*
+             * **切 Take 要把编辑器带过去**。
+             *
+             * 点一条非活跃 lane 的语义是"我要看/改这一条"，而 MIDI 编辑器此刻可能
+             * 还绑在同一个 Clip 的另一条 Take 上 —— 只切 active 会让"时间轴上高亮
+             * 的是 B、编辑器里改的是 A"。只在这条 Clip 已经被绑定时才跟，避免用户
+             * 在时间轴上随手点一下就把编辑器换源。
+             */
+            if (selectMidiEditorBinding(store.getState())?.clipId === clipId) {
+                dispatch(setMidiEditorBinding({ clipId, takeId }));
+            }
+        },
+        // `store` 是模块级单例（不是 state），不参与依赖比较。
+        [dispatch],
+    );
+    const { handleFadeShapeCycleClick, handleCrossfadeCycleClick } = useFadeShapeCycle({
+        dispatch,
+        sessionRef,
+        multiSelectedClipIds,
+        multiSelectedSet,
+    });
     const activeFormantToolClip = React.useMemo(
         () =>
             s.clipFormantToolWindow.clipId
@@ -379,1660 +454,845 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     );
 
     // ── MIDI clip drag-drop handler ──────────────────────
-    const handleMidiClipImport = React.useCallback(
-        (result: {
-            trackIndices: number[];
-            notesCount: number;
-            midiPath: string;
-            fillGaps: boolean;
-            multiTrackMerge?: boolean;
-            noteBpmMode?: string;
-            specifiedBpm?: number;
-            importBpmAsProject?: boolean;
-            clipboardGuid?: string;
-            closeLeadingGap?: boolean;
-        }) => {
-            void dispatch(
-                importMidiAsClip({
-                    midiPath: result.midiPath,
-                    trackIndices: result.trackIndices,
-                    trackId: midiClipTrackId,
-                    startSec: midiClipStartSec,
-                    fillGaps: result.fillGaps || undefined,
-                    multiTrackMerge: result.multiTrackMerge,
-                    noteBpmMode: result.noteBpmMode,
-                    specifiedBpm: result.specifiedBpm,
-                    importBpmAsProject: result.importBpmAsProject,
-                    clipboardGuid: result.clipboardGuid,
-                    closeLeadingGap: result.closeLeadingGap,
-                }),
-            );
-        },
-        [dispatch, midiClipTrackId, midiClipStartSec],
-    );
-
-    // ── Replace MIDI ──
-    const handleReplaceMidiImport = React.useCallback(
-        (result: {
-            trackIndices: number[];
-            notesCount: number;
-            midiPath: string;
-            fillGaps: boolean;
-            multiTrackMerge?: boolean;
-            noteBpmMode?: string;
-            specifiedBpm?: number;
-            importBpmAsProject?: boolean;
-            closeLeadingGap?: boolean;
-        }) => {
-            const clipId = replaceMidiDialog.clipId;
-            if (!clipId) return;
-            void dispatch(
-                replaceMidiClipDataRemote({
-                    clipId,
-                    midiPath: result.midiPath,
-                    trackIndices: result.trackIndices,
-                    fillGaps: result.fillGaps || undefined,
-                    noteBpmMode: result.noteBpmMode,
-                    specifiedBpm: result.specifiedBpm,
-                    importMidiBpmAsProject: result.importBpmAsProject,
-                    closeLeadingGap: result.closeLeadingGap,
-                }),
-            );
-            setReplaceMidiDialog({ open: false, clipId: null, midiPath: null });
-        },
-        [dispatch, replaceMidiDialog.clipId],
-    );
-
-    const openReplaceMidiForClip = React.useCallback(async (clipId: string) => {
-        const picked = await webApi.openMidiDialog();
-        if (!picked.ok || picked.canceled || !picked.path) return;
-        setReplaceMidiDialog({ open: true, clipId, midiPath: picked.path });
-    }, []);
-
-    const midiClipRootTrackComposeEnabled = React.useMemo(() => {
-        if (!midiClipTrackId) return true;
-        const rootId = resolveRootTrackId(s.tracks, midiClipTrackId);
-        if (!rootId) return true;
-        const rootTrack = s.tracks.find((t) => t.id === rootId);
-        return rootTrack?.composeEnabled ?? true;
-    }, [midiClipTrackId, s.tracks]);
-
-    const handleRequestEnableCompose = React.useCallback(() => {
-        if (!midiClipTrackId) return;
-        const rootId = resolveRootTrackId(s.tracks, midiClipTrackId);
-        if (!rootId) return;
-        dispatch(
-            setTrackStateRemote({
-                trackId: rootId,
-                composeEnabled: true,
-            }),
-        );
-    }, [dispatch, midiClipTrackId, s.tracks]);
-
-    const handleExportMidi = React.useCallback(
-        async (clipIds: string[]) => {
-            const saveResult = await coreApi.pickMidiOutputPath();
-            if (!saveResult.ok || saveResult.canceled || !saveResult.path) return;
-
-            const s = sessionRef.current;
-            const clipsMap = new Map(s.clips.map((c) => [c.id, c]));
-            const trackMap = new Map(s.tracks.map((t) => [t.id, t]));
-
-            const entries: Array<{
-                trackId: string;
-                rootTrackId: string;
-                name: string;
-                startSec: number;
-                endSec: number;
-                clipId?: string;
-            }> = [];
-            const seenComposeRoots = new Set<string>();
-
-            for (const id of clipIds) {
-                const clip = clipsMap.get(id);
-                if (!clip) continue;
-                const rootId = resolveRootTrackId(s.tracks, clip.trackId);
-                if (!rootId) continue;
-                const rootTrack = trackMap.get(rootId);
-                const isComposeEnabled = rootTrack?.composeEnabled ?? false;
-
-                if (isComposeEnabled) {
-                    // Compose 轨道：按 rootTrackId 去重（共享 track 级音高数据）
-                    if (seenComposeRoots.has(rootId)) continue;
-                    seenComposeRoots.add(rootId);
-                }
-
-                const track = trackMap.get(clip.trackId);
-                entries.push({
-                    trackId: clip.trackId,
-                    rootTrackId: rootId,
-                    name: track?.name ?? clip.name,
-                    startSec: clip.startSec,
-                    endSec: clip.startSec + clip.lengthSec,
-                    ...(isComposeEnabled ? {} : { clipId: clip.id }),
-                });
-            }
-
-            if (entries.length === 0) return;
-
-            const scaleNotes =
-                SCALE_NOTES[(s.project?.baseScale as keyof typeof SCALE_NOTES) ?? "C"] ??
-                SCALE_NOTES.C;
-
-            await paramsApi.exportPitchToMidi({
-                outputPath: saveResult.path,
-                tracks: entries,
-                bpm: s.bpm,
-                beatsPerBar: s.project?.beatsPerBar ?? 4,
-                baseScale: s.project?.baseScale ?? "C",
-                projectScaleNotes: scaleNotes,
-            });
-        },
-        [sessionRef],
-    );
-
-    // ── 3. DragDrop (Tauri + 文件浏览器) ─────────────────────
+    const {
+        handleDirectMidiImport,
+        handleReplaceMidiImport,
+        handleSplitMidiTracks,
+        openReplaceMidiForClip,
+        openSplitMidiForClip,
+        handleExportMidi,
+    } = useTimelineMidiActions({
+        dispatch,
+        s,
+        sessionRef,
+        replaceMidiDialog,
+        setReplaceMidiDialog,
+        splitMidiDialog,
+        setSplitMidiDialog,
+    });
     const { tauriDraggedPathRef, tauriLastDropPathRef, tauriDropHandledAtRef } =
         useTimelineDragDrop({
             dispatch,
-            scrollRef,
+            viewport: viewportAccess,
             sessionRef,
             pxPerSecRef,
             rowHeightRef,
             dropPreviewRef,
             pendingDropDurationPathRef,
             beatFromClientX,
-            trackIdFromClientY,
+            snapTimeline,
+            trackIdFromClientY: resolveTrackIdAtClientY,
+            dropTrackIdFromClientY: resolveDropTrackIdAtClientY,
+            dropTrackIndexFromClientY: resolveDropTrackIndexAtClientY,
+            dropRowFractionFromClientY: resolveDropRowFractionAtClientY,
             rowTopForTrackId,
             setDropPreview,
+            dropPreview,
             ensureDropPreviewDuration,
             getDropPreviewWidthPx,
             setImportModeMenu,
+            setProjectActionMenu,
             pxPerSec,
             rowHeight,
+            // 轨道头也是拖放接收者（落点 = 播放头）：原生通道需要它的宽度。
+            dropHeaderWidthPx: trackHeaderWidthPx,
             onMidiDrop: (payload) => {
-                onMidiDialogSourceChange("dragDrop");
-                onMidiClipPathChange(payload.midiPath);
-                onMidiClipStartSecChange(payload.startSec);
-                onMidiClipTrackIdChange(payload.trackId);
-                onMidiClipDialogOpenChange(true);
+                // 拖入 .mid 的**默认**行为：立即导入。想挑轨道走文件菜单的
+                // 「导入 MIDI（选择轨道）…」，那条路径会显式打开选择器。
+                void handleDirectMidiImport(payload.midiPath, payload.trackId, payload.startSec);
             },
         });
+
+    /**
+     * 拖入几何用的水平滚动量（模式无关）。
+     *
+     * 内核模式下时间轴是**自绘滚动**，DOM 容器的 scrollLeft 恒为 0——真值在内核
+     * 宿主里。旧模式仍取容器自身的 scrollLeft。
+     *
+     * @param el 事件目标容器（旧模式下即滚动容器）。
+     * @returns 当前水平滚动量（CSS px）。
+     */
+    const {
+        handleKernelSeek,
+        handleKernelSeekTo,
+        handleKernelSelectClip,
+        handleKernelDragPreview,
+        handleKernelDragCommit,
+        kernelDropToNewTrack,
+        kernelGhost,
+        beginKernelGestureInteraction,
+        endKernelGestureInteraction,
+    } = useTimelineKernelSeekDrag({ state, clipActions, s, dispatch, kernelHostRef });
+
+    const {
+        handleKernelTrimPreview,
+        handleKernelTrimCommit,
+        handleKernelSnapOffsetPreview,
+        handleKernelSnapOffsetCommit,
+    } = useTimelineKernelTrim({
+        state,
+        s,
+        dispatch,
+        multiSelectedClipIds,
+        timeValueFormatCtx,
+        tVars,
+        beginKernelGestureInteraction,
+        endKernelGestureInteraction,
+    });
+
+    const gainAudition = useGainAudition();
+    const {
+        handleKernelClipHover,
+        handleKernelFadePreview,
+        handleKernelFadeCommit,
+        fadeTooltipAnchor,
+        publishFadeGripInfo,
+    } = useTimelineKernelFade({
+        state,
+        dispatch,
+        multiSelectedClipIds,
+        timeValueFormatCtx,
+        t,
+        tVars,
+        beginKernelGestureInteraction,
+        endKernelGestureInteraction,
+        audition: gainAudition,
+    });
+
+    const {
+        handleKernelBoxSelectPreview,
+        handleKernelBoxSelectCommit,
+        handleKernelBoxSelectToParamSelection,
+        handleKernelContextMenu,
+        handleKernelFadeContextMenu,
+        handleKernelFadeHover,
+        handleKernelActivateTake,
+        handleKernelClipParamSelectionGesture,
+        handleKernelToggleClipMute,
+        handleKernelOpenClipFormant,
+        handleKernelRateBadgeMenu,
+    } = useTimelineKernelSelection({
+        sessionRef,
+        clipSelection,
+        setClipSelection,
+        dispatch,
+        clearContextMenu,
+        setContextMenu,
+        setTrackAreaMenu,
+        fadeTooltipAnchor,
+        timeValueFormatCtx,
+        t,
+        timelineRuntimeIsPlaying,
+        activateTrackLaneTake,
+        toggleTrackLaneClipMuted,
+        setRateEditorClipId,
+        setRateEditorPosition,
+    });
+
+    const {
+        handleKernelGainDragPreview,
+        handleKernelGainDragCommit,
+        handleKernelGainReset,
+        handleKernelRenameClipStart,
+        handleKernelBadgeEditStart,
+        kernelInlineEditProp,
+        handleKernelCrossfadeGripPreview,
+        handleKernelCrossfadeGripCommit,
+    } = useTimelineKernelGainCrossfade({
+        state,
+        s,
+        dispatch,
+        multiSelectedClipIds,
+        paramFineAdjustKb,
+        t,
+        commitTrackLaneGain,
+        commitTrackLaneRename,
+        commitTrackLaneRate,
+        publishFadeGripInfo,
+        fadeTooltipAnchor,
+        beginKernelGestureInteraction,
+        endKernelGestureInteraction,
+        audition: gainAudition,
+    });
+    const kernelInteractions = useKernelInteractions(
+        {
+            handleCrossfadeCycleClick,
+            handleFadeShapeCycleClick,
+            handleKernelActivateTake,
+            handleKernelBadgeEditStart,
+            handleKernelBoxSelectCommit,
+            handleKernelBoxSelectPreview,
+            handleKernelBoxSelectToParamSelection,
+            handleKernelClipHover,
+            handleKernelClipParamSelectionGesture,
+            handleKernelContextMenu,
+            handleKernelCrossfadeGripCommit,
+            handleKernelCrossfadeGripPreview,
+            handleKernelDragCommit,
+            handleKernelDragPreview,
+            handleKernelFadeCommit,
+            handleKernelFadeContextMenu,
+            handleKernelFadeHover,
+            handleKernelFadePreview,
+            handleKernelGainDragCommit,
+            handleKernelGainDragPreview,
+            handleKernelGainReset,
+            handleKernelOpenClipFormant,
+            handleKernelRateBadgeMenu,
+            handleKernelRenameClipStart,
+            handleKernelSeek,
+            handleKernelSeekTo,
+            handleKernelSelectClip,
+            handleKernelSnapOffsetCommit,
+            handleKernelSnapOffsetPreview,
+            handleKernelToggleClipMute,
+            handleKernelTrimCommit,
+            handleKernelTrimPreview,
+            handleToggleGroupDisabled,
+        },
+        kernelClipInterceptRef,
+        { dispatch, sessionRef },
+    );
 
     // ── 4. 全局事件监听 ─────────────────────────────────────
     useTimelineEventHandlers({
         dispatch,
         sessionRef,
+        getPlayheadSec: getVisualPlayheadSec,
         scrollRef,
+        viewport: viewportAccess,
         trackListScrollRef,
         pxPerSecRef,
         viewportWidthRef,
         keyboardZoomPendingRef,
         pxPerSec,
         setPxPerSec,
+        commitScrollLeftState: setScrollLeftState,
         rowHeight,
-        multiSelectedClipIds,
         setMultiSelectedClipIds,
-        clipClipboardRef,
-        buildClipClipboardTemplates,
+        copyClips,
+        cutClips,
         pasteClipsAtPlayhead,
         splitSelectedAtPlayhead,
         normalizeClips,
         groupClips,
         ungroupClips,
-        isEditableTarget,
         contextMenu,
         trackAreaMenu,
         setContextMenu,
         setTrackAreaMenu,
         syncScrollLeft,
-        dynamicProjectSec,
     });
 
     // ── 5. 拖拽 hooks 桥接 ──────────────────────────────────
-    const { editDragRef: _editDragRef, startEditDrag } = useEditDrag({
-        scrollRef,
+    const { pitchDragTooltip } = useKernelClipPitchIntercept({
+        t,
         sessionRef,
         dispatch,
-        multiSelectedClipIds,
-        multiSelectedSet,
-        snapBeat,
-        beatFromClientX,
-        noSnapKb,
-        gridSnapEnabled: s.gridSnapEnabled,
-        ignoreGrouping,
-    });
-
-    const { slipDragRef: _slipDragRef, startSlipDrag } = useSlipDrag({
-        scrollRef,
-        sessionRef,
-        dispatch,
-        multiSelectedClipIds,
-        multiSelectedSet,
-        beatFromClientX,
-        ignoreGrouping,
+        paramFineAdjustKb,
+        pitchDragKb,
+        kernelClipInterceptRef,
     });
 
     const {
-        clipDragRef: _clipDragRef,
-        startClipDrag: _startClipDragInner,
-        ghostDrag,
-        verticalTrackLockTrackId,
-    } = useClipDrag({
-        scrollRef,
-        sessionRef,
-        rowHeight,
-        pxPerSec,
-        multiSelectedClipIds,
-        multiSelectedSet,
+        handleSelectTrack,
+        handleRemoveTrack,
+        handleMoveTrack,
+        handleToggleTrackMute,
+        handleToggleTrackSolo,
+        handleToggleTrackCompose,
+        handleTrackVolumeUiChange,
+        handleTrackVolumeCommit,
+        handleAddTrack,
+        handleTrackColorChange,
+        handleTrackAlgoChange,
+        handleTrackNameChange,
+        handleDuplicateTrack,
+        handleDuplicateTrackTo,
+        handleCreateTrackBelow,
+        handleTrackListScrollTopChange,
+        kernelActiveGroupIds,
+    } = useTimelineTrackActions({
         dispatch,
-        snapBeat,
-        beatFromClientX,
-        trackIdFromClientY,
-        setClipDropNewTrack,
-        setMultiSelectedClipIds,
-        slipEditKb,
-        noSnapKb,
-        gridSnapEnabled: s.gridSnapEnabled,
-        copyDragKb,
-        autoCrossfadeEnabled: s.autoCrossfadeEnabled,
-        ignoreGrouping,
-        onCtrlClick: toggleTrackLaneCtrlSelection,
+        sessionRef,
+        setTrackVolumeUi,
+        kernelHostRef,
+        s,
+        multiSelectedClipIds,
+        disabledGroupIds,
     });
-
-    const clipById = useMemo(
-        () => new Map(s.clips.map((clip) => [clip.id, clip] as const)),
-        [s.clips],
+    // 主题切换 → darkMode prop 变化 → clip 体画布同帧按新主题重绘配色。
+    const { mode: themeMode } = useAppTheme();
+    const darkMode = themeMode === "dark";
+    const timelineScrollRange = useMemo(
+        () => resolveTimelineScrollRange({ contentWidth, viewportWidth }),
+        [contentWidth, viewportWidth],
     );
-
-    const newTrackGhostClips = useMemo(() => {
-        if (clipDropNewTrack) {
-            const moved = s.clips.filter((clip) => clip.trackId === NEW_TRACK_SENTINEL);
-            if (moved.length > 0) return moved;
-        }
-        if (!ghostDrag || ghostDrag.targetTrackId != null) {
-            return [];
-        }
-        return ghostDrag.clipIds
-            .map((clipId) => {
-                const initial = ghostDrag.initialById[clipId];
-                const clip = clipById.get(clipId);
-                if (!initial || !clip) return null;
-                return {
-                    ...clip,
-                    startSec: Math.max(0, initial.startSec + ghostDrag.deltaSec),
-                };
-            })
-            .filter((clip): clip is (typeof s.clips)[number] => clip != null);
-    }, [clipById, clipDropNewTrack, ghostDrag, s.clips]);
-
-    const startClipDrag = React.useCallback(
-        (
-            e: React.PointerEvent<HTMLDivElement>,
-            clipId: string,
-            clipstartSec: number,
-            altPressedHint?: boolean,
-        ) => {
-            _startClipDragInner(e, clipId, clipstartSec, altPressedHint, startSlipDrag);
-        },
-        [_startClipDragInner, startSlipDrag],
-    );
-    const handleSelectTrack = React.useCallback(
-        (trackId: string) => {
-            if (sessionRef.current.selectedTrackId === trackId) {
-                return;
-            }
-            void dispatch(selectTrackRemote(trackId));
-        },
-        [dispatch, sessionRef],
-    );
-    const handleRemoveTrack = React.useCallback(
-        (trackId: string) => {
-            dispatch(removeTrackRemote(trackId));
-        },
-        [dispatch],
-    );
-    const handleMoveTrack = React.useCallback(
-        (payload: { trackId: string; targetIndex: number; parentTrackId: string | null }) => {
-            dispatch(
-                moveTrackRemote({
-                    trackId: payload.trackId,
-                    targetIndex: payload.targetIndex,
-                    parentTrackId: payload.parentTrackId,
-                }),
-            );
-        },
-        [dispatch],
-    );
-    const handleToggleTrackMute = React.useCallback(
-        (trackId: string, nextMuted: boolean) => {
-            dispatch(
-                setTrackStateRemote({
-                    trackId,
-                    muted: nextMuted,
-                }),
-            );
-        },
-        [dispatch],
-    );
-    const handleToggleTrackSolo = React.useCallback(
-        (trackId: string, nextSolo: boolean) => {
-            dispatch(
-                setTrackStateRemote({
-                    trackId,
-                    solo: nextSolo,
-                }),
-            );
-        },
-        [dispatch],
-    );
-    const handleToggleTrackCompose = React.useCallback(
-        (trackId: string, nextComposeEnabled: boolean) => {
-            dispatch(
-                setTrackStateRemote({
-                    trackId,
-                    composeEnabled: nextComposeEnabled,
-                }),
-            );
-        },
-        [dispatch],
-    );
-    const handleTrackVolumeUiChange = React.useCallback((trackId: string, nextVolume: number) => {
-        setTrackVolumeUi((prev) => ({
-            ...prev,
-            [trackId]: nextVolume,
-        }));
-    }, []);
-    const handleTrackVolumeCommit = React.useCallback(
-        (trackId: string, nextVolume: number) => {
-            dispatch(setTrackVolume({ trackId, volume: nextVolume }));
-            setTrackVolumeUi((prev) => {
-                const copy = { ...prev };
-                delete copy[trackId];
-                return copy;
-            });
-            dispatch(
-                setTrackStateRemote({
-                    trackId,
-                    volume: nextVolume,
-                }),
-            );
-        },
-        [dispatch],
-    );
-    const handleAddTrack = React.useCallback(() => {
-        dispatch(addTrackRemote({}));
-    }, [dispatch]);
-    const handleTrackColorChange = React.useCallback(
-        (trackId: string, color: string) => {
-            dispatch(
-                setTrackStateRemote({
-                    trackId,
-                    color,
-                }),
-            );
-        },
-        [dispatch],
-    );
-    const handleTrackAlgoChange = React.useCallback(
-        (trackId: string, algo: string) => {
-            dispatch(
-                setTrackStateRemote({
-                    trackId,
-                    pitchAnalysisAlgo: algo,
-                }),
-            );
-        },
-        [dispatch],
-    );
-    const handleTrackNameChange = React.useCallback(
-        (trackId: string, name: string) => {
-            dispatch(setTrackName({ trackId, name }));
-            dispatch(
-                setTrackStateRemote({
-                    trackId,
-                    name,
-                }),
-            );
-        },
-        [dispatch],
-    );
-    const handleDuplicateTrack = React.useCallback(
-        (trackId: string) => {
-            dispatch(duplicateTrackRemote(trackId));
-        },
-        [dispatch],
-    );
-    const handleCreateTrackBelow = React.useCallback(
-        (trackId: string) => {
-            void (async () => {
-                const existingTracks = [...sessionRef.current.tracks];
-                const beforeIds = new Set(existingTracks.map((track) => track.id));
-                const added = (await dispatch(
-                    addTrackRemote({ name: undefined, parentTrackId: null }),
-                ).unwrap()) as {
-                    tracks?: Array<{ id?: string }>;
-                    selected_track_id?: string | null;
-                };
-                const nextTracks = Array.isArray(added.tracks) ? added.tracks : [];
-                const createdTrackId =
-                    nextTracks.find((track) => !beforeIds.has(String(track?.id)))?.id ??
-                    added.selected_track_id ??
-                    null;
-                if (!createdTrackId) return;
-                await dispatch(
-                    moveTrackRemote({
-                        trackId: String(createdTrackId),
-                        targetIndex: getInsertBelowTargetIndex(existingTracks, trackId),
-                        parentTrackId: null,
-                    }),
-                );
-            })();
-        },
-        [dispatch, sessionRef],
-    );
-    const handleTrackListScrollTopChange = React.useCallback((scrollTop: number) => {
-        const timelineScroller = scrollRef.current;
-        if (!timelineScroller) return;
-        if (Math.abs(timelineScroller.scrollTop - scrollTop) < 0.5) return;
-        timelineScroller.scrollTop = scrollTop;
-    }, []);
-
-    const trackGridHeight = Math.max(0, contentHeight - TRACK_ADD_ROW_HEIGHT);
-    const timelineRenderModel = useMemo(
-        () =>
-            buildTimelineRenderModel({
-                tracks: s.tracks,
-                clips: s.clips,
-                viewportStartSec,
-                viewportEndSec,
-                rowHeight,
-                scrollTopPx: timelineScrollTop,
-                viewportHeightPx: scrollRef.current?.clientHeight ?? 0,
-            }),
-        [rowHeight, s.clips, s.tracks, timelineScrollTop, viewportEndSec, viewportStartSec],
-    );
-    const visibleTracks = s.tracks.slice(
-        timelineRenderModel.startIndex,
-        timelineRenderModel.endIndex + 1,
-    );
-    const visibleTrackClipCacheRef = React.useRef<
-        Record<
-            string,
-            {
-                clipIds: string[];
-                clips: typeof s.clips;
-            }
-        >
-    >({});
-    const visibleTrackClipsById = useMemo(() => {
-        const nextCache: typeof visibleTrackClipCacheRef.current = {};
-        const nextByTrackId = {} as Record<string, typeof s.clips>;
-
-        for (const track of visibleTracks) {
-            const clipIds = timelineRenderModel.visibleClipIdsByTrackId[track.id] ?? [];
-            const prev = visibleTrackClipCacheRef.current[track.id];
-            const canReusePrev =
-                prev != null &&
-                prev.clipIds.length === clipIds.length &&
-                clipIds.every(
-                    (clipId, index) =>
-                        prev.clipIds[index] === clipId &&
-                        prev.clips[index] === clipById.get(clipId),
-                );
-
-            const clips = canReusePrev
-                ? prev.clips
-                : (clipIds
-                      .map((clipId) => clipById.get(clipId) ?? null)
-                      .filter(
-                          (clip): clip is (typeof s.clips)[number] => clip != null,
-                      ) as typeof s.clips);
-
-            nextCache[track.id] = {
-                clipIds,
-                clips,
-            };
-            nextByTrackId[track.id] = clips;
-        }
-
-        visibleTrackClipCacheRef.current = nextCache;
-        return nextByTrackId;
-    }, [clipById, timelineRenderModel.visibleClipIdsByTrackId, visibleTracks]);
-    const selectedClipTrackId = s.selectedClipId
-        ? (clipById.get(s.selectedClipId)?.trackId ?? null)
-        : null;
-    const visibleTrackCanvasHeight = Math.max(1, visibleTracks.length * rowHeight);
-    const activeGroupIds = useMemo(() => {
-        const ids = new Set<string>();
-        for (const cid of multiSelectedClipIds) {
-            const gid = clipById.get(cid)?.groupId;
-            if (gid && !disabledGroupIds.includes(gid)) ids.add(gid);
-        }
-        if (s.selectedClipId) {
-            const gid = clipById.get(s.selectedClipId)?.groupId;
-            if (gid && !disabledGroupIds.includes(gid)) ids.add(gid);
-        }
-        return ids.size > 0 ? ids : undefined;
-    }, [multiSelectedClipIds, clipById, s.selectedClipId, disabledGroupIds]);
-    const sparseClipRenderModel = useMemo(
-        () =>
-            buildSparseClipRenderModel({
-                visibleTracks,
-                visibleTrackClipsById,
-                pxPerSec,
-                rowHeight,
-                scrollLeft,
-                selectedClipId: s.selectedClipId,
-                multiSelectedClipIds,
-                renamingClipId,
-                disabledGroupIds,
-            }),
-        [
-            multiSelectedClipIds,
-            pxPerSec,
-            renamingClipId,
-            rowHeight,
-            s.selectedClipId,
-            scrollLeft,
-            visibleTrackClipsById,
-            visibleTracks,
-        ],
-    );
-    const timelineCanvasModel = useMemo(
-        () => ({
-            drawClips: sparseClipRenderModel.drawClips,
-            activeGroupIds,
-            disabledGroupIds,
-        }),
-        [sparseClipRenderModel.drawClips, activeGroupIds, disabledGroupIds],
-    );
-
     // ═════════════════════════════════════════════════════════
     // JSX 渲染
     // ═════════════════════════════════════════════════════════
 
+    // scrollLeft 按 REACT_SCROLL_STEP_PX 量化提交，React 渲染期用 `timelineAxis`
+    // 算出的位置最多滞后一个步长。轨道区播放头由内核自绘，其重绘请求由
+    // TimelineTransportBridge 的 onFrame 逐帧发起（那里读的是视觉插值真值）；
+    // 这里不需要再纠正任何 DOM。
+
+    /**
+     * 标尺播放头元素（竖线 / 倒三角）的挂载回调。
+     *
+     * 【为什么挂载时要请求一帧】两者的位置只由内核在帧提交里写，而元素可能在
+     * **播放头静止**时被重建（面板重挂载 / 视图切换）：新节点没有任何 `left`，
+     * 等价于 `left: auto` ⇒ 落在静态位置（左缘 = 工程起始处）。此时若没有任何东西
+     * 弄脏帧（暂停且不滚动），内核不提交，元素就**停在工程起始处不动**。元素一出现
+     * 就请求一帧，写入器随即按当前视口定位它（去重键含元素身份，见
+     * `createPlayheadElementWriter`）。
+     */
+    const attachRulerPlayheadLine = React.useCallback(
+        (element: HTMLDivElement | null) => {
+            rulerPlayheadLineRef.current = element;
+            if (element !== null) kernelHostRef.current?.invalidatePlayhead();
+        },
+        [rulerPlayheadLineRef],
+    );
+    const attachRulerPlayheadHead = React.useCallback(
+        (element: HTMLDivElement | null) => {
+            rulerPlayheadHeadRef.current = element;
+            if (element !== null) kernelHostRef.current?.invalidatePlayhead();
+        },
+        [rulerPlayheadHeadRef],
+    );
+
+    /**
+     * 标尺节点（内核模式与旧模式共用同一实例）。
+     *
+     * 标尺是重交互、低频变化的 DOM 子树（刻度标签 / Tempo Map 旗帜拖拽 / 内联编辑 /
+     * 右键菜单），搬进 canvas 等于整体重写且收益极低。让两种渲染模式共用它，视觉与
+     * 交互天然与旧实现一致；内核只把「跟随水平滚动」的部分收敛为 rAF 内一次
+     * transform 写入（见 kernel host 的 syncDom）。
+     */
+    const timeRulerNode = (
+        // playheadSec 传提交值（而非渲染期读 ref）：`positionPlayheadFromProps={false}`
+        // 时 React **不写**这两个元素的位置，视觉插值完全由内核逐帧命令式驱动
+        // （含倒三角，见 `TimelineKernelDomSync.rulerPlayheadHead`）；`playheadSec`
+        // 只作为其它消费方（如内联编辑）的提交值来源。
+        //
+        // 标尺不消费实时滚动位置：刻度与可见范围都按量化的 `rulerScrollLeft` 生成
+        // （缓冲已保证覆盖视口），这样滚动期间 `TimeRulerMarks` 的 memo 不会失效，
+        // 整棵刻度子树不必每帧重渲染。内核模式下水平滚动由内核在 rAF 内直接写
+        // 内容层 transform（不经 React），这条量化约定依然成立。
+        <TimeRuler
+            // `scrollLeft` 仍是量化 state：只服务随 React 重渲染的低频几何
+            // （Tempo Map 可见段 / 浮动标签）。鼠标交互换算一律走 `scrollLeftLive`
+            // 读取内核逐帧真值 —— 用 state 会把 ToolTip/点击落点算偏一个量化残差。
+            scrollLeft={scrollLeft}
+            scrollLeftLive={state.getScrollLeftLive}
+            tickWindowAnchorPx={rulerScrollLeft}
+            ticks={timelineTicks}
+            pxPerSec={pxPerSec}
+            viewportWidth={viewportWidth}
+            playheadSec={s.playheadSec}
+            positionPlayheadFromProps={false}
+            onRulerWheel={handleRulerWheel}
+            playheadLineRef={attachRulerPlayheadLine}
+            playheadHeadRef={attachRulerPlayheadHead}
+            contentRef={rulerContentRef}
+            timeContext={timeContext}
+            primaryUnit={s.primaryTimeUnit}
+            secondaryUnit={s.secondaryTimeUnit}
+            onOpenSettings={handleRulerOpenSettings}
+            onCopyPlayheadTime={handleRulerCopyPlayheadTime}
+            t={tf}
+            tempoMap={s.tempoMap}
+            tempoMapVisible={s.tempoMapVisible}
+            projectSec={dynamicProjectSec}
+            grid={s.grid}
+            snapEnabled={s.snapEnabled}
+            timelineSnap={s.timelineSnap}
+            projectScale={projectScale}
+            projectScaleName={
+                s.project.useCustomScale ? (s.project.customScale?.name ?? undefined) : undefined
+            }
+            fallbackDenominator={s.project.timeSignatureDenominator}
+            customScalePresets={s.customScalePresets}
+            onTempoMapChange={handleTempoMapChange}
+            onTempoMapCommit={handleTempoMapCommit}
+            subscribeViewport={timelineViewportBus.subscribe}
+            onMouseDown={handleRulerMouseDown}
+        />
+    );
+
+    const { handleTimelineDragOver, handleTimelineDrop } = useTimelineFileDrop({
+        tauriDraggedPathRef,
+        tauriLastDropPathRef,
+        tauriDropHandledAtRef,
+        /*
+         * 几何全部来自**视口**与**轨道头**两个矩形，而不是事件目标：
+         * HTML5 处理器挂在面板根（轨道头 + 视口），用面板根算 x 会整体偏移一个
+         * 轨道头宽度 —— 落点永远偏左（I26 的另一半：位置决定接收者，也决定落点）。
+         */
+        viewRect: () => viewportAccess.getRect(),
+        headerRect: () => trackHeaderRef.current?.getBoundingClientRect() ?? null,
+        scrollLeftPx: () => viewportAccess.getScrollLeft(),
+        pxPerSec,
+        // 播放头是**读**出来的（`sessionRef` 由 store.subscribe 同步），不是渲染期快照：
+        // 面板不因播放头变化而重渲染（见 `TIMELINE_VOLATILE_SESSION_KEYS`）。
+        playheadSec: () => sessionRef.current.playheadSec ?? 0,
+        snapDropStartSec: (sec, trackId) =>
+            s.timelineSnap.enabled
+                ? snapTimeline(sec, "clip", {
+                      anchorTrackId: trackId,
+                      originSec: sec,
+                      highlight: { sources: [{ trackId }] },
+                  })
+                : sec,
+        resolveTrackIdAtClientY: resolveDropTrackIdAtClientY,
+        dropPreview,
+        setDropPreview,
+        ensureDropPreviewDuration,
+        dispatch,
+        onDirectMidiImport: handleDirectMidiImport,
+    });
+    /*
+     * 中键平移：轨道区两轴、标尺横轴、轨道头纵轴。区域表与参数编辑器 / MIDI
+     * 同一份原语；光标由根属性统一表达。
+     */
+    const onMiddlePanPointerDown = React.useCallback(
+        (event: React.PointerEvent<HTMLDivElement>) => {
+            const host = kernelHostRef.current;
+            beginMiddlePan({
+                event: event.nativeEvent,
+                root: event.currentTarget,
+                regions: [
+                    {
+                        axis: "none",
+                        matches: (target) => target.closest("[data-hs-scrollbar]") != null,
+                        onPan: () => undefined,
+                    },
+                    {
+                        axis: "y",
+                        matches: (target) => target.closest("[data-track-list-panel]") != null,
+                        onPan: ({ dy }) => {
+                            const list = trackListScrollRef.current;
+                            if (!list) return;
+                            list.scrollTop -= dy;
+                        },
+                    },
+                    {
+                        axis: "x",
+                        matches: (target) => target.closest("[data-hs-time-ruler]") != null,
+                        onPan: ({ dx }) => {
+                            if (!host) return;
+                            host.setScrollLeft(host.getViewport().scrollLeft - dx);
+                        },
+                    },
+                    {
+                        axis: "xy",
+                        matches: (target) =>
+                            target.closest("[data-hs-timeline-track-area]") != null,
+                        onPan: ({ dx, dy }) => {
+                            if (!host) return;
+                            const view = host.getViewport();
+                            host.setScrollLeft(view.scrollLeft - dx);
+                            host.setScrollTop(view.scrollTop - dy);
+                        },
+                    },
+                ],
+            });
+        },
+        [kernelHostRef, trackListScrollRef],
+    );
+
     return (
-        <Flex className="h-full w-full bg-qt-graph-bg overflow-hidden">
-            <TrackList
-                t={t}
-                tracks={s.tracks}
-                trackMeters={s.trackMeters}
-                selectedTrackId={s.selectedTrackId}
-                rowHeight={rowHeight}
-                setRowHeight={setRowHeight}
-                verticalZoomKb={verticalZoomKb}
-                paramFineAdjustKb={paramFineAdjustKb}
-                trackVolumeUi={trackVolumeUi}
-                listScrollRef={trackListScrollRef}
-                onSelectTrack={handleSelectTrack}
-                onRemoveTrack={handleRemoveTrack}
-                onMoveTrack={handleMoveTrack}
-                onToggleMute={handleToggleTrackMute}
-                onToggleSolo={handleToggleTrackSolo}
-                onToggleCompose={handleToggleTrackCompose}
-                onVolumeUiChange={handleTrackVolumeUiChange}
-                onVolumeCommit={handleTrackVolumeCommit}
-                onAddTrack={handleAddTrack}
-                onTrackColorChange={handleTrackColorChange}
-                onAlgoChange={handleTrackAlgoChange}
-                onTrackNameChange={handleTrackNameChange}
-                onDuplicateTrack={handleDuplicateTrack}
-                onCreateTrackBelow={handleCreateTrackBelow}
-                onScrollTopChange={handleTrackListScrollTopChange}
-            />
-
-            {/* Timeline View (Right) */}
-            <Flex direction="column" className="flex-1 relative overflow-hidden bg-qt-graph-bg">
-                <TimeRuler
-                    contentWidth={contentWidth}
-                    scrollLeft={scrollLeft}
-                    bars={bars}
-                    pxPerBeat={pxPerBeat}
-                    pxPerSec={pxPerSec}
-                    secPerBeat={secPerBeat}
-                    viewportWidth={viewportWidth}
-                    playheadSec={Number(sessionRef.current.playheadSec ?? 0) || 0}
-                    playheadLineRef={rulerPlayheadLineRef}
-                    playheadHeadRef={rulerPlayheadHeadRef}
-                    contentRef={rulerContentRef}
-                    onMouseDown={(e) => {
-                        if (e.button !== 0) return;
-                        document.body.setAttribute("data-hs-focus-window", "timeline");
-                        const scroller = scrollRef.current;
-                        if (!scroller) return;
-                        const bounds = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
-                        startDeferredPlayheadSeek({
-                            startClientX: e.clientX,
-                            startClientY: e.clientY,
-                            getBounds: () => bounds,
-                            getScrollLeft: () => scroller.scrollLeft,
-                        });
-                    }}
-                />
-
-                {/* Tracks Area */}
-                <TimelineScrollArea
-                    scrollRef={scrollRef}
-                    projectSec={dynamicProjectSec}
-                    bpm={s.bpm}
-                    pxPerSec={pxPerSec}
-                    setPxPerSec={setPxPerSec}
-                    rowHeight={rowHeight}
-                    setRowHeight={setRowHeight}
-                    setScrollLeft={setScrollLeftAction}
-                    scrollHorizontalKb={scrollHorizontalKb}
-                    scrollVerticalKb={scrollVerticalKb}
-                    horizontalZoomKb={horizontalZoomKb}
-                    verticalZoomKb={verticalZoomKb}
-                    getPlayheadSec={() => Number(sessionRef.current.playheadSec ?? 0) || 0}
-                    playheadZoomEnabled={s.playheadZoomEnabled}
-                    className="flex-1 bg-qt-graph-bg overflow-auto relative custom-scrollbar"
-                    data-timeline-scroller
-                    onScroll={(e) => {
-                        const el = e.currentTarget as HTMLDivElement;
-                        setTimelineScrollTop(el.scrollTop);
-                        if (trackListScrollRef.current) {
-                            if (
-                                Math.abs(trackListScrollRef.current.scrollTop - el.scrollTop) >= 0.5
-                            ) {
-                                trackListScrollRef.current.scrollTop = el.scrollTop;
-                            }
-                        }
-                    }}
-                    onMouseDownCapture={(e) => {
-                        if (e.button === 1) {
-                            e.preventDefault();
-                        }
-                    }}
-                    onAuxClick={(e) => {
-                        if (e.button === 1) {
-                            e.preventDefault();
-                        }
-                    }}
-                    onContextMenu={(e) => {
-                        e.preventDefault();
-                        setContextMenu(null);
-
-                        const target = e.target as HTMLElement | null;
-                        if (target?.closest?.("[data-hs-context-menu='1']")) return;
-
-                        const trackId = trackIdFromClientY(e.clientY);
-                        if (!trackId) {
-                            setTrackAreaMenu(null);
-                            return;
-                        }
-
-                        const scroller = scrollRef.current;
-                        const bounds = scroller?.getBoundingClientRect() ?? null;
-                        const timeAtPointer =
-                            bounds && scroller
-                                ? beatFromClientX(e.clientX, bounds, scroller.scrollLeft)
-                                : null;
-
-                        if (timeAtPointer != null) {
-                            const clipsHere = sessionRef.current.clips
-                                .filter((c) => c.trackId === trackId)
-                                .filter((c) => {
-                                    const start = Number(c.startSec ?? 0) || 0;
-                                    const end = start + (Number(c.lengthSec ?? 0) || 0);
-                                    return timeAtPointer >= start && timeAtPointer <= end;
-                                })
-                                .sort((a, b) => a.startSec - b.startSec);
-
-                            if (clipsHere.length > 0) {
-                                if (target?.closest?.("[data-hs-clip-item='1']")) return;
-
-                                const topClip = clipsHere[clipsHere.length - 1];
-                                setContextMenu({
-                                    x: e.clientX,
-                                    y: e.clientY,
-                                    clipId: topClip.id,
-                                    overlappingClipIds:
-                                        clipsHere.length > 1
-                                            ? clipsHere.map((c) => c.id)
-                                            : undefined,
-                                });
-                                return;
-                            }
-                        }
-
-                        if (sessionRef.current.selectedTrackId !== trackId) {
-                            void dispatch(selectTrackRemote(trackId));
-                        }
-                        setTrackAreaMenu({
-                            x: e.clientX,
-                            y: e.clientY,
-                            trackId,
-                        });
-                    }}
-                    onPointerDown={onSelectionRectPointerDown}
-                    onDragOver={(e) => {
-                        const dt = e.dataTransfer;
-                        const tauriPath = tauriDraggedPathRef.current;
-                        const hasDomFile = Boolean(dt?.files && dt.files.length > 0);
-                        const isTauri = Boolean(
-                            (window as unknown as { __TAURI__?: unknown }).__TAURI__,
-                        );
-                        if (!isTauri && !hasFileDrag(dt) && !hasDomFile && !tauriPath) return;
-                        e.preventDefault();
-                        const info = extractLocalFilePath(dt);
-                        const el = e.currentTarget as HTMLDivElement;
-                        const bounds = el.getBoundingClientRect();
-                        const beat = beatFromClientX(e.clientX, bounds, el.scrollLeft);
-                        const trackId = trackIdFromClientY(e.clientY);
-                        const path = info?.path || tauriPath || "";
-                        const fileName =
-                            info?.name ||
-                            (tauriPath
-                                ? String(tauriPath.split(/[\\/]/).pop() ?? tauriPath)
-                                : hasDomFile
-                                  ? String(dt?.files?.[0]?.name ?? "Audio")
-                                  : "Audio");
-                        const dragAction = detectExternalPathAction(path);
-                        if (path && dragAction !== "importAudio" && dragAction !== "importMidi") {
-                            setDropPreview(null);
-                            return;
-                        }
-                        if (dragAction === "importMidi") {
-                            // MIDI 文件使用默认时长显示 drop preview
-                            setDropPreview({
-                                path,
-                                fileName,
-                                trackId,
-                                startSec: beat,
-                                durationSec: 2,
-                            });
-                        } else {
-                            if (path) {
-                                ensureDropPreviewDuration(path);
-                            }
-                            setDropPreview({
-                                path,
-                                fileName,
-                                trackId,
-                                startSec: beat,
-                                durationSec: 0,
-                            });
-                        }
-                    }}
-                    onDragLeave={(e) => {
-                        const related = e.relatedTarget as Node | null;
-                        if (related && (e.currentTarget as HTMLDivElement).contains(related))
-                            return;
-                        setDropPreview(null);
-                    }}
-                    onDrop={(e) => {
-                        const dt = e.dataTransfer;
-                        const tauriPath = tauriDraggedPathRef.current;
-                        const lastTauriDropPath = tauriLastDropPathRef.current;
-                        const hasDomFile = Boolean(dt?.files && dt.files.length > 0);
-                        const isTauri = Boolean(
-                            (window as unknown as { __TAURI__?: unknown }).__TAURI__,
-                        );
-                        if (!isTauri && !hasFileDrag(dt) && !hasDomFile && !tauriPath) return;
-                        e.preventDefault();
-
-                        if (isTauri && Date.now() - (tauriDropHandledAtRef.current || 0) < 500) {
-                            setDropPreview(null);
-                            return;
-                        }
-
-                        const info = extractLocalFilePath(dt);
-                        const el = e.currentTarget as HTMLDivElement;
-                        const bounds = el.getBoundingClientRect();
-                        const beat = beatFromClientX(e.clientX, bounds, el.scrollLeft);
-                        const trackId = trackIdFromClientY(e.clientY);
-                        setDropPreview(null);
-                        const resolvedPath = info?.path || lastTauriDropPath || tauriPath;
-                        if (resolvedPath) {
-                            tauriDraggedPathRef.current = null;
-                            tauriLastDropPathRef.current = null;
-                            const actionKind = detectExternalPathAction(resolvedPath);
-                            if (actionKind === "importMidi") {
-                                onMidiClipPathChange(resolvedPath);
-                                onMidiClipStartSecChange(beat);
-                                onMidiClipTrackIdChange(trackId);
-                                onMidiClipDialogOpenChange(true);
-                                return;
-                            }
-                            if (actionKind && actionKind !== "importAudio") {
-                                emitExternalFileAction(actionKind, resolvedPath);
-                                return;
-                            }
-                            void dispatch(
-                                importAudioAtPosition({
-                                    audioPath: resolvedPath,
-                                    trackId,
-                                    startSec: beat,
-                                }),
-                            );
-                            return;
-                        }
-
-                        if (isTauri) {
-                            window.setTimeout(() => {
-                                const p =
-                                    tauriLastDropPathRef.current || tauriDraggedPathRef.current;
-                                if (!p) return;
-                                tauriDraggedPathRef.current = null;
-                                tauriLastDropPathRef.current = null;
-                                const actionKind = detectExternalPathAction(p);
-                                if (actionKind === "importMidi") {
-                                    onMidiClipPathChange(p);
-                                    onMidiClipStartSecChange(beat);
-                                    onMidiClipTrackIdChange(trackId);
-                                    onMidiClipDialogOpenChange(true);
-                                    return;
-                                }
-                                if (actionKind && actionKind !== "importAudio") {
-                                    emitExternalFileAction(actionKind, p);
-                                    return;
-                                }
-                                void dispatch(
-                                    importAudioAtPosition({
-                                        audioPath: p,
-                                        trackId,
-                                        startSec: beat,
-                                    }),
-                                );
-                            }, 0);
-                        }
-
-                        const fallbackFile = dt.files?.[0] ?? null;
-                        if (fallbackFile) {
-                            void dispatch(
-                                importAudioFileAtPosition({
-                                    file: fallbackFile,
-                                    trackId,
-                                    startSec: beat,
-                                }),
-                            );
-                        }
-                    }}
-                    onPointerDownCapture={(e) => {
-                        document.body.setAttribute("data-hs-focus-window", "timeline");
-                        const scroller = scrollRef.current;
-                        if (
-                            scroller &&
-                            isPointerOnNativeScrollbar(scroller, e.clientX, e.clientY)
-                        ) {
-                            return;
-                        }
-                        if (e.button !== 1) return;
-                        if (isEditableTarget(e.target)) return;
-                        e.preventDefault();
-                        startPanPointer(e);
-                    }}
-                    onMouseDown={(e) => {
-                        if (e.button !== 0) return;
-                        setContextMenu(null);
-                        setTrackAreaMenu(null);
-                        setMultiSelectedClipIds([]);
-                        const scroller = scrollRef.current;
-                        if (!scroller) return;
-                        if (isPointerOnNativeScrollbar(scroller, e.clientX, e.clientY)) return;
-                        const trackId = trackIdFromClientY(e.clientY);
-                        if (trackId && trackId !== sessionRef.current.selectedTrackId) {
-                            void dispatch(selectTrackRemote(trackId));
-                        }
-                        startDeferredPlayheadSeek({
-                            startClientX: e.clientX,
-                            startClientY: e.clientY,
-                            getBounds: () => {
-                                const cur = scrollRef.current;
-                                return cur ? cur.getBoundingClientRect() : null;
-                            },
-                            getScrollLeft: () => {
-                                const cur = scrollRef.current;
-                                return cur ? cur.scrollLeft : scroller.scrollLeft;
-                            },
-                        });
-                    }}
+        <Profiler
+            id="TimelinePanel"
+            onRender={(_id, _phase, actualDuration) => {
+                // dev 帧率探针：经 globalThis 挂钩上报 React 提交耗时。
+                // 未启用探针时只有一次属性查找，零成本。
+                (
+                    globalThis as unknown as {
+                        __hfsFrameProfiler?: { recordReact(ms: number): void };
+                    }
+                ).__hfsFrameProfiler?.recordReact(actualDuration);
+            }}
+        >
+            <Flex
+                // 【顶部 hairline 是主编辑面板的共同契约】参数编辑器（PianoRollPanel）
+                // 根节点一直有 `border-t border-qt-border`，时间轴没有 —— 于是两个面板
+                // 并排时，上半部分的窗口拖动条与标尺之间少一条分隔线（用户报障）。
+                // 这条线属于**面板根节点**，不是标尺自己的装饰：标尺高度会随 Tempo Map
+                // 行变化，挂在那里会让线跟着上下跳。
+                className="h-full w-full bg-qt-graph-bg border-t border-qt-border overflow-hidden"
+                // 编辑表面声明：文档级 pointerdown/focusin 捕获据此把本面板
+                // 解析为「timeline」表面（轨道列在其内部以 trackHeader 就近
+                // 覆盖，见 focusSurface.ts / data-hs-surface）。
+                data-hs-surface="timeline"
+                data-panel-hairline="timeline"
+                onPointerDownCapture={(e) => {
+                    onMiddlePanPointerDown(e);
+                    blurFocusedInputOnBackgroundPointerDown(e);
+                }}
+                /*
+                 * 拖放处理器挂在**面板根**（轨道头 + 标尺 + 轨道区），不是轨道区。
+                 *
+                 * 【为什么】轨道头也是时间轴的一部分：拖到轨道头 = 在该轨道、以播放头
+                 * 为起点导入（REAPER 的 TCP 拖放惯例）。挂在轨道区时轨道头没有任何
+                 * 接收者，拖上去什么都不发生（S-10）。而"这一次是谁的"由位置唯一决定
+                 * （`resolveDropRegion`），所以两个接收者不会各接一次。
+                 */
+                onDragOver={handleTimelineDragOver}
+                onDrop={handleTimelineDrop}
+                onDragLeave={(event) => {
+                    const related = event.relatedTarget as Node | null;
+                    if (related !== null && event.currentTarget.contains(related)) {
+                        return;
+                    }
+                    setDropPreview(null);
+                }}
+            >
+                {/*
+                 * 轨道头宽度由布局状态驱动（`gutters.timelineTrackHeaderPx`），
+                 * 取代原先写死的 `w-64`。外层 div 持有宽度：拖动时只改它的
+                 * 内联样式，TrackList 自身填满即可，避免 memo 组件因宽度 prop
+                 * 变化而重渲染。
+                 */}
+                <div
+                    ref={trackHeaderRef}
+                    className="shrink-0 flex min-h-0"
+                    style={{ width: trackHeaderWidthPx }}
                 >
-                    {/* Track Lanes */}
-                    <div
-                        className="relative"
-                        style={{
-                            width: contentWidth,
-                            height: contentHeight,
-                        }}
-                    >
-                        {selectionRect ? (
-                            <div
-                                className="absolute z-40 pointer-events-none"
-                                style={{
-                                    left: selectionRect.x1,
-                                    top: selectionRect.y1,
-                                    width: Math.max(1, selectionRect.x2 - selectionRect.x1),
-                                    height: Math.max(1, selectionRect.y2 - selectionRect.y1),
-                                    border: "1px dashed var(--qt-highlight)",
-                                    backgroundColor:
-                                        "color-mix(in oklab, var(--qt-highlight) 12%, transparent)",
-                                }}
-                            />
-                        ) : null}
-
-                        <BackgroundGrid
-                            contentWidth={contentWidth}
-                            contentHeight={trackGridHeight}
-                            pxPerBeat={pxPerBeat}
-                            grid={s.grid}
-                            beatsPerBar={Math.max(1, Math.round(s.beats || 4))}
-                        />
-
-                        {viewportWidth > 0 ? (
-                            <div
-                                className="absolute pointer-events-none"
-                                style={{
-                                    top: timelineRenderModel.startIndex * rowHeight,
-                                    left: scrollLeft,
-                                    width: viewportWidth,
-                                    height: visibleTrackCanvasHeight,
-                                    zIndex: 1,
-                                }}
-                            >
-                                <TimelineCanvasViewport
-                                    width={Math.max(1, Math.ceil(viewportWidth))}
-                                    height={visibleTrackCanvasHeight}
-                                    model={timelineCanvasModel}
-                                />
-                            </div>
-                        ) : null}
-
-                        {clipDropNewTrack ? (
-                            <div
-                                className="absolute left-0 right-0 pointer-events-none z-20"
-                                style={{
-                                    top: s.tracks.length * rowHeight,
-                                    height: rowHeight,
-                                }}
-                            >
-                                <div
-                                    className="absolute inset-0"
-                                    style={{
-                                        border: "1px dashed var(--qt-highlight)",
-                                        backgroundColor:
-                                            "color-mix(in oklab, var(--qt-highlight) 10%, transparent)",
-                                    }}
-                                />
-                                {newTrackGhostClips.map((clip) => (
-                                    <div
-                                        key={`new-track-ghost-${clip.id}`}
-                                        className="absolute opacity-60"
-                                        style={{
-                                            left: Math.max(0, clip.startSec * pxPerSec),
-                                            width: Math.max(1, clip.lengthSec * pxPerSec),
-                                            top: 0,
-                                            height: rowHeight - 8,
-                                            paddingTop: 8,
-                                        }}
-                                    >
-                                        <div
-                                            className="absolute left-0 right-0 top-0 rounded-t-sm"
-                                            style={{
-                                                height: 18,
-                                                backgroundColor:
-                                                    "color-mix(in oklab, var(--qt-highlight) 55%, transparent)",
-                                            }}
-                                        />
-                                        <div
-                                            className="absolute left-0 right-0 bottom-0 rounded-sm border border-dashed border-white/70"
-                                            style={{
-                                                top: 18,
-                                                backgroundColor:
-                                                    "color-mix(in oklab, var(--qt-highlight) 20%, transparent)",
-                                            }}
-                                        />
-                                    </div>
-                                ))}
-                            </div>
-                        ) : null}
-
-                        <div
-                            className="absolute left-0 right-0"
-                            style={{
-                                top: timelineRenderModel.startIndex * rowHeight,
-                            }}
-                        >
-                            {visibleTracks.map((track) => {
-                                const trackClips =
-                                    visibleTrackClipsById[track.id] ?? ([] as typeof s.clips);
-
-                                return (
-                                    <TrackLane
-                                        key={track.id}
-                                        track={track}
-                                        allTracks={s.tracks}
-                                        trackClips={trackClips}
-                                        rowHeight={rowHeight}
-                                        pxPerSec={pxPerSec}
-                                        bpm={s.bpm}
-                                        viewportWidthPx={viewportWidth}
-                                        viewportStartSec={viewportStartSec}
-                                        viewportEndSec={viewportEndSec}
-                                        overlayClipIds={
-                                            sparseClipRenderModel.overlayClipIdsByTrackId[
-                                                track.id
-                                            ] ?? []
-                                        }
-                                        altPressed={altPressed}
-                                        selectedClipId={
-                                            selectedClipTrackId === track.id
-                                                ? s.selectedClipId
-                                                : null
-                                        }
-                                        multiSelectedClipIds={multiSelectedClipIds}
-                                        multiSelectedSet={multiSelectedSet}
-                                        trackColor={track.color || undefined}
-                                        ensureSelected={ensureTrackLaneSelected}
-                                        selectClipRemote={selectTrackLaneClipRemote}
-                                        onShiftRangeSelect={selectClipRangeByRect}
-                                        rangeSelectAnchorClipId={rangeSelectAnchorClipId}
-                                        recordLastClickPosition={recordLastClickPosition}
-                                        openContextMenu={openTrackLaneContextMenu}
-                                        seekFromClientX={seekFromTrackLaneClientX}
-                                        ghostDrag={ghostDrag}
-                                        verticalTrackLockTrackId={verticalTrackLockTrackId}
-                                        allClips={s.clips}
-                                        startClipDrag={startClipDrag}
-                                        startEditDrag={startEditDrag}
-                                        toggleClipMuted={toggleTrackLaneClipMuted}
-                                        onCtrlToggleSelect={toggleTrackLaneCtrlSelection}
-                                        clearContextMenu={clearContextMenu}
-                                        toggleMultiSelect={toggleTrackLaneMultiSelect}
-                                        renamingClipId={renamingClipId}
-                                        onRenameCommit={commitTrackLaneRename}
-                                        onRenameDone={handleTrackLaneRenameDone}
-                                        onGainCommit={commitTrackLaneGain}
-                                        onFormantMorphCommit={commitTrackLaneFormantMorph}
-                                        activeGroupIds={activeGroupIds}
-                                        disabledGroupIds={disabledGroupIds}
-                                        onToggleGroupDisabled={(groupId) => {
-                                            toggleGroupDisabled(groupId);
-                                        }}
-                                    />
-                                );
-                            })}
-                        </div>
-
-                        <div className="absolute inset-0 pointer-events-none z-[12]">
-                            <BackgroundGrid
-                                contentWidth={contentWidth}
-                                contentHeight={trackGridHeight}
-                                pxPerBeat={pxPerBeat}
-                                grid={s.grid}
-                                beatsPerBar={Math.max(1, Math.round(s.beats || 4))}
-                                lineOpacity={0.38}
-                                showBoundary={false}
-                            />
-                        </div>
-
-                        <div
-                            className="absolute left-0 right-0 pointer-events-none z-10"
-                            style={{
-                                top: contentHeight - TRACK_ADD_ROW_HEIGHT,
-                                height: TRACK_ADD_ROW_HEIGHT,
-                                backgroundColor: "var(--qt-graph-bg)",
-                            }}
-                        />
-
-                        {/* Drop preview (ghost item) */}
-                        {dropPreview ? (
-                            <div
-                                ref={dropPreviewRef}
-                                className="absolute z-30 pointer-events-none"
-                                style={{
-                                    left: Math.max(0, dropPreview.startSec * pxPerSec),
-                                    top: rowTopForTrackId(dropPreview.trackId) + 8,
-                                    width:
-                                        dropPreview.durationSec > 0
-                                            ? Math.max(1, pxPerSec * dropPreview.durationSec)
-                                            : 80,
-                                    height: rowHeight - 16,
-                                }}
-                            >
-                                <div className="h-full w-full rounded-sm border border-dashed border-qt-highlight bg-[color-mix(in_oklab,var(--qt-highlight)_20%,transparent)]">
-                                    <div className="px-2 pt-1 text-[10px] text-qt-text truncate">
-                                        {dropPreview.fileName}
-                                    </div>
-                                </div>
-                            </div>
-                        ) : null}
-
-                        {s.clipFormantToolWindow.open && activeFormantToolClip ? (
-                            <ClipFormantToolWindow
-                                clip={activeFormantToolClip}
-                                status={s.clipFormantStatus[activeFormantToolClip.id] ?? "ready"}
-                                x={s.clipFormantToolWindow.x}
-                                y={s.clipFormantToolWindow.y}
-                                onCommit={commitTrackLaneFormantMorph}
-                                onMove={(x, y) =>
-                                    dispatch(setClipFormantToolWindowPosition({ x, y }))
-                                }
-                                onClose={() => dispatch(closeClipFormantToolWindow())}
-                            />
-                        ) : null}
-
-                        {/* Playhead Cursor */}
-                        <div
-                            ref={playheadRef}
-                            className="absolute top-0 bottom-0 w-px bg-qt-playhead z-20 cursor-ew-resize"
-                            style={{
-                                left: (Number(sessionRef.current.playheadSec ?? 0) || 0) * pxPerSec,
-                            }}
-                            onPointerDown={(e) => {
-                                if (e.button !== 0) return;
-                                e.stopPropagation();
-                                const scroller = scrollRef.current;
-                                if (!scroller) return;
-                                const startX = e.clientX;
-                                const startY = e.clientY;
-                                let moved = false;
-                                const bounds = scroller.getBoundingClientRect();
-                                const initialSec = Number(sessionRef.current.playheadSec ?? 0) || 0;
-                                playheadDragRef.current = {
-                                    pointerId: e.pointerId,
-                                    lastBeat: initialSec,
-                                };
-                                (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
-
-                                function onPointerMove(ev: PointerEvent) {
-                                    const drag = playheadDragRef.current;
-                                    const currentScroller = scrollRef.current;
-                                    if (
-                                        !drag ||
-                                        drag.pointerId !== e.pointerId ||
-                                        !currentScroller
-                                    ) {
-                                        return;
-                                    }
-                                    const dx = ev.clientX - startX;
-                                    const dy = ev.clientY - startY;
-                                    if (!moved && dx * dx + dy * dy >= 9) {
-                                        moved = true;
-                                    }
-                                    if (!moved) return;
-                                    const currentBounds = currentScroller.getBoundingClientRect();
-                                    drag.lastBeat = setPlayheadFromClientX(
-                                        ev.clientX,
-                                        currentBounds,
-                                        currentScroller.scrollLeft,
-                                        false,
-                                    );
-                                }
-
-                                function endDrag() {
-                                    const drag = playheadDragRef.current;
-                                    if (!drag || drag.pointerId !== e.pointerId) return;
-                                    playheadDragRef.current = null;
-                                    if (!moved) {
-                                        drag.lastBeat = setPlayheadFromClientX(
-                                            startX,
-                                            bounds,
-                                            scroller!.scrollLeft,
-                                            false,
-                                        );
-                                    }
-                                    void dispatch(seekPlayhead(drag.lastBeat));
-                                    window.removeEventListener("pointermove", onPointerMove);
-                                    window.removeEventListener("pointerup", endDrag);
-                                    window.removeEventListener("pointercancel", endDrag);
-                                }
-
-                                window.addEventListener("pointermove", onPointerMove);
-                                window.addEventListener("pointerup", endDrag);
-                                window.addEventListener("pointercancel", endDrag);
-                            }}
-                        />
-                    </div>
-                </TimelineScrollArea>
-
-                {/* 导入模式选择菜单 */}
-                {importModeMenu && (
-                    <div
-                        className="fixed inset-0 z-[9999]"
-                        onClick={() => setImportModeMenu(null)}
-                        onContextMenu={(e) => {
-                            e.preventDefault();
-                            setImportModeMenu(null);
-                        }}
-                    >
-                        <div
-                            className="absolute bg-qt-panel border border-qt-border rounded shadow-lg py-1 min-w-[180px]"
-                            style={{
-                                left: importModeMenu.x,
-                                top: importModeMenu.y,
-                            }}
-                            onClick={(e) => e.stopPropagation()}
-                        >
-                            <button
-                                className="w-full text-left px-3 py-1.5 text-sm text-qt-text hover:bg-qt-hover"
-                                onClick={() => {
-                                    const m = importModeMenu;
-                                    setImportModeMenu(null);
-                                    if (m.audioPaths.length === 1) {
-                                        void dispatch(
-                                            importAudioAtPosition({
-                                                audioPath: m.audioPaths[0],
-                                                trackId: m.trackId,
-                                                startSec: m.startSec,
-                                            }),
-                                        );
-                                    } else {
-                                        void dispatch(
-                                            importMultipleAudioAtPosition({
-                                                audioPaths: m.audioPaths,
-                                                mode: "across-time",
-                                                trackId: m.trackId,
-                                                startSec: m.startSec,
-                                            }),
-                                        );
-                                    }
-                                }}
-                            >
-                                {t("import_across_time" as any) ||
-                                    "Import across time (same track)"}
-                            </button>
-                            <button
-                                className="w-full text-left px-3 py-1.5 text-sm text-qt-text hover:bg-qt-hover"
-                                onClick={() => {
-                                    const m = importModeMenu;
-                                    setImportModeMenu(null);
-                                    if (m.audioPaths.length === 1) {
-                                        void dispatch(
-                                            importAudioAtPosition({
-                                                audioPath: m.audioPaths[0],
-                                                trackId: null,
-                                                startSec: m.startSec,
-                                            }),
-                                        );
-                                    } else {
-                                        void dispatch(
-                                            importMultipleAudioAtPosition({
-                                                audioPaths: m.audioPaths,
-                                                mode: "across-tracks",
-                                                trackId: m.trackId,
-                                                startSec: m.startSec,
-                                            }),
-                                        );
-                                    }
-                                }}
-                            >
-                                {t("import_across_tracks" as any) ||
-                                    "Import across tracks (one per track)"}
-                            </button>
-                        </div>
-                    </div>
-                )}
-
-                {contextMenu
-                    ? (() => {
-                          const ctxClip = sessionRef.current.clips.find(
-                              (c) => c.id === contextMenu.clipId,
-                          );
-                          if (!ctxClip) return null;
-
-                          const selectedIds = resolveQuickExportClipIds({
-                              contextClipId: contextMenu.clipId,
-                              multiSelectedClipIds,
-                          });
-                          const selectedClips = sessionRef.current.clips.filter((c) =>
-                              selectedIds.includes(c.id),
-                          );
-
-                          const _ctxScroller = scrollRef.current;
-                          const _ctxBounds = _ctxScroller?.getBoundingClientRect();
-                          const contextTimeSec =
-                              _ctxBounds && _ctxScroller
-                                  ? beatFromClientX(
-                                        contextMenu.x,
-                                        _ctxBounds,
-                                        _ctxScroller.scrollLeft,
-                                    )
-                                  : ctxClip.startSec;
-
-                          const overlappingFadeClips = collectFadeContextClips({
-                              allClips: sessionRef.current.clips,
-                              contextClip: ctxClip,
-                              contextTimeSec,
-                              explicitOverlappingClipIds: contextMenu.overlappingClipIds,
-                          });
-
-                          const currentPlayheadSec = sessionRef.current.playheadSec;
-                          const playheadInClip =
-                              currentPlayheadSec >= ctxClip.startSec &&
-                              currentPlayheadSec <= ctxClip.startSec + ctxClip.lengthSec;
-
-                          return (
-                              <ClipContextMenu
-                                  x={contextMenu.x}
-                                  y={contextMenu.y}
-                                  clip={ctxClip}
-                                  selectedClips={selectedClips}
-                                  overlappingClips={overlappingFadeClips}
-                                  playheadInClip={playheadInClip}
-                                  canSplitSelected={selectedClips.some((c) => {
-                                      const splitSec = Math.max(
-                                          0,
-                                          Number(sessionRef.current.playheadSec ?? 0) || 0,
-                                      );
-                                      return (
-                                          splitSec >= c.startSec &&
-                                          splitSec <= c.startSec + c.lengthSec
-                                      );
-                                  })}
-                                  onClose={() => setContextMenu(null)}
-                                  onDelete={(ids) => {
-                                      setContextMenu(null);
-                                      setMultiSelectedClipIds([]);
-                                      void dispatch(removeClipsRemote(ids));
-                                  }}
-                                  onMute={(ids, muted) => {
-                                      for (const id of ids) {
-                                          dispatch(
-                                              setClipMuted({
-                                                  clipId: id,
-                                                  muted,
-                                              }),
-                                          );
-                                          void dispatch(
-                                              setClipStateRemote({
-                                                  clipId: id,
-                                                  muted,
-                                              }),
-                                          );
-                                      }
-                                  }}
-                                  onRename={(clipId) => {
-                                      setContextMenu(null);
-                                      clipActions.setRenamingClipId(clipId);
-                                  }}
-                                  onCopy={(ids) => {
-                                      void (async () => {
-                                          const s = sessionRef.current;
-                                          const expandedIds = expandClipIdsWithGroups(
-                                              ids,
-                                              s.clips,
-                                              s.ignoreGrouping,
-                                              s.disabledGroupIds,
-                                          );
-                                          const result =
-                                              await buildClipClipboardTemplates(expandedIds);
-                                          if (result.templates.length > 0) {
-                                              clipClipboardRef.current = result;
-                                              try {
-                                                  await writeSystemClipboardObject({
-                                                      version: 1,
-                                                      kind: "clip",
-                                                      templates: result.templates,
-                                                      groupIds: result.groupIds,
-                                                  });
-                                              } catch {
-                                                  // ignore clipboard write errors
-                                              }
-                                          }
-                                      })();
-                                  }}
-                                  onCut={(ids) => {
-                                      void (async () => {
-                                          const s = sessionRef.current;
-                                          const expandedIds = expandClipIdsWithGroups(
-                                              ids,
-                                              s.clips,
-                                              s.ignoreGrouping,
-                                              s.disabledGroupIds,
-                                          );
-                                          const result =
-                                              await buildClipClipboardTemplates(expandedIds);
-                                          if (result.templates.length === 0) return;
-                                          clipClipboardRef.current = result;
-                                          try {
-                                              await writeSystemClipboardObject({
-                                                  version: 1,
-                                                  kind: "clip",
-                                                  templates: result.templates,
-                                                  groupIds: result.groupIds,
-                                              });
-                                          } catch {
-                                              // ignore clipboard write errors
-                                          }
-                                          setContextMenu(null);
-                                          setMultiSelectedClipIds([]);
-                                          void dispatch(removeClipsRemote(expandedIds));
-                                      })();
-                                  }}
-                                  onReplace={(ids) => {
-                                      void replaceClipSources(ids);
-                                  }}
-                                  onReplaceMidi={(ids) => {
-                                      if (ids.length > 0) {
-                                          void openReplaceMidiForClip(ids[0]);
-                                      }
-                                  }}
-                                  onQuickExport={(ids) => {
-                                      setQuickExportDialog({
-                                          open: true,
-                                          clipIds: ids,
-                                      });
-                                  }}
-                                  onSplit={(clipIds) => {
-                                      setContextMenu(null);
-                                      splitClipIdsAtPlayhead(clipIds);
-                                  }}
-                                  onGroup={(ids) => {
-                                      setContextMenu(null);
-                                      groupClips(ids);
-                                  }}
-                                  onUngroup={(ids) => {
-                                      setContextMenu(null);
-                                      ungroupClips(ids);
-                                  }}
-                                  onGlue={(ids) => {
-                                      setContextMenu(null);
-                                      if (ids.length >= 2) {
-                                          void dispatch(glueClipsRemote(ids));
-                                          setMultiSelectedClipIds([]);
-                                      }
-                                  }}
-                                  onConvertToPitchRef={(ids) => {
-                                      setContextMenu(null);
-                                      void dispatch(convertClipsToPitchReferenceRemote(ids));
-                                      setMultiSelectedClipIds([]);
-                                  }}
-                                  onUpdatePitchRef={(ids) => {
-                                      setContextMenu(null);
-                                      void dispatch(updatePitchReferenceRemote(ids));
-                                      setMultiSelectedClipIds([]);
-                                  }}
-                                  onExportMidi={(ids) => {
-                                      setContextMenu(null);
-                                      void handleExportMidi(ids);
-                                  }}
-                                  onFadeCurveChange={(clipId, target, curve) => {
-                                      dispatch(
-                                          setClipFades({
-                                              clipId,
-                                              ...(target === "in"
-                                                  ? {
-                                                        fadeInCurve: curve,
-                                                    }
-                                                  : {
-                                                        fadeOutCurve: curve,
-                                                    }),
-                                          }),
-                                      );
-                                      void dispatch(
-                                          setClipStateRemote({
-                                              clipId,
-                                              ...(target === "in"
-                                                  ? {
-                                                        fadeInCurve: curve,
-                                                    }
-                                                  : {
-                                                        fadeOutCurve: curve,
-                                                    }),
-                                          }),
-                                      );
-                                  }}
-                                  onNormalize={normalizeClips}
-                                  onToggleReverse={(ids, reversed) => {
-                                      for (const id of ids) {
-                                          void dispatch(
-                                              setClipStateRemote({
-                                                  clipId: id,
-                                                  reversed,
-                                              }),
-                                          );
-                                      }
-                                  }}
-                              />
-                          );
-                      })()
-                    : null}
-
-                {trackAreaMenu ? (
-                    <TrackAreaContextMenu
-                        x={trackAreaMenu.x}
-                        y={trackAreaMenu.y}
-                        canPaste={
-                            Boolean(clipClipboardRef.current) &&
-                            (clipClipboardRef.current?.templates.length ?? 0) > 0
-                        }
-                        canSplit={(multiSelectedClipIds.length > 0
-                            ? multiSelectedClipIds
-                            : sessionRef.current.selectedClipId
-                              ? [sessionRef.current.selectedClipId]
-                              : []
-                        ).some((id) => {
-                            const clip = sessionRef.current.clips.find((c) => c.id === id);
-                            if (!clip) return false;
-                            const splitSec = Math.max(
-                                0,
-                                Number(sessionRef.current.playheadSec ?? 0) || 0,
-                            );
-                            return (
-                                splitSec >= clip.startSec &&
-                                splitSec <= clip.startSec + clip.lengthSec
-                            );
-                        })}
-                        onPaste={pasteClipsAtPlayhead}
-                        onSplit={splitSelectedAtPlayhead}
-                        onClose={() => setTrackAreaMenu(null)}
+                    <TrackList
+                        t={t}
+                        tracks={s.tracks}
+                        selectedTrackId={s.selectedTrackId}
+                        rowHeight={rowHeight}
+                        setRowHeight={setRowHeight}
+                        verticalZoomKb={verticalZoomKb}
+                        paramFineAdjustKb={paramFineAdjustKb}
+                        trackVolumeUi={trackVolumeUi}
+                        listScrollRef={trackListScrollRef}
+                        onSelectTrack={handleSelectTrack}
+                        onRemoveTrack={handleRemoveTrack}
+                        onMoveTrack={handleMoveTrack}
+                        copyDragKb={copyDragKb}
+                        onDuplicateTrackTo={handleDuplicateTrackTo}
+                        onToggleMute={handleToggleTrackMute}
+                        onToggleSolo={handleToggleTrackSolo}
+                        onToggleCompose={handleToggleTrackCompose}
+                        onVolumeUiChange={handleTrackVolumeUiChange}
+                        onVolumeCommit={handleTrackVolumeCommit}
+                        audition={gainAudition}
+                        onAddTrack={handleAddTrack}
+                        onTrackColorChange={handleTrackColorChange}
+                        onAlgoChange={handleTrackAlgoChange}
+                        onTrackNameChange={handleTrackNameChange}
+                        onDuplicateTrack={handleDuplicateTrack}
+                        onCreateTrackBelow={handleCreateTrackBelow}
+                        onScrollTopChange={handleTrackListScrollTopChange}
+                        headerHeight={timeRulerHeightPx(
+                            Boolean(
+                                s.tempoMap && s.tempoMap.points.length > 0 && s.tempoMapVisible,
+                            ),
+                        )}
+                        bottomGutterHeightPx={horizontalScrollbarGutterPx}
                     />
-                ) : null}
-
-                <QuickClipExportDialog
-                    open={quickExportDialog.open}
-                    clipIds={quickExportDialog.clipIds}
-                    onOpenChange={(open) =>
-                        setQuickExportDialog((prev) => (open ? prev : { open: false, clipIds: [] }))
+                </div>
+                <DockGutter
+                    dir="col"
+                    value={trackHeaderWidthPx}
+                    min={GUTTER_LIMITS.timelineTrackHeaderPx.min}
+                    max={GUTTER_LIMITS.timelineTrackHeaderPx.max}
+                    label={t("aria_resize_track_header")}
+                    onLive={(px) => {
+                        const element = trackHeaderRef.current;
+                        if (element) element.style.width = `${px}px`;
+                    }}
+                    onCommit={(px) => dispatch(setGutterSize({ key: "timelineTrackHeaderPx", px }))}
+                    onReset={() =>
+                        dispatch(
+                            setGutterSize({
+                                key: "timelineTrackHeaderPx",
+                                px: DEFAULT_GUTTER_SIZES.timelineTrackHeaderPx,
+                            }),
+                        )
                     }
                 />
 
-                <MidiTrackSelectDialog
-                    open={midiClipDialogOpen}
-                    onOpenChange={onMidiClipDialogOpenChange}
-                    midiPath={midiClipPath}
-                    importTarget={importTarget}
-                    onImportTargetChange={onImportTargetChange}
-                    clipboardGuid={midiClipClipboardGuid ?? null}
-                    rootTrackComposeEnabled={midiClipRootTrackComposeEnabled}
-                    onRequestEnableCompose={handleRequestEnableCompose}
-                    onImportAsClip={handleMidiClipImport}
-                    importPosition={importPosition}
-                    onImportPositionChange={onImportPositionChange}
-                    fillGaps={fillGaps}
-                    onFillGapsChange={onFillGapsChange}
-                    multiTrackMerge={multiTrackMerge}
-                    onMultiTrackMergeChange={onMultiTrackMergeChange}
-                    projectBpm={s.bpm}
-                    importBpmAsProject={importBpmAsProject}
-                    onImportBpmAsProjectChange={onImportBpmAsProjectChange}
-                    noteBpmMode={noteBpmMode}
-                    onNoteBpmModeChange={onNoteBpmModeChange}
-                    specifiedBpm={specifiedBpm}
-                    onSpecifiedBpmChange={onSpecifiedBpmChange}
-                    closeLeadingGap={closeLeadingGap}
-                    onCloseLeadingGapChange={onCloseLeadingGapChange}
-                />
+                {/* Timeline View (Right) */}
+                <Flex direction="column" className="flex-1 relative overflow-hidden bg-qt-graph-bg">
+                    {/* 新渲染内核（自绘滚动 + 单 WebGL2）渲染**轨道区**。
+                        标尺（`timeRulerNode`）与左侧轨道头保留 DOM：它们重交互、低频
+                        变化，搬进 canvas 等于重写 Tempo 旗帜拖拽与电平表，收益极低；
+                        内核只把「跟随视口」的部分收敛为 rAF 内一次 transform / scrollTop
+                        写入。轨道区（网格 / clip / 波形 / 交互）才是滚动瓶颈，由内核自绘。
 
-                <MidiTrackSelectDialog
-                    open={replaceMidiDialog.open}
-                    onOpenChange={(open) => {
-                        if (!open)
-                            setReplaceMidiDialog({ open: false, clipId: null, midiPath: null });
-                    }}
-                    midiPath={replaceMidiDialog.midiPath}
-                    mode="replaceMidi"
-                    onImportAsClip={handleReplaceMidiImport}
-                    fillGaps={fillGaps}
-                    onFillGapsChange={onFillGapsChange}
-                    projectBpm={s.bpm}
-                    importBpmAsProject={importBpmAsProject}
-                    onImportBpmAsProjectChange={onImportBpmAsProjectChange}
-                    noteBpmMode={noteBpmMode}
-                    onNoteBpmModeChange={onNoteBpmModeChange}
-                    specifiedBpm={specifiedBpm}
-                    onSpecifiedBpmChange={onSpecifiedBpmChange}
-                    closeLeadingGap={closeLeadingGap}
-                    onCloseLeadingGapChange={onCloseLeadingGapChange}
-                />
+                        内核是**唯一**渲染路径：旧实现（原生滚动 + Canvas2D 的
+                        `TimelineScrollArea` / `TimelineSurface` / `TrackLane` 等）已随
+                        阶段 2/3 删除，此处没有运行期二选一，也没有可回退的第二条路径。
+                        WebGL2 不可用时内核视图会回报失败，此处改渲染可自助排障的
+                        失败界面（见 `KernelUnavailableNotice` 与
+                        `timeline/kernel/kernelAvailability`）——没有回退渲染路径。 */}
+                    {isKernelAvailable(kernelUnavailableReason !== null) ? (
+                        <>
+                            {timeRulerNode}
+                            <TimelineKernelView
+                                rowHeight={rowHeight}
+                                onRowHeightChange={setRowHeight}
+                                initialPxPerSec={pxPerSec}
+                                onPxPerSecChange={setPxPerSec}
+                                onZoomRequest={handleKernelZoomRequest}
+                                onScrollLeftCommit={handleKernelScrollLeftCommit}
+                                onScrollLeftFrame={state.syncScrollLeftFrame}
+                                onViewportWidthChange={setViewportWidth}
+                                onUnavailable={handleKernelUnavailable}
+                                getPlayheadSec={getVisualPlayheadSec}
+                                rulerContentRef={rulerContentRef}
+                                trackListScrollerRef={trackListScrollRef}
+                                rulerPlayheadLineRef={rulerPlayheadLineRef}
+                                rulerPlayheadHeadRef={rulerPlayheadHeadRef}
+                                hostRef={kernelHostRef}
+                                interactions={kernelInteractions}
+                                activeGroupIds={kernelActiveGroupIds}
+                                disabledGroupIds={disabledGroupIds}
+                                silenceSegmentsByClipId={silencePreviewSegments ?? undefined}
+                                showAllTakes={s.showAllTakes}
+                                inlineEdit={kernelInlineEditProp}
+                                snapHighlight={{
+                                    pxPerSec,
+                                    contentWidth: timelineScrollRange.paddedContentWidth,
+                                    contentHeight,
+                                }}
+                                ghost={buildKernelGhostProp(
+                                    kernelGhost,
+                                    s.tracks,
+                                    darkMode,
+                                    timelineScrollRange.paddedContentWidth,
+                                    contentHeight,
+                                )}
+                                dropPreview={buildKernelDropPreviewProp(
+                                    dropPreview,
+                                    pxPerSec,
+                                    timelineScrollRange.paddedContentWidth,
+                                    contentHeight,
+                                )}
+                                // 拖放处理器在**面板根**（见那里的说明）：轨道头也是接收者。
+                                // 预览内层元素的 ref：`useTimelineDragDrop` 拖动期间
+                                // 直接写它的 style 移动预览（不 setState）。不接上时
+                                // 同一条轨道内移动指针预览不动（见该 prop 的说明）。
+                                dropPreviewItemRef={dropPreviewRef}
+                                newTrackDrop={buildNewTrackDropProp(
+                                    kernelDropToNewTrack,
+                                    s.clips,
+                                    pxPerSec,
+                                    timelineScrollRange.paddedContentWidth,
+                                )}
+                            />
+                        </>
+                    ) : (
+                        <KernelUnavailableNotice reason={kernelUnavailableReason ?? "unknown"} />
+                    )}
 
-                <Dialog.Root
-                    open={sameSourceConfirmOpen}
-                    onOpenChange={(open) => {
-                        setSameSourceConfirmOpen(open);
-                        if (!open && sameSourceConfirmResolverRef.current) {
-                            sameSourceConfirmResolverRef.current(false);
-                            sameSourceConfirmResolverRef.current = null;
+                    {/* 共振峰工具窗口：`fixed` 定位（视口坐标），与渲染模式无关。
+                        原先它随旧子树一起被包在内核开关内，内核模式下右键
+                        「共振峰变形」后窗口不出现——这里移到开关之外，两种模式共用。 */}
+                    {s.clipFormantToolWindow.open && activeFormantToolClip ? (
+                        <ClipFormantToolWindow
+                            clip={activeFormantToolClip}
+                            status={s.clipFormantStatus[activeFormantToolClip.id] ?? "ready"}
+                            x={s.clipFormantToolWindow.x}
+                            y={s.clipFormantToolWindow.y}
+                            onCommit={commitTrackLaneFormantMorph}
+                            onMove={(x, y) => dispatch(setClipFormantToolWindowPosition({ x, y }))}
+                            onClose={() => dispatch(closeClipFormantToolWindow())}
+                        />
+                    ) : null}
+
+                    {/*
+                      导入模式选择菜单 / 工程文件拖放菜单。
+
+                      这两处此前是手写模态（`fixed inset-0` + 绝对定位卡片）：没有 Esc、
+                      没有焦点管理、不抑制全局快捷键，菜单项的悬停/焦点样式也与全应用
+                      其它菜单不同。它们的内容是**扁平项列表**，正好是 `AppContextMenu`
+                      的形态 —— 迁过去即得到位置夹紧、方向键、Home/End、Esc、外部点击
+                      关闭这一整套，且与剪辑右键菜单视觉一致。
+                    */}
+                    <TimelineImportMenus
+                        importModeMenu={importModeMenu}
+                        setImportModeMenu={setImportModeMenu}
+                        projectActionMenu={projectActionMenu}
+                        setProjectActionMenu={setProjectActionMenu}
+                        dispatch={dispatch}
+                        t={t}
+                        tf={tf}
+                    />
+
+                    <FadeContextMenuHost />
+                    {contextMenu ? (
+                        <TimelineClipContextMenu
+                            contextMenu={contextMenu}
+                            s={s}
+                            sessionRef={sessionRef}
+                            dispatch={dispatch}
+                            beatFromClientX={beatFromClientX}
+                            viewportAccess={viewportAccess}
+                            multiSelectedClipIds={multiSelectedClipIds}
+                            setContextMenu={setContextMenu}
+                            setMultiSelectedClipIds={setMultiSelectedClipIds}
+                            copyClips={copyClips}
+                            cutClips={cutClips}
+                            replaceClipSources={replaceClipSources}
+                            splitClipIdsAtPlayhead={splitClipIdsAtPlayhead}
+                            groupClips={groupClips}
+                            ungroupClips={ungroupClips}
+                            normalizeClips={normalizeClips}
+                            openReplaceMidiForClip={openReplaceMidiForClip}
+                            openSplitMidiForClip={openSplitMidiForClip}
+                            handleExportMidi={handleExportMidi}
+                            setQuickExportDialog={setQuickExportDialog}
+                            setSilenceDialogIds={setSilenceDialogIds}
+                            openRateBadgeMenu={openRateBadgeMenu}
+                        />
+                    ) : null}
+
+                    {trackAreaMenu
+                        ? createPortal(
+                              <TrackAreaContextMenu
+                                  x={trackAreaMenu.x}
+                                  y={trackAreaMenu.y}
+                                  canPaste={clipboardAvailable}
+                                  // 与 `splitSelectedAtPlayhead` 共用同一个解析：
+                                  // 有选区时看选区，**无选区**时看播放头处有没有
+                                  // 可分割的 Clip —— 否则这条菜单项会在"能切但
+                                  // 没选东西"时被误判为不可用。
+                                  //
+                                  // 这里按**未吸附**的播放头判断（与改动前的谓词
+                                  // 同口径）：razor 吸附只在执行时发生，把整条吸附
+                                  // 管线搬进渲染只为消除"播放头偏离网格半格且跨过
+                                  // Clip 边缘"这一种罕见情形的可用性误差，不划算。
+                                  canSplit={
+                                      resolveSplitTargetsAtSec({
+                                          clips: s.clips,
+                                          splitSec: Math.max(
+                                              0,
+                                              Number(sessionRef.current.playheadSec ?? 0) || 0,
+                                          ),
+                                          selectedIds:
+                                              multiSelectedClipIds.length > 0
+                                                  ? multiSelectedClipIds
+                                                  : s.selectedClipId
+                                                    ? [s.selectedClipId]
+                                                    : [],
+                                      }).ids.length > 0
+                                  }
+                                  canCloseGaps={s.clips.some(
+                                      (c) =>
+                                          c.trackId === trackAreaMenu.trackId &&
+                                          c.startSec > trackAreaMenu.timeSec + 1e-9,
+                                  )}
+                                  onCloseGaps={() => {
+                                      void dispatch(
+                                          closeTrackGapsRemote({
+                                              trackId: trackAreaMenu.trackId,
+                                              fromSec: trackAreaMenu.timeSec,
+                                          }),
+                                      );
+                                  }}
+                                  onPaste={pasteClipsAtPlayhead}
+                                  onSplit={splitSelectedAtPlayhead}
+                                  onClose={() => setTrackAreaMenu(null)}
+                              />,
+                              document.body,
+                          )
+                        : null}
+
+                    <SilenceDetectionDialog
+                        open={silenceDialogIds != null}
+                        clipIds={silenceDialogIds ?? []}
+                        onOpenChange={(open) => {
+                            if (!open) setSilenceDialogIds(null);
+                        }}
+                    />
+                    <QuickClipExportDialog
+                        open={quickExportDialog.open}
+                        clipIds={quickExportDialog.clipIds}
+                        onOpenChange={(open) =>
+                            setQuickExportDialog((prev) =>
+                                open ? prev : { open: false, clipIds: [] },
+                            )
                         }
-                    }}
-                >
-                    <Dialog.Content maxWidth="480px">
-                        <Dialog.Title>{t("ctx_replace")}</Dialog.Title>
-                        <Dialog.Description>
-                            <Text size="2">{t("clip_replace_same_source_confirm" as any)}</Text>
-                        </Dialog.Description>
-                        <Flex justify="end" gap="2" mt="4">
-                            <Button
-                                variant="soft"
-                                color="gray"
-                                onClick={() => {
-                                    setSameSourceConfirmOpen(false);
-                                    if (sameSourceConfirmResolverRef.current) {
-                                        sameSourceConfirmResolverRef.current(false);
-                                        sameSourceConfirmResolverRef.current = null;
-                                    }
-                                }}
-                            >
-                                {t("cancel")}
-                            </Button>
-                            <Button
-                                onClick={() => {
-                                    setSameSourceConfirmOpen(false);
-                                    if (sameSourceConfirmResolverRef.current) {
-                                        sameSourceConfirmResolverRef.current(true);
-                                        sameSourceConfirmResolverRef.current = null;
-                                    }
-                                }}
-                            >
-                                {t("ok")}
-                            </Button>
-                        </Flex>
-                    </Dialog.Content>
-                </Dialog.Root>
+                    />
 
-                <TimelineTransportBridge
-                    pxPerSecRef={pxPerSecRef}
-                    playheadRef={playheadRef}
-                    rulerPlayheadLineRef={rulerPlayheadLineRef}
-                    rulerPlayheadHeadRef={rulerPlayheadHeadRef}
-                    scrollRef={scrollRef}
-                    syncScrollLeft={syncScrollLeft}
-                    autoScrollEnabled={s.autoScrollEnabled}
-                />
+                    <TimelineMidiDialogs
+                        handleReplaceMidiImport={handleReplaceMidiImport}
+                        handleSplitMidiTracks={handleSplitMidiTracks}
+                        replaceMidiDialog={replaceMidiDialog}
+                        setReplaceMidiDialog={setReplaceMidiDialog}
+                        splitMidiDialog={splitMidiDialog}
+                        setSplitMidiDialog={setSplitMidiDialog}
+                    />
+
+                    <SameSourceReplaceConfirmDialog
+                        open={sameSourceConfirmOpen}
+                        setSameSourceConfirmOpen={setSameSourceConfirmOpen}
+                        sameSourceConfirmResolverRef={sameSourceConfirmResolverRef}
+                        t={t}
+                    />
+
+                    <TimelineTransportBridge
+                        pxPerSecRef={pxPerSecRef}
+                        viewport={viewportAccess}
+                        visualPlayheadRef={visualPlayheadSecRef}
+                        syncScrollLeft={syncScrollLeft}
+                        autoScrollEnabled={s.autoScrollEnabled}
+                        autoScrollMode={s.autoScrollMode}
+                        projectSec={dynamicProjectSec}
+                        requestPlayheadRepaint={handleRequestPlayheadRepaint}
+                    />
+
+                    {/* 右键播放速率角标 → 高级编辑（倍率 + BPM 换算，批量应用） */}
+                    <ClipRateEditorDialog
+                        open={rateEditorClipId != null && rateEditorPosition != null}
+                        clip={
+                            rateEditorClipId
+                                ? (s.clips.find((entry) => entry.id === rateEditorClipId) ?? null)
+                                : null
+                        }
+                        tempoMap={s.tempoMap}
+                        position={rateEditorPosition}
+                        projectBpm={s.bpm}
+                        targetCount={
+                            rateEditorClipId != null &&
+                            multiSelectedClipIds.length > 0 &&
+                            multiSelectedSet.has(rateEditorClipId)
+                                ? multiSelectedClipIds.length
+                                : 1
+                        }
+                        formatCtx={timeValueFormatCtx}
+                        onApply={(rate, adjustLength, durationSec) => {
+                            if (rateEditorClipId != null) {
+                                commitTrackLaneRate(rateEditorClipId, {
+                                    rate,
+                                    durationSec: durationSec ?? undefined,
+                                    autoLength: adjustLength,
+                                });
+                            }
+                        }}
+                        onOpenChange={(o) => {
+                            if (!o) setRateEditorClipId(null);
+                        }}
+                    />
+
+                    <TimelineDisplaySettingsDialog
+                        open={timeDisplaySettingsOpen}
+                        onOpenChange={setTimeDisplaySettingsOpen}
+                    />
+
+                    {/* 音高拖拽悬浮 ToolTips：跟随指针展示 Clip 范围内音高变化量 */}
+                    <AppTooltipBubble
+                        text={pitchDragTooltip?.text ?? null}
+                        position={pitchDragTooltip?.position ?? null}
+                    />
+                </Flex>
             </Flex>
-        </Flex>
+        </Profiler>
     );
 };

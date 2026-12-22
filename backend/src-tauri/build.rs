@@ -1,14 +1,187 @@
+//! Build script for the app crate: link args, resource staging, frontend build.
+//!
+//! Design notes: docs/backend/src-tauri/build.md
+
+use hifishifter_build_support::product_version;
+
+/// The **target** operating system (from `CARGO_CFG_TARGET_OS`, never `cfg!(target_os)`: the
+/// build script is compiled for the host).
+fn target_os() -> String {
+    std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default()
+}
+
+/// The **target** environment (`msvc` / `gnu` / `musl` / empty).
+fn target_env() -> String {
+    std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default()
+}
+
+/// Lets the executable find the shared libraries shipped with the package at run time.
+///
+/// Must be emitted here: the kernel's link args do not propagate across crates.
+/// Layouts: dev `target/release/` (`$ORIGIN`) and AppImage (`usr/bin/` plus
+/// `usr/lib/HiFiShifter/`); macOS has four rpaths (Frameworks, Resources, Resources/macos,
+/// `@executable_path`). See the design notes.
+fn link_runtime_search_paths() {
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    if target_os == "android" {
+        // 16 KB page alignment (Android 15+ / Play requirement); see the design notes.
+        println!("cargo:rustc-link-arg=-Wl,-z,max-page-size=16384");
+    }
+    if matches!(target_os.as_str(), "linux" | "freebsd" | "android") {
+        println!("cargo:rustc-link-arg=-Wl,--enable-new-dtags");
+        println!("cargo:rustc-link-arg=-Wl,-rpath,$ORIGIN");
+        println!("cargo:rustc-link-arg=-Wl,-rpath,$ORIGIN/../lib/HiFiShifter");
+    } else if target_os == "macos" {
+        println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path/../Frameworks");
+        println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path/../Resources");
+        println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path/../Resources/macos");
+        println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path");
+    }
+}
+
+/// Stages the ONNX Runtime `.so` into `resources/linux/` so `tauri.linux.conf.json` bundles it
+/// into the AppImage's `usr/lib/HiFiShifter/` (Linux counterpart of `stage_ort_macos_dylibs()`).
+fn stage_ort_linux_so() {
+    use std::path::Path;
+
+    if target_os() != "linux" {
+        return;
+    }
+
+    let out_dir = std::env::var("OUT_DIR").unwrap_or_default();
+    if out_dir.is_empty() {
+        return;
+    }
+
+    // OUT_DIR = .../target/<triple>/<profile>/build/<pkg>-<hash>/out
+    // 4 levels up = target/<triple>/<profile>/ (same dir ort-sys copies into).
+    let target_dir = Path::new(&out_dir)
+        .ancestors()
+        .nth(3)
+        .expect("[ort] unexpected OUT_DIR depth");
+    let staging_dir = Path::new("resources/linux");
+    // This directory is a build output. Without an explicit rerun guard, Cargo's
+    // default filesystem tracking sees newly staged .so files as inputs and
+    // starts another build, creating a watch loop in `cargo tauri dev`.
+    println!("cargo:rerun-if-changed=build.rs");
+
+    if let Err(e) = std::fs::create_dir_all(staging_dir) {
+        println!(
+            "cargo:warning=[ort] could not create {}: {}",
+            staging_dir.display(),
+            e
+        );
+        return;
+    }
+
+    let entries = match std::fs::read_dir(target_dir) {
+        Ok(entries) => entries,
+        Err(e) => {
+            println!(
+                "cargo:warning=[ort] could not read {}: {}",
+                target_dir.display(),
+                e
+            );
+            return;
+        }
+    };
+
+    let mut staged = 0usize;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let name = match path.file_name().and_then(|n| n.to_str()) {
+            Some(name) => name.to_string(),
+            None => continue,
+        };
+        // SoundTouch and the plugin cdylib have their own packaging paths; keep them out.
+        if !name.ends_with(".so")
+            || name.starts_with("libSoundTouchDLL")
+            || name.starts_with("libhifishifter")
+        {
+            continue;
+        }
+
+        // ort-sys places symlinks; `read` follows them and gets the real content.
+        let src_bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                println!(
+                    "cargo:warning=[ort] could not read {}: {}",
+                    path.display(),
+                    e
+                );
+                continue;
+            }
+        };
+        let dst = staging_dir.join(&name);
+        if std::fs::read(&dst).ok().as_deref() == Some(src_bytes.as_slice()) {
+            println!(
+                "cargo:warning=[ort] {} unchanged, skipping write",
+                dst.display()
+            );
+            continue;
+        }
+
+        let temp_dst = staging_dir.join(format!("{}.tmp", name));
+        if let Err(e) = std::fs::write(&temp_dst, &src_bytes) {
+            println!(
+                "cargo:warning=[ort] could not stage {} to {}: {}",
+                path.display(),
+                temp_dst.display(),
+                e
+            );
+            continue;
+        }
+        if let Err(e) = std::fs::rename(&temp_dst, &dst) {
+            println!(
+                "cargo:warning=[ort] could not replace {} with {}: {}",
+                temp_dst.display(),
+                dst.display(),
+                e
+            );
+            let _ = std::fs::remove_file(&temp_dst);
+            continue;
+        }
+        println!(
+            "cargo:warning=[ort] staged {} to {}",
+            path.display(),
+            dst.display()
+        );
+        staged += 1;
+    }
+
+    if staged == 0 {
+        println!(
+            "cargo:warning=[ort] no ORT shared libraries staged from {} (expected on Linux)",
+            target_dir.display()
+        );
+    }
+}
+
 fn main() {
+    // Inject the product version (single source: `src-tauri/tauri.conf.json`) as
+    // `HFS_PRODUCT_VERSION`, shared by `build_info::version()` and the plugin's About dialog.
+    product_version::emit(
+        &std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")),
+        env!("CARGO_PKG_VERSION"),
+    );
     build_frontend();
+    link_runtime_search_paths();
+    stage_ort_linux_so();
 
     // Allow skipping expensive native builds in CI checks via env var
     // Set HIFISHIFTER_SKIP_NATIVE_BUILD=1 to skip WORLD/Signalsmith/VSLIB builds
+    // rerun-if-env-changed is required: otherwise a normal build after a skip-native check
+    // reuses the empty placeholder output (0-byte DLLs).
+    println!("cargo:rerun-if-env-changed=HIFISHIFTER_SKIP_NATIVE_BUILD");
+    println!("cargo:rerun-if-env-changed=HIFISHIFTER_SKIP_FRONTEND_BUILD");
     let skip_native = std::env::var("HIFISHIFTER_SKIP_NATIVE_BUILD").unwrap_or_default();
     if skip_native != "1" {
-        build_world_static();
-        build_signalsmith_stretch();
-        build_vslib();
-        build_soundtouch();
+        // The native library builds (WORLD, vslib, Signalsmith, SoundTouch) live in
+        // `backend/hifishifter-kernel/build.rs`; the app links them through the kernel.
     } else {
         println!("cargo:warning=[build.rs] Skipping native library builds (HIFISHIFTER_SKIP_NATIVE_BUILD=1)");
         // Create placeholder files so tauri_build resource validation passes
@@ -25,21 +198,118 @@ fn main() {
         }
     }
 
-    // tauri_build validates resources, so soundtouch must run first to populate
-    // the shared library at the resource path.
+    // Create placeholder for vslib_x64.dll on non-x86_64 Windows targets
+    // so tauri_build resource validation passes.
+    create_vslib_placeholder();
+
+    // Copy DirectML.dll from the ORT build output to the resources directory
+    // so Tauri can bundle it into the NSIS installer. DirectML.dll is loaded
+    // dynamically by ONNX Runtime (not linked at compile time), so Tauri's
+    // dependency scanner does not detect it. Explicit resource listing in
+    // tauri.windows.conf.json handles the bundling.
+    copy_directml_dll();
+
+    // Stage the ONNX Runtime dylibs (WebGPU/Dawn, CoreML providers, ...) into
+    // resources/macos so tauri.macos.conf.json can bundle them into
+    // Contents/Resources/macos. Without this, the app links
+    // @rpath/libwebgpu_dawn.dylib but the .app does not contain it, and dyld
+    // fails at launch.
+    stage_ort_macos_dylibs();
+
+    // Generate a CoreML-compatible NSF-HiFiGAN model variant (macOS ARM64
+    // only): the stock model derives Pad pads at runtime, which the CoreML EP
+    // cannot compile.  The generated file is gitignored and produced on
+    // demand during the build.
+    generate_coreml_model_variant();
+
+    // Clean git checkouts and parallel subagent worktrees only track
+    // `resources/models/models.json` (~200 MB weights are fetched on demand via
+    // `scripts/setup/fetch-models.py`). In debug/test builds (never release or
+    // dist packaging!), override `bundle.resources` to an empty list via
+    // `TAURI_CONFIG` when model files are absent so `cargo check` / `cargo test`
+    // can run without writing fake 0-byte model files onto disk.
+    allow_missing_models_in_dev_build();
+
+    // tauri_build validates resources listed in tauri.conf.json and its
+    // platform-specific merges (tauri.windows.conf.json, tauri.linux.conf.json),
+    // and copies bundle.macOS.frameworks for darwin targets. All referenced
+    // files must exist before this call.
     tauri_build::build();
+
+    // ── Windows: comctl32!TaskDialogIndirect v6 manifest vs. delay-load ─────
+    // The dependency tree (winit/tauri dialog) statically imports
+    // comctl32.dll!TaskDialogIndirect, which exists only in the v6
+    // side-by-side assembly. Without a v6 manifest the loader binds to the
+    // v5 copy in System32 and process init fails immediately with
+    // STATUS_ENTRYPOINT_NOT_FOUND (0xC0000139).
+    //
+    // The main binary gets a Common-Controls v6 manifest from tauri_build
+    // (resource.lib); cargo has no link-arg channel for the lib unit-test
+    // harness, so the harness cannot embed a manifest.
+    //
+    // Root fix: delay-load comctl32 wholesale (/DELAYLOAD) for every target
+    // of this crate via `cargo:rustc-link-arg` (build-script link args only
+    // apply to this package's own targets and do not touch the ~400
+    // dependency crates — unlike `[target.*] rustflags`, which rewrites
+    // every crate's fingerprint and forces a full rebuild). The harness
+    // never binds comctl32 at startup and unit tests never open dialogs (so
+    // the load never triggers); the main binary keeps its v6 manifest and
+    // binds v6 on first real dialog use. `cargo test` and `cargo build`
+    // work directly on Windows with no manifest injection of any kind.
+    // Runtime check, not `#[cfg]`: `/DELAYLOAD` is a link arg for the target platform.
+    if target_os() == "windows" && target_env() == "msvc" {
+        // Delay-load comctl32 for all targets of this package (bin, lib
+        // unit-test harness, integration tests). Static TaskDialogIndirect
+        // imports are only resolvable against the v6 assembly; delaying the
+        // whole module keeps harness executables loadable without a
+        // manifest. delayimp.lib provides the __delayLoadHelper2 stub.
+        println!("cargo:rustc-link-arg=/DELAYLOAD:comctl32.dll");
+        println!("cargo:rustc-link-arg=/DEFAULTLIB:delayimp.lib");
+        // Targets without a comctl32 import report LNK4199 "ignored"; silence it.
+        println!("cargo:rustc-link-arg=/IGNORE:4199");
+        // The manifest below is still embedded for integration tests
+        // (tests/): kept defensively, so any future integration test that
+        // really opens a system dialog binds the v6 assembly.
+        let manifest_out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap_or_default())
+            .join("hifishifter_tests.manifest");
+        let manifest_xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity
+        type="win32"
+        name="Microsoft.Windows.Common-Controls"
+        version="6.0.0.0"
+        processorArchitecture="*"
+        publicKeyToken="6595b64144ccf1df"
+        language="*"
+      />
+    </dependentAssembly>
+  </dependency>
+</assembly>
+"#;
+        let _ = std::fs::write(&manifest_out, manifest_xml);
+        // Only `-tests` may be used here (integration test targets only).
+        // A generic `rustc-link-arg` would also reach the main binary — it
+        // already embeds a manifest from tauri_build's resource.lib and a
+        // second /MANIFEST:EMBED would hit CVT1100 duplicate resource.
+        println!("cargo:rustc-link-arg-tests=/MANIFEST:EMBED");
+        println!(
+            "cargo:rustc-link-arg-tests=/MANIFESTINPUT:{}",
+            manifest_out.display()
+        );
+        println!("cargo:rustc-link-arg-tests=/MANIFESTUAC:NO");
+    }
 }
 
-/// 在编译时自动构建前端静态资源。
-///
-/// 当 `frontend/dist` 目录不存在时，自动执行 `npm run build` 生成前端产物，
-/// 确保 Tauri 能找到 `frontendDist`。
-/// 若 dist 已存在则跳过（开发者可手动删除 dist 目录强制重建）。
+/// Builds the frontend static assets at compile time: runs `npm run build` when
+/// `frontend/dist` is missing so Tauri finds `frontendDist`; skipped if dist exists
+/// (delete it to force a rebuild).
 fn build_frontend() {
     use std::path::Path;
     use std::process::Command;
 
-    // build.rs 的工作目录是 src-tauri/，前端目录在上两级
+    // build.rs runs in src-tauri/; the frontend directory is two levels up
     let frontend_dir = Path::new("../../frontend");
     let dist_dir = frontend_dir.join("dist");
 
@@ -48,11 +318,12 @@ fn build_frontend() {
         return;
     }
 
-    // 当关键文件变更时重新触发 build.rs
-    println!("cargo:rerun-if-changed=../../frontend/src");
-    println!("cargo:rerun-if-changed=../../frontend/package.json");
-    println!("cargo:rerun-if-changed=../../frontend/vite.config.ts");
-    println!("cargo:rerun-if-changed=../../frontend/vite.config.js");
+    // NOTE: deliberately NO cargo:rerun-if-changed for frontend paths.
+    // The frontend is only (re)built when `dist` is missing (see below), so
+    // declaring e.g. ../../frontend/src would only re-run this build script —
+    // and with it the whole WORLD/Signalsmith/SoundTouch native rebuilds —
+    // on every frontend edit without ever rebuilding the frontend. That is
+    // pure build-time tax; keep the script out of the frontend watch set.
 
     // Allow CI to skip frontend build if artifact is provided.
     // Set HIFISHIFTER_SKIP_FRONTEND_BUILD=1 to skip building frontend here.
@@ -64,7 +335,7 @@ fn build_frontend() {
         return;
     }
 
-    // dist 已存在则跳过，避免每次编译都重新构建前端
+    // Skip when dist exists, to avoid rebuilding the frontend on every compile
     if dist_dir.exists() {
         println!("cargo:warning=[Frontend] dist 已存在，跳过构建（删除 frontend/dist 可强制重建）");
         return;
@@ -72,6 +343,8 @@ fn build_frontend() {
 
     println!("cargo:warning=[Frontend] 正在构建前端，请稍候...");
 
+    // Deliberately the host check: npm runs on the build machine regardless of the target
+    // (Android cross-builds on Windows still call `npm.cmd`). Do not "unify" with target_os().
     let npm_cmd = if cfg!(target_os = "windows") {
         "npm.cmd"
     } else {
@@ -100,494 +373,705 @@ fn build_frontend() {
     }
 }
 
-/// Build WORLD vocoder as a static library using cc crate.
-///
-/// Since v2026.03, WORLD is statically linked at compile time instead of
-/// dynamically loaded via DLL. This approach provides:
-/// - Single self-contained binary (no external DLL dependencies)
-/// - Improved reliability (no runtime loading failures)
-/// - Simplified cross-platform builds
-/// - Faster startup (no DLL search overhead)
-///
-/// Source location: third_party/world-static/World/
-/// Build time: ~60-90s on first build, ~5-10s incremental
-///
-/// The WORLD library (https://github.com/mmorise/World) provides:
-/// - Dio/Harvest: F0 (pitch) analysis algorithms
-/// - CheapTrick: Spectral envelope estimation
-/// - D4C: Aperiodicity estimation
-/// - Synthesis: High-quality vocoder reconstruction
-fn build_world_static() {
-    use std::path::Path;
-
-    let world_src_dir = "third_party/world-static/World/src";
-    let world_src_path = Path::new(world_src_dir);
-
-    // Check if WORLD sources exist
-    if !world_src_path.exists() {
-        eprintln!("\n========================================");
-        eprintln!("ERROR: WORLD source code not found!");
-        eprintln!("========================================");
-        eprintln!("\nExpected location: {}", world_src_path.display());
-        eprintln!("\nTo fix this, run:");
-        eprintln!("  cd backend/src-tauri/third_party/world-static");
-        eprintln!("  git clone https://github.com/mmorise/World.git");
-        eprintln!("\nOr from project root:");
-        eprintln!("  git clone https://github.com/mmorise/World.git backend/src-tauri/third_party/world-static/World");
-        eprintln!("========================================\n");
-        panic!("WORLD sources missing. See error message above for instructions.");
-    }
-
-    // Verify all required source files exist
-    let required_files = [
-        "cheaptrick.cpp",
-        "codec.cpp",
-        "common.cpp",
-        "d4c.cpp",
-        "dio.cpp",
-        "fft.cpp",
-        "harvest.cpp",
-        "matlabfunctions.cpp",
-        "stonemask.cpp",
-        "synthesis.cpp",
-        "synthesisrealtime.cpp",
-    ];
-
-    for file in &required_files {
-        let file_path = world_src_path.join(file);
-        if !file_path.exists() {
-            panic!(
-                "Required WORLD source file not found: {}",
-                file_path.display()
-            );
-        }
-    }
-
-    println!("cargo:rerun-if-changed={}", world_src_dir);
-
-    // Compile WORLD as static library
-    cc::Build::new()
-        .cpp(true)
-        .std("c++11")
-        .include(world_src_dir)
-        .file(format!("{}/cheaptrick.cpp", world_src_dir))
-        .file(format!("{}/codec.cpp", world_src_dir))
-        .file(format!("{}/common.cpp", world_src_dir))
-        .file(format!("{}/d4c.cpp", world_src_dir))
-        .file(format!("{}/dio.cpp", world_src_dir))
-        .file(format!("{}/fft.cpp", world_src_dir))
-        .file(format!("{}/harvest.cpp", world_src_dir))
-        .file(format!("{}/matlabfunctions.cpp", world_src_dir))
-        .file(format!("{}/stonemask.cpp", world_src_dir))
-        .file(format!("{}/synthesis.cpp", world_src_dir))
-        .file(format!("{}/synthesisrealtime.cpp", world_src_dir))
-        .compile("world");
-
-    println!("cargo:rustc-link-lib=static=world");
-}
-
-/// Build Signalsmith Stretch as a static library using cc crate.
-///
-/// Signalsmith Stretch (https://github.com/Signalsmith-Audio/signalsmith-stretch)
-/// is a header-only C++ library for pitch and time stretching.
-/// We compile a thin C wrapper (sstretch-c.cpp) that exposes a C API for Rust FFI.
-///
-/// License: MIT (no GPL restrictions)
-/// Build time: ~10-30s (much faster than Rubber Band)
-///
-/// Dependencies:
-///   - signalsmith-linear (STFT library): git submodule in signalsmith-stretch/
-///
-/// Source location: third_party/signalsmith-stretch/
-fn build_signalsmith_stretch() {
-    use std::path::Path;
-
-    let ss_base = "third_party/signalsmith-stretch";
-    let ss_lib_dir = format!("{}/signalsmith-stretch", ss_base);
-    let ss_wrapper = format!("{}/sstretch-c.cpp", ss_base);
-    let ss_lib_path = Path::new(&ss_lib_dir);
-
-    // Check if Signalsmith Stretch sources exist
-    if !ss_lib_path.exists() {
-        eprintln!("\n========================================");
-        eprintln!("ERROR: Signalsmith Stretch source code not found!");
-        eprintln!("========================================");
-        eprintln!("\nExpected location: {}", ss_lib_path.display());
-        eprintln!("\nTo fix this, run:");
-        eprintln!("  cd backend/src-tauri/third_party/signalsmith-stretch");
-        eprintln!("  git clone --depth 1 https://github.com/Signalsmith-Audio/signalsmith-stretch.git signalsmith-stretch");
-        eprintln!("  git clone --depth 1 https://github.com/Signalsmith-Audio/linear.git signalsmith-stretch/signalsmith-linear");
-        eprintln!("========================================\n");
-        panic!("Signalsmith Stretch sources missing. See error message above for instructions.");
-    }
-
-    // Verify signalsmith-linear dependency exists
-    let linear_dir = format!("{}/signalsmith-linear", ss_lib_dir);
-    if !Path::new(&linear_dir).exists() {
-        eprintln!("\n========================================");
-        eprintln!("ERROR: Signalsmith Linear (STFT dependency) not found!");
-        eprintln!("========================================");
-        eprintln!("\nExpected location: {}", linear_dir);
-        eprintln!("\nTo fix this, run:");
-        eprintln!(
-            "  git clone --depth 1 https://github.com/Signalsmith-Audio/linear.git {}",
-            linear_dir
-        );
-        eprintln!("========================================\n");
-        panic!("Signalsmith Linear missing. See error message above for instructions.");
-    }
-
-    // Verify critical files
-    let stretch_h = format!("{}/signalsmith-stretch.h", ss_lib_dir);
-    if !Path::new(&stretch_h).exists() {
-        panic!("signalsmith-stretch.h not found at {}", stretch_h);
-    }
-
-    println!("cargo:rerun-if-changed={}", ss_base);
-
-    let mut build = cc::Build::new();
-    build
-        .cpp(true)
-        .warnings(false)
-        // Include paths:
-        // - signalsmith-stretch/ 目录（signalsmith-stretch.h 所在）
-        // - signalsmith-stretch/signalsmith-linear/ 目录（stft.h 等依赖）
-        // - sstretch-c.h 所在的 wrapper 目录
-        .include(&ss_lib_dir)
-        .include(&linear_dir)
-        .include(ss_base)
-        // 只需编译我们的 C wrapper，stretch 库本身是 header-only
-        .file(&ss_wrapper);
-
-    // Platform-specific flags
-    let compiler = build.get_compiler();
-    if compiler.is_like_msvc() {
-        build.flag("/EHsc");
-        build.flag("/std:c++14");
-        build.define("NOMINMAX", None);
-        // 启用优化以提升 number-crunching 性能（即使在 Debug 模式下）
-        build.flag("/O2");
-    } else {
-        build.flag("-std=c++14");
-        if !cfg!(target_os = "windows") {
-            build.flag("-fPIC");
-        }
-        // 启用优化（Signalsmith 文档建议即使 Debug 也开启优化）
-        build.flag("-O2");
-    }
-
-    build.compile("signalsmith_stretch");
-
-    println!("cargo:rustc-link-lib=static=signalsmith_stretch");
-}
-
-/// Link against vslib_x64.dll via its import library.
-///
-/// The DLL and import lib live in third_party/vslib/:
-///   vslib_x64.dll  — needs to sit next to the final binary at runtime
-///   vslib_x64.lib  — import library linked at compile time
-///
-/// Enabled only when the `vslib` cargo feature is active.
-fn build_vslib() {
-    if !cfg!(feature = "vslib") {
+/// Create a placeholder for vslib_x64.dll on non-x86_64 Windows targets
+/// so tauri_build resource validation passes.  On x86_64 with the vslib
+/// feature active, the real DLL is linked by build_vslib().
+fn create_vslib_placeholder() {
+    if target_os() != "windows" {
         return;
     }
-
-    // Only link/copy for x86_64 Windows targets. Non-target platforms should
-    // not require third_party/vslib assets to exist.
     let target = std::env::var("TARGET").unwrap_or_default();
-    let target_lc = target.to_lowercase();
-    if !(target_lc.contains("windows") && target_lc.contains("x86_64")) {
-        println!("cargo:warning=[vslib] target '{}' not an x86_64 Windows target; skipping link/copy of vslib_x64", target);
+    // Only needed when vslib is not available (ARM64 or vslib feature disabled).
+    if target.contains("x86_64") && cfg!(feature = "vslib") {
+        return;
+    }
+    let p = std::path::Path::new("third_party/vslib/vslib_x64.dll");
+    if !p.exists() {
+        if let Some(parent) = p.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(p, b"");
+    }
+}
+
+/// Copy DirectML.dll from the ORT build output (placed by ort-sys copy-dylibs)
+/// to the resources directory so Tauri can validate and bundle it into the
+/// NSIS installer. DirectML.dll is loaded dynamically by ONNX Runtime, so
+/// Tauri's dependency scanner does not detect it; explicit resource listing
+/// in tauri.windows.conf.json compensates for this.
+///
+/// Only runs on Windows x86_64 (DirectML is Windows-only, and aarch64 uses
+/// a different build path).
+fn copy_directml_dll() {
+    use std::path::Path;
+
+    if target_os() != "windows" {
         return;
     }
 
-    let lib_dir = std::path::Path::new("third_party/vslib");
+    let out_dir = std::env::var("OUT_DIR").unwrap();
+    // OUT_DIR = .../target/<triple>/<profile>/build/<crate>-<hash>/out
+    // DLL is at   .../target/<triple>/<profile>/DirectML.dll
+    let target_dir = Path::new(&out_dir).ancestors().nth(3).unwrap();
+    let dll_src = target_dir.join("DirectML.dll");
 
-    if !lib_dir.exists() {
-        panic!(
-            "[vslib] third_party/vslib/ not found. \
-             Place vslib_x64.dll and vslib_x64.lib there."
+    if !dll_src.exists() {
+        println!(
+            "cargo:warning=[ort] DirectML.dll not found at {}",
+            dll_src.display()
         );
+        return;
     }
 
-    // Resolve to an absolute path so rustc can find the import lib
-    let abs = lib_dir
-        .canonicalize()
-        .expect("[vslib] failed to canonicalize third_party/vslib path");
+    let resource_dir = Path::new("resources");
+    let _ = std::fs::create_dir_all(resource_dir);
+    let dll_dst = resource_dir.join("DirectML.dll");
 
-    println!("cargo:rerun-if-changed=third_party/vslib/vslib_x64.lib");
-    println!("cargo:rerun-if-changed=third_party/vslib/vslib_x64.dll");
-
-    println!("cargo:rustc-link-search=native={}", abs.display());
-    println!("cargo:rustc-link-lib=dylib=vslib_x64");
-
-    // OUT_DIR = .../target/<profile>/build/<pkg>/out  →  4 levels up = target/<profile>/
-    if let Ok(out_dir) = std::env::var("OUT_DIR") {
-        let dll_src = lib_dir.join("vslib_x64.dll");
-        let target_dir = std::path::Path::new(&out_dir)
-            .ancestors()
-            .nth(3)
-            .expect("[vslib] unexpected OUT_DIR depth");
-        let dll_dst = target_dir.join("vslib_x64.dll");
-        if let Err(e) = std::fs::copy(&dll_src, &dll_dst) {
+    // Only write if bytes differ to avoid infinite dev rebuild loops.
+    let src_bytes = std::fs::read(&dll_src).unwrap_or_default();
+    let dst_bytes = std::fs::read(&dll_dst).unwrap_or_default();
+    if src_bytes != dst_bytes {
+        if let Err(e) = std::fs::write(&dll_dst, &src_bytes) {
             println!(
-                "cargo:warning=[vslib] could not copy DLL to {}: {}",
+                "cargo:warning=[ort] could not copy DirectML.dll to {}: {}",
                 dll_dst.display(),
                 e
             );
         } else {
             println!(
-                "cargo:warning=[vslib] copied vslib_x64.dll to {}",
+                "cargo:warning=[ort] copied DirectML.dll ({} bytes) to {}",
+                src_bytes.len(),
                 dll_dst.display()
             );
         }
     } else {
-        println!("cargo:warning=[vslib] OUT_DIR not set; skipping DLL copy")
+        println!("cargo:warning=[ort] DirectML.dll resource unchanged, skipping write");
     }
 }
 
-/// Build SoundTouch as a shared library via CMake for all platforms.
+/// Stage the ONNX Runtime shared libraries into `resources/macos/` so Tauri
+/// can bundle them into `Contents/Resources/macos`.
 ///
-/// Compiles SoundTouch from source located at third_party/soundtouch-static/soundtouch/
-/// and links against the resulting shared library (dynamic linking for LGPL compliance).
-///
-/// Strategy:
-///   1. CMake builds the core SoundTouch C++ library as a static lib
-///   2. We manually compile SoundTouchDLL.cpp (the C API wrapper) as a shared lib,
-///      linking it against the static SoundTouch lib
-///
-/// Supported targets:
-///   - Windows x86_64 / ARM64  → SoundTouchDLL.dll
-///   - macOS   x86_64 / ARM64  → libSoundTouchDLL.dylib
-///   - Linux   x86_64 / ARM64  → libSoundTouchDLL.so
-fn build_soundtouch() {
+/// ort-sys (`copy-dylibs` feature) places every `.dylib` from the downloaded
+/// ORT package next to the final binary (target/<triple>/release). The app
+/// links against some of them (e.g. `libwebgpu_dawn.dylib` for the WebGPU
+/// execution provider) with the install name `@rpath/<name>`, so they must be
+/// present inside the .app or dyld fails before main() runs.
+fn stage_ort_macos_dylibs() {
     use std::path::Path;
-    use std::process::Command;
 
-    println!("cargo:warning=[soundtouch] starting build_soundtouch...");
-
-    let st_src = "third_party/soundtouch-static/soundtouch";
-
-    // Verify SoundTouch source exists; auto-clone if missing
-    let st_src_path = Path::new(st_src);
-    if !st_src_path.join("CMakeLists.txt").exists() {
-        println!(
-            "cargo:warning=[soundtouch] SoundTouch source not found, auto-cloning..."
-        );
-        let parent = st_src_path.parent().expect("[soundtouch] invalid source path");
-        let _ = std::fs::create_dir_all(parent);
-
-        let mut clone = Command::new("git");
-        clone.args([
-            "clone",
-            "--depth", "1",
-            "--branch", "2.3.3",
-            "https://codeberg.org/soundtouch/soundtouch.git",
-            "soundtouch",
-        ]);
-        clone.current_dir(parent);
-
-        let status = clone.status().expect("[soundtouch] failed to run git clone");
-        if !status.success() {
-            eprintln!("\n========================================");
-            eprintln!("ERROR: Failed to auto-clone SoundTouch source!");
-            eprintln!("========================================");
-            eprintln!("\nPlease clone manually:");
-            eprintln!("  cd backend/src-tauri/third_party/soundtouch-static");
-            eprintln!("  git clone --depth 1 --branch 2.3.3 https://codeberg.org/soundtouch/soundtouch.git soundtouch");
-            eprintln!("========================================\n");
-            panic!("SoundTouch source clone failed. See error message above for instructions.");
-        }
-        println!(
-            "cargo:warning=[soundtouch] SoundTouch source cloned successfully"
-        );
+    if target_os() != "macos" {
+        return;
     }
 
-    println!("cargo:rerun-if-changed={}", st_src);
-
-    let target = std::env::var("TARGET").unwrap_or_default();
-    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_else(|_| {
-        target
-            .split('-')
-            .nth(2)
-            .unwrap_or_default()
-            .to_string()
-    });
-    println!(
-        "cargo:warning=[soundtouch] TARGET={} TARGET_OS={}",
-        target, target_os
-    );
-
-    let is_windows = target_os == "windows";
-    let is_apple = target_os == "macos";
-
-    // Patch SoundTouchDLL.rc to use windows.h instead of afxres.h (MFC header not always available)
-    if is_windows {
-        let rc_file = st_src_path.join("source").join("SoundTouchDLL").join("SoundTouchDLL.rc");
-        if rc_file.exists() {
-            let content = std::fs::read_to_string(&rc_file).expect("[soundtouch] failed to read SoundTouchDLL.rc");
-            if content.contains("afxres.h") {
-                let patched = content.replace("#include \"afxres.h\"", "#include <windows.h>");
-                // IDC_STATIC is normally defined in afxres.h as -1
-                let patched = if !patched.contains("IDC_STATIC") {
-                    patched.replace(
-                        "#include <windows.h>",
-                        "#include <windows.h>\n#ifndef IDC_STATIC\n#define IDC_STATIC -1\n#endif",
-                    )
-                } else {
-                    patched
-                };
-                std::fs::write(&rc_file, &patched).expect("[soundtouch] failed to write patched SoundTouchDLL.rc");
-                println!("cargo:warning=[soundtouch] patched SoundTouchDLL.rc to use windows.h");
-            }
-        }
-    }
-    println!("cargo:warning=[soundtouch] is_windows={} is_apple={}", is_windows, is_apple);
-
-    let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR not set");
-    let build_dir = Path::new(&out_dir).join("soundtouch_build");
-    println!("cargo:warning=[soundtouch] build_dir={}", build_dir.display());
-
-    // Step 1: CMake configure — build SoundTouchDLL as a shared library.
-    // Use the path as-is (cmake handles relative paths fine, and canonicalize
-    // produces \\?\ extended paths on Windows which break CMake/MSBuild).
-    println!("cargo:warning=[soundtouch] running cmake configure...");
-    let mut cfg = Command::new("cmake");
-    cfg.arg("-S").arg(st_src_path);
-    cfg.arg("-B").arg(&build_dir);
-    cfg.arg("-DCMAKE_POLICY_VERSION_MINIMUM=3.5");
-    cfg.arg("-DCMAKE_BUILD_TYPE=Release");
-    cfg.arg("-DSOUNDTOUCH_DLL=ON");
-
-    if is_apple {
-        cfg.arg("-DCMAKE_INSTALL_NAME_DIR=@executable_path");
-        cfg.arg("-DCMAKE_MACOSX_RPATH=ON");
+    let out_dir = std::env::var("OUT_DIR").unwrap_or_default();
+    if out_dir.is_empty() {
+        return;
     }
 
-    println!("cargo:warning=[soundtouch] spawning cmake configure...");
-    let status = cfg.status().expect("[soundtouch] failed to run cmake configure");
-    println!("cargo:warning=[soundtouch] cmake configure exit status: {}", status);
-    if !status.success() {
-        panic!("[soundtouch] CMake configure failed with exit code {:?}", status.code());
-    }
-    println!("cargo:warning=[soundtouch] cmake configure succeeded");
-
-    // Step 2: CMake build — build SoundTouchDLL target
-    let mut bld = Command::new("cmake");
-    bld.arg("--build").arg(&build_dir);
-    bld.arg("--config").arg("Release");
-
-    println!("cargo:warning=[soundtouch] spawning cmake build...");
-    let output = bld.output().expect("[soundtouch] failed to run cmake build");
-    println!("cargo:warning=[soundtouch] cmake build exit status: {}", output.status);
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        println!("cargo:warning=[soundtouch] cmake build stderr:\n{}", stderr);
-        println!("cargo:warning=[soundtouch] cmake build stdout:\n{}", stdout);
-        panic!("[soundtouch] CMake build failed with exit code {:?}", output.status.code());
-    }
-    println!("cargo:warning=[soundtouch] cmake build succeeded");
-
-    // Step 3: Find the built SoundTouchDLL shared library
-    let lib_name = "SoundTouchDLL";
-    let lib_filename = if is_windows {
-        format!("{}.dll", lib_name)
-    } else if is_apple {
-        format!("lib{}.dylib", lib_name)
-    } else {
-        format!("lib{}.so", lib_name)
-    };
-
-    let lib_src = find_file(&build_dir, &lib_filename)
-        .unwrap_or_else(|| {
-            panic!(
-                "[soundtouch] Could not find {} in build directory {}",
-                lib_filename,
-                build_dir.display()
-            )
-        });
-    println!("cargo:warning=[soundtouch] found shared lib: {}", lib_src.display());
-
-    // Step 4: Link against the shared library
-    let lib_search = lib_src.parent().unwrap();
-    println!("cargo:rustc-link-search=native={}", lib_search.display());
-    println!("cargo:rustc-link-lib=dylib={}", lib_name);
-
-    // Set rpath so the binary finds the shared library in its own directory at runtime.
-    // Linux/ELF uses `$ORIGIN`, while macOS uses dyld-specific loader paths.
-    if is_apple {
-        println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path");
-    } else if !is_windows {
-        println!("cargo:rustc-link-arg=-Wl,-rpath,$ORIGIN");
-    }
-
-    // Step 5: Copy shared library to target dir (for runtime linking) AND to
-    // source tree (for Tauri resource bundling on all platforms)
+    // OUT_DIR = .../target/<triple>/<profile>/build/<pkg>-<hash>/out
+    // 4 levels up = target/<triple>/<profile>/ (same dir ort-sys copies into).
     let target_dir = Path::new(&out_dir)
         .ancestors()
         .nth(3)
-        .expect("[soundtouch] unexpected OUT_DIR depth");
-    let lib_dst_target = target_dir.join(&lib_filename);
+        .expect("[ort] unexpected OUT_DIR depth");
+    let staging_dir = Path::new("resources/macos");
+    // This directory is a build output. Without an explicit rerun guard, Cargo's
+    // default filesystem tracking sees newly staged dylibs as inputs and starts
+    // another build, creating a watch loop in `cargo tauri dev`.
+    println!("cargo:rerun-if-changed=build.rs");
 
-    if let Err(e) = std::fs::copy(&lib_src, &lib_dst_target) {
+    if let Err(e) = std::fs::create_dir_all(staging_dir) {
         println!(
-            "cargo:warning=[soundtouch] could not copy {} to {}: {}",
-            lib_src.display(),
-            lib_dst_target.display(),
+            "cargo:warning=[ort] could not create {}: {}",
+            staging_dir.display(),
             e
+        );
+        return;
+    }
+
+    let mut staged = 0usize;
+    let entries = match std::fs::read_dir(target_dir) {
+        Ok(entries) => entries,
+        Err(e) => {
+            println!(
+                "cargo:warning=[ort] could not read {}: {}",
+                target_dir.display(),
+                e
+            );
+            return;
+        }
+    };
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let name = match path.file_name().and_then(|n| n.to_str()) {
+            Some(name) => name.to_string(),
+            None => continue,
+        };
+        // SoundTouch is staged and bundled separately.
+        if !name.ends_with(".dylib") || name == "libSoundTouchDLL.dylib" {
+            continue;
+        }
+
+        let dst = staging_dir.join(&name);
+        let src_bytes = std::fs::read(&path).unwrap_or_default();
+        let dst_bytes = std::fs::read(&dst).unwrap_or_default();
+        if src_bytes == dst_bytes {
+            println!(
+                "cargo:warning=[ort] {} unchanged, skipping write",
+                dst.display()
+            );
+            continue;
+        }
+
+        let temp_dst = staging_dir.join(format!("{}.tmp", name));
+        if let Err(e) = std::fs::write(&temp_dst, &src_bytes) {
+            println!(
+                "cargo:warning=[ort] could not stage {} to {}: {}",
+                path.display(),
+                temp_dst.display(),
+                e
+            );
+            continue;
+        }
+        if let Err(e) = std::fs::rename(&temp_dst, &dst) {
+            println!(
+                "cargo:warning=[ort] could not replace {} with {}: {}",
+                temp_dst.display(),
+                dst.display(),
+                e
+            );
+            let _ = std::fs::remove_file(&temp_dst);
+            continue;
+        }
+        println!(
+            "cargo:warning=[ort] staged {} to {}",
+            path.display(),
+            dst.display()
+        );
+
+        // Make the staged dylib relocatable: set @rpath/<name> as its install
+        // name and rewrite absolute dependency paths to @rpath/<basename>.
+        normalize_macos_dylib(&dst, staging_dir);
+        staged += 1;
+    }
+
+    if staged == 0 {
+        println!(
+            "cargo:warning=[ort] no ORT dylibs found in {} (expected on macOS ARM64)",
+            target_dir.display()
         );
     } else {
         println!(
-            "cargo:warning=[soundtouch] copied {} to {}",
-            lib_src.display(),
-            lib_dst_target.display()
+            "cargo:warning=[ort] staged {} ORT dylib(s) into {}",
+            staged,
+            staging_dir.display()
         );
     }
+}
 
-    // Also copy to a stable path under third_party/ so tauri.conf.json can reference it
-    let lib_dst_resource = st_src_path.join(&lib_filename);
-    if lib_dst_resource != lib_dst_target {
-        if let Err(e) = std::fs::copy(&lib_src, &lib_dst_resource) {
+/// Make a dylib relocatable inside the app bundle: force its install name to
+/// `@rpath/<name>` and rewrite absolute LC_LOAD_DYLIB entries to
+/// `@rpath/<basename>` — but only for dependencies that are bundled next to it
+/// (system libraries under /usr/lib and /System/Library are left untouched).
+/// Failures are warnings only; the prebuilt ORT dylibs are unsigned so
+/// install_name_tool can always modify them.
+fn normalize_macos_dylib(path: &std::path::Path, staging_dir: &std::path::Path) {
+    use std::process::Command;
+
+    let name = match path.file_name().and_then(|n| n.to_str()) {
+        Some(name) => name,
+        None => return,
+    };
+
+    let install_name = format!("@rpath/{}", name);
+    let id_status = Command::new("install_name_tool")
+        .arg("-id")
+        .arg(&install_name)
+        .arg(path)
+        .status();
+    if let Ok(status) = id_status {
+        if status.success() {
             println!(
-                "cargo:warning=[soundtouch] could not copy {} to resource path {}: {}",
-                lib_src.display(),
-                lib_dst_resource.display(),
+                "cargo:warning=[ort] set install name {} on {}",
+                install_name,
+                path.display()
+            );
+        }
+    }
+
+    let output = match Command::new("otool").arg("-L").arg(path).output() {
+        Ok(output) => output,
+        Err(e) => {
+            println!(
+                "cargo:warning=[ort] otool failed for {}: {}",
+                path.display(),
                 e
             );
+            return;
+        }
+    };
+
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        let line = line.trim();
+        // Only rewrite absolute dependency paths.
+        let Some(rest) = line.strip_prefix('/') else {
+            continue;
+        };
+        let dep_path = rest.split_whitespace().next().unwrap_or_default();
+        if dep_path.is_empty() {
+            continue;
+        }
+        let dep_name = match std::path::Path::new(dep_path)
+            .file_name()
+            .and_then(|n| n.to_str())
+        {
+            Some(dep_name) if dep_name.ends_with(".dylib") => dep_name.to_string(),
+            _ => continue,
+        };
+        // Only rewrite ORT-internal dependencies that we bundle; never touch
+        // system libraries.
+        if !staging_dir.join(&dep_name).exists() {
+            continue;
+        }
+        let old = format!("/{}", dep_path);
+        let new = format!("@rpath/{}", dep_name);
+        let change_status = Command::new("install_name_tool")
+            .arg("-change")
+            .arg(&old)
+            .arg(&new)
+            .arg(path)
+            .status();
+        if let Ok(status) = change_status {
+            if status.success() {
+                println!(
+                    "cargo:warning=[ort] rewrote dependency {} -> {} in {}",
+                    old,
+                    new,
+                    path.display()
+                );
+            }
         }
     }
 }
 
-/// Recursively search for a file by name under `dir`.
-fn find_file(dir: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
-    if !dir.is_dir() {
-        return None;
+/// Minimal protobuf reader/writer (no external crates) used to rewrite the
+/// NSF-HiFiGAN ONNX model so the Pad node's runtime-derived `pads` become a
+/// constant initializer.  CoreML EP cannot compile the stock model's dynamic
+/// pads ("output_features has no value for 'Sub_output_0'").
+#[cfg(target_os = "macos")]
+mod coreml_pb {
+    pub fn write_varint(buf: &mut Vec<u8>, mut v: u64) {
+        while v >= 0x80 {
+            buf.push((v as u8) | 0x80);
+            v >>= 7;
+        }
+        buf.push(v as u8);
+    }
+    pub fn write_tag(buf: &mut Vec<u8>, num: u32, wire: u8) {
+        write_varint(buf, ((num as u64) << 3) | wire as u64);
+    }
+    pub fn write_bytes_field(buf: &mut Vec<u8>, num: u32, payload: &[u8]) {
+        write_tag(buf, num, 2);
+        write_varint(buf, payload.len() as u64);
+        buf.extend_from_slice(payload);
+    }
+    pub fn write_varint_field(buf: &mut Vec<u8>, num: u32, v: u64) {
+        write_tag(buf, num, 0);
+        write_varint(buf, v);
     }
 
-    let mut dirs_to_visit = vec![dir.to_path_buf()];
+    pub struct Field {
+        pub num: u32,
+        pub wire: u8,
+        pub payload: Vec<u8>,
+    }
 
-    while let Some(current) = dirs_to_visit.pop() {
-        let entries = match std::fs::read_dir(&current) {
-            Ok(e) => e,
-            Err(_) => continue,
-        };
-
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                // Skip symlink loops by only pushing actual dirs
-                dirs_to_visit.push(path);
-            } else if path.is_file() {
-                if let Some(fname) = path.file_name().and_then(|n| n.to_str()) {
-                    if fname == name {
-                        return Some(path);
-                    }
+    pub fn parse(data: &[u8]) -> Result<Vec<Field>, String> {
+        let mut fields = Vec::new();
+        let mut pos = 0usize;
+        while pos < data.len() {
+            let tag = read_varint(data, &mut pos)?;
+            let num = (tag >> 3) as u32;
+            let wire = (tag & 7) as u8;
+            match wire {
+                0 => {
+                    let start = pos;
+                    read_varint(data, &mut pos)?;
+                    fields.push(Field {
+                        num,
+                        wire,
+                        payload: data[start..pos].to_vec(),
+                    });
                 }
+                2 => {
+                    let len = read_varint(data, &mut pos)? as usize;
+                    if pos + len > data.len() {
+                        return Err("protobuf length overflow".to_string());
+                    }
+                    fields.push(Field {
+                        num,
+                        wire,
+                        payload: data[pos..pos + len].to_vec(),
+                    });
+                    pos += len;
+                }
+                5 => {
+                    if pos + 4 > data.len() {
+                        return Err("protobuf fixed32 overflow".to_string());
+                    }
+                    fields.push(Field {
+                        num,
+                        wire,
+                        payload: data[pos..pos + 4].to_vec(),
+                    });
+                    pos += 4;
+                }
+                1 => {
+                    if pos + 8 > data.len() {
+                        return Err("protobuf fixed64 overflow".to_string());
+                    }
+                    fields.push(Field {
+                        num,
+                        wire,
+                        payload: data[pos..pos + 8].to_vec(),
+                    });
+                    pos += 8;
+                }
+                w => return Err(format!("unsupported protobuf wire type {w}")),
             }
+        }
+        Ok(fields)
+    }
+
+    pub fn encode(fields: &[Field]) -> Vec<u8> {
+        let mut buf = Vec::new();
+        for f in fields {
+            write_tag(&mut buf, f.num, f.wire);
+            match f.wire {
+                0 => buf.extend_from_slice(&f.payload),
+                2 => {
+                    write_varint(&mut buf, f.payload.len() as u64);
+                    buf.extend_from_slice(&f.payload);
+                }
+                5 | 1 => buf.extend_from_slice(&f.payload),
+                _ => {}
+            }
+        }
+        buf
+    }
+
+    fn read_varint(data: &[u8], pos: &mut usize) -> Result<u64, String> {
+        let mut shift = 0;
+        let mut val = 0u64;
+        while *pos < data.len() && shift < 64 {
+            let b = data[*pos];
+            *pos += 1;
+            val |= ((b & 0x7f) as u64) << shift;
+            if b & 0x80 == 0 {
+                return Ok(val);
+            }
+            shift += 7;
+        }
+        Err("truncated protobuf varint".to_string())
+    }
+}
+
+/// Rewrite CoreML-incompatible parts of the stock model:
+/// - Pad: dynamic `pads` inputs become constant initializers.
+/// - ConvTranspose: explicit `kernel_shape` attributes are removed so CoreML EP
+///   accepts the upsampling layers.
+/// Only the node/initializer protobuf fields are touched; all other bytes
+/// (including the weight raw_data) are preserved verbatim.
+#[cfg(target_os = "macos")]
+fn rewrite_coreml_model(src: &std::path::Path, dst: &std::path::Path) -> Result<(), String> {
+    use coreml_pb::{encode, parse, Field};
+
+    let patch = load_pads_patch()?;
+    let data = std::fs::read(src).map_err(|e| e.to_string())?;
+    let model_fields = parse(&data)?;
+
+    let mut out_model: Vec<Field> = Vec::new();
+    let mut changed = false;
+    for f in &model_fields {
+        if f.num == 7 && f.wire == 2 {
+            out_model.push(Field {
+                num: 7,
+                wire: 2,
+                payload: rewrite_graph(&f.payload, &patch)?,
+            });
+            changed = true;
+        } else {
+            out_model.push(Field {
+                num: f.num,
+                wire: f.wire,
+                payload: f.payload.clone(),
+            });
+        }
+    }
+    if !changed {
+        return Err("ONNX graph field not found".to_string());
+    }
+    std::fs::write(dst, encode(&out_model)).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Load the Pad-pads patch (name -> constant int64 values).  The stock
+/// model derives Pad pads at runtime; CoreML EP cannot compile dynamic pads,
+/// so this patch records the (constant) values and build.rs rewrites every
+/// affected Pad node to use a constant initializer.
+#[cfg(target_os = "macos")]
+fn load_pads_patch() -> Result<std::collections::HashMap<String, Vec<i64>>, String> {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let path = manifest.join("resources/models/nsf_hifigan/coreml_pads_patch.txt");
+    let text =
+        std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let mut map = std::collections::HashMap::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (name, vals) = line
+            .split_once('=')
+            .ok_or_else(|| format!("bad pads patch line: {line}"))?;
+        let vals = vals
+            .split(',')
+            .map(|v| {
+                v.trim()
+                    .parse::<i64>()
+                    .map_err(|e| format!("bad pads patch value '{v}': {e}"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        map.insert(name.trim().to_string(), vals);
+    }
+    Ok(map)
+}
+
+/// Encode a TensorProto with dims=[len], data_type=INT64, int64_data=vals,
+/// name=name.  Values are expected to be non-negative (pads are 0/1).
+#[cfg(target_os = "macos")]
+fn build_int64_tensor(name: &str, vals: &[i64]) -> Vec<u8> {
+    let mut t = Vec::new();
+    let mut dims = Vec::new();
+    coreml_pb::write_varint(&mut dims, vals.len() as u64);
+    coreml_pb::write_bytes_field(&mut t, 1, &dims);
+    coreml_pb::write_varint_field(&mut t, 2, 7);
+    let mut data = Vec::new();
+    for v in vals {
+        coreml_pb::write_varint(&mut data, *v as u64);
+    }
+    coreml_pb::write_bytes_field(&mut t, 7, &data);
+    coreml_pb::write_bytes_field(&mut t, 8, name.as_bytes());
+    t
+}
+
+#[cfg(target_os = "macos")]
+fn rewrite_graph(
+    graph: &[u8],
+    patch: &std::collections::HashMap<String, Vec<i64>>,
+) -> Result<Vec<u8>, String> {
+    use coreml_pb::{encode, parse, Field};
+
+    let gfields = parse(graph)?;
+    let mut nodes: Vec<Field> = Vec::new();
+    let mut inits: Vec<Field> = Vec::new();
+    let mut others: Vec<Field> = Vec::new();
+    let mut next_id = 0usize;
+    let mut new_inits: Vec<Vec<u8>> = Vec::new();
+    for f in &gfields {
+        match (f.num, f.wire) {
+            (1, 2) => nodes.push(Field {
+                num: 1,
+                wire: 2,
+                payload: rewrite_node(&f.payload, patch, &mut next_id, &mut new_inits)?,
+            }),
+            (5, 2) => inits.push(Field {
+                num: 5,
+                wire: 2,
+                payload: f.payload.clone(),
+            }),
+            _ => others.push(Field {
+                num: f.num,
+                wire: f.wire,
+                payload: f.payload.clone(),
+            }),
         }
     }
 
-    None
+    let mut out = Vec::new();
+    for f in others {
+        out.extend(encode(&[f]));
+    }
+    for f in nodes {
+        out.extend(encode(&[f]));
+    }
+    for f in inits {
+        out.extend(encode(&[f]));
+    }
+    for t in new_inits {
+        out.extend(encode(&[Field {
+            num: 5,
+            wire: 2,
+            payload: t,
+        }]));
+    }
+    Ok(out)
+}
+
+/// Rewrite CoreML-incompatible nodes:
+/// - Pad: replace a dynamic `pads` input listed in the patch with a fresh
+///   constant initializer.
+/// - ConvTranspose: remove the explicit `kernel_shape` attribute.  CoreML EP
+///   only accepts ConvTranspose nodes when `kernel_shape` is not present
+///   (inferred from the constant weight), while the stock model exports it
+///   explicitly for every upsampling layer.
+#[cfg(target_os = "macos")]
+fn rewrite_node(
+    node: &[u8],
+    patch: &std::collections::HashMap<String, Vec<i64>>,
+    next_id: &mut usize,
+    new_inits: &mut Vec<Vec<u8>>,
+) -> Result<Vec<u8>, String> {
+    use coreml_pb::{encode, parse, Field};
+
+    let nf = parse(node)?;
+    let mut op_type = String::new();
+    let mut inputs: Vec<Vec<u8>> = Vec::new();
+    for f in &nf {
+        if f.num == 4 && f.wire == 2 {
+            op_type = String::from_utf8_lossy(&f.payload).into_owned();
+        }
+        if f.num == 1 && f.wire == 2 {
+            inputs.push(f.payload.clone());
+        }
+    }
+
+    if op_type == "ConvTranspose" {
+        let mut out = Vec::new();
+        for f in &nf {
+            if f.num == 5 && f.wire == 2 {
+                let attr = parse(&f.payload)?;
+                let mut name = String::new();
+                for af in &attr {
+                    if af.num == 1 && af.wire == 2 {
+                        name = String::from_utf8_lossy(&af.payload).into_owned();
+                    }
+                }
+                if name == "kernel_shape" {
+                    continue;
+                }
+            }
+            out.extend(encode(&[Field {
+                num: f.num,
+                wire: f.wire,
+                payload: f.payload.clone(),
+            }]));
+        }
+        return Ok(out);
+    }
+
+    if op_type == "Pad" && inputs.len() >= 2 {
+        let pads_name = String::from_utf8_lossy(&inputs[1]).into_owned();
+        if let Some(vals) = patch.get(&pads_name) {
+            let const_name = format!("/coreml_pads_const_{}", *next_id);
+            *next_id += 1;
+            new_inits.push(build_int64_tensor(&const_name, vals));
+
+            let mut out = Vec::new();
+            for f in &nf {
+                if f.num == 1 && f.wire == 2 {
+                    continue; // rebuilt below
+                }
+                out.extend(encode(&[Field {
+                    num: f.num,
+                    wire: f.wire,
+                    payload: f.payload.clone(),
+                }]));
+            }
+            for (i, inp) in inputs.iter().enumerate() {
+                let name: &[u8] = if i == 1 { const_name.as_bytes() } else { inp };
+                coreml_pb::write_bytes_field(&mut out, 1, name);
+            }
+            return Ok(out);
+        }
+    }
+    Ok(node.to_vec())
+}
+
+/// Generate the CoreML-compatible model variant during macOS ARM64 builds.
+/// The output file lives in the resources tree (so Tauri bundles it) but is
+/// gitignored; it is regenerated whenever the stock model, the pads patch or
+/// this build script changes.
+#[cfg(target_os = "macos")]
+fn generate_coreml_model_variant() {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let src = manifest.join("resources/models/nsf_hifigan/pc_nsf_hifigan.onnx");
+    let dst = manifest.join("resources/models/nsf_hifigan/pc_nsf_hifigan_coreml.onnx");
+    if !src.is_file() {
+        println!("cargo:warning=[build.rs] pc_nsf_hifigan.onnx not found; skipping CoreML variant");
+        return;
+    }
+    let patch_path = manifest.join("resources/models/nsf_hifigan/coreml_pads_patch.txt");
+    let build_script = std::path::Path::new(file!());
+    let src_m = std::fs::metadata(&src).and_then(|m| m.modified()).ok();
+    let patch_m = std::fs::metadata(&patch_path)
+        .and_then(|m| m.modified())
+        .ok();
+    let build_m = std::fs::metadata(build_script)
+        .and_then(|m| m.modified())
+        .ok();
+    let dst_m = std::fs::metadata(&dst).and_then(|m| m.modified()).ok();
+    if dst.is_file()
+        && dst_m >= src_m
+        && (patch_m.is_none() || dst_m >= patch_m)
+        && (build_m.is_none() || dst_m >= build_m)
+    {
+        return;
+    }
+    match rewrite_coreml_model(&src, &dst) {
+        Ok(()) => println!(
+            "cargo:warning=[build.rs] generated CoreML model variant: {}",
+            dst.display()
+        ),
+        Err(e) => println!("cargo:warning=[build.rs] failed to generate CoreML model variant: {e}"),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn generate_coreml_model_variant() {}
+
+fn allow_missing_models_in_dev_build() {
+    println!("cargo:rerun-if-env-changed=HIFISHIFTER_ALLOW_MISSING_MODELS");
+    // The result depends on which weight files exist under resources/: rerun after
+    // fetch-models, or dev builds keep the `bundle.resources=[]` written when weights were missing.
+    println!("cargo:rerun-if-changed=resources");
+    let profile = std::env::var("PROFILE").unwrap_or_default();
+    let allow = profile == "debug"
+        || std::env::var("HIFISHIFTER_ALLOW_MISSING_MODELS").as_deref() == Ok("1");
+    if !allow || std::env::var_os("TAURI_CONFIG").is_some() {
+        return;
+    }
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut required = vec![
+        "resources/models/nsf_hifigan/config.json",
+        "resources/models/hnsep/hnsep.onnx",
+        "resources/models/hnsep/config.yaml",
+        "resources/models/fcpe/fcpe.onnx",
+        "resources/models/GAME",
+    ];
+    if cfg!(target_os = "macos") {
+        required.push("resources/models/nsf_hifigan/pc_nsf_hifigan_coreml.onnx");
+    }
+    if required.iter().any(|rel| !manifest.join(rel).exists()) {
+        println!(
+            "cargo:warning=[build.rs] model weights missing in profile={profile}; overriding TAURI_CONFIG bundle.resources=[] for dev/test build (release/dist still require scripts/setup/fetch-models.py)"
+        );
+        std::env::set_var("TAURI_CONFIG", r#"{"bundle":{"resources":[]}}"#);
+    }
 }

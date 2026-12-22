@@ -1,0 +1,178 @@
+/**
+ * Root component of a detached window: renders ONE detached panel, looked up via the panel registry.
+ * Design notes: docs/frontend/components/dock/DetachedRoot.md
+ */
+
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+
+import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import { translateOutsideReact } from "../../i18n/I18nProvider";
+import { getPanel } from "../../features/dock/panelRegistry";
+import {
+    resolveWindowLabel,
+    satelliteFormId,
+    subscribeRemoteAppearance,
+} from "../../features/dock/detachBridge";
+import { collectSubtreeRootIds } from "../../features/dock/dockPanel";
+import { isPanelForm, rootOfForm } from "../../features/dock/dockTree";
+import { useAppTheme } from "../../theme/AppThemeProvider";
+import type { AppearanceSettings } from "../../theme/themeTypes";
+import { DockSubRoot } from "./DockSubRoot";
+import { DockPanelHosts } from "./DockPanelHosts";
+import { installFocusSurfaceTracking } from "../../features/uiFocus/focusSurface";
+import { useKeybindings } from "../../features/keybindings/useKeybindings";
+import { useDetachedKeybindingAction } from "../../features/keybindings/useDetachedKeybindingAction";
+import { setActiveEditorWindow } from "../../features/session/interactionSlice";
+import { PlayheadTimeReadout } from "../layout/transport/PlayheadTimeReadout";
+import { PANEL_PARAM_EDITOR, PANEL_TIMELINE } from "./registerBuiltinPanels";
+import "./dock.css";
+
+export function DetachedRoot() {
+    const dispatch = useAppDispatch();
+    // 独立窗口的焦点表面跟踪：主窗口的 installFocusSurfaceTracking 不会执行到
+    // 这里。发布本窗口标签后，主窗口 MenuBar 的编辑命令才能定向到卫星。
+    useEffect(() => {
+        const dispose = installFocusSurfaceTracking(() => {
+            dispatch(setActiveEditorWindow(resolveWindowLabel()));
+        });
+        dispatch(setActiveEditorWindow(resolveWindowLabel()));
+        return () => {
+            dispose();
+            dispatch(setActiveEditorWindow(null));
+        };
+    }, [dispatch]);
+    const formId = satelliteFormId();
+    const [shortcutUnavailable, setShortcutUnavailable] = useState(false);
+    useKeybindings(
+        useDetachedKeybindingAction({
+            onUnavailable: () => setShortcutUnavailable(true),
+        }),
+    );
+    useEffect(() => {
+        if (!shortcutUnavailable) return;
+        const timer = window.setTimeout(() => setShortcutUnavailable(false), 2500);
+        return () => window.clearTimeout(timer);
+    }, [shortcutUnavailable]);
+    const form = useAppSelector((state) =>
+        formId ? (state.dock.layout.forms[formId] ?? null) : null,
+    );
+    /**
+     * 快照到达的判定。
+     *
+     * 【为什么用"布局里有这个窗体"当判据】快照应用后 `dock.layout` 会被整份替换，
+     * 其中必然包含正在被拆出的这个窗体（它就是主窗口里那个 floating 窗体）。这比
+     * 监听一个专门的"已连接"信号更省事，也不会漏 —— 拿不到布局说明快照还没到。
+     *
+     * 直接由状态推导（不额外存一份"已连接"布尔量）：多一份状态就多一次渲染，
+     * 而且那份状态只能在 effect 里同步，属典型的级联渲染来源。
+     */
+    const panelId = form?.panelId ?? null;
+    const PanelComponent = panelId ? getPanel(panelId)?.component : undefined;
+
+    /**
+     * 继承主窗口的外观（主题 / **自定义字体**）。
+     *
+     * 【为什么由主窗口下发，而不是自己读 localStorage】外观只存在 localStorage 里。
+     * 卫星窗口过去依赖"两个窗口共享同一份存储"这一环境假设，于是当存储分区不同、
+     * 或窗口在写入之前就挂载时，字体退回默认值（用户报告"独立窗口没有继承主窗口的
+     * 自定义字体"）。现在主窗口在快照里带一次、变更时再推送，卫星不再依赖环境假设；
+     * `applySettings` 会同时写入本窗口的存储，后续自读也是对的。
+     *
+     * `subscribeRemoteAppearance` 在订阅时会立即用已收到的值回调一次，因此无论快照
+     * 早于还是晚于本组件挂载，都能应用上。
+     */
+    const theme = useAppTheme();
+    useEffect(() => {
+        return subscribeRemoteAppearance((appearance) => {
+            if (appearance == null) return;
+            theme.applySettings(appearance as AppearanceSettings);
+        });
+    }, [theme]);
+
+    const onDragOver = useCallback((event: React.DragEvent) => {
+        // 独立窗口不做跨窗口拖放（宿主窗口不同，拖拽数据无法贯通）：显式阻止默认
+        // 行为，避免 WebView 把文件拖进来时整页导航。
+        event.preventDefault();
+    }, []);
+
+    // ── 面板分支：整棵子树在本窗口渲染 ─────────────────────────────
+    // 面板被拆到独立窗口时，拆出的不是"一个面板组件"而是**一片可停靠区**：
+    // 子树里的全部成员都要在本窗口重新挂载（跨 JS 上下文无法搬 DOM —— 可拆性
+    // 恰好就是"重挂载代价可接受"的证书，见 `isPanelDetachable`），所以这里
+    // 先挂宿主层，再渲染面板自己的布局根。
+    const layout = useAppSelector((state) => state.dock.layout);
+    const isPanel = isPanelForm(form ?? undefined);
+    const showEditorTimeBar =
+        !isPanel && (panelId === PANEL_TIMELINE || panelId === PANEL_PARAM_EDITOR);
+    const subtreeRootIds = useMemo(
+        () =>
+            isPanel && form?.childRootId ? collectSubtreeRootIds(layout, form.childRootId) : null,
+        [isPanel, form, layout],
+    );
+    const hostedForms = useMemo(() => {
+        if (!subtreeRootIds) return [];
+        return layout.order
+            .map((id) => layout.forms[id])
+            .filter((member) => {
+                if (!member || isPanelForm(member)) return false;
+                const memberRoot = rootOfForm(layout, member.id);
+                return memberRoot !== null && subtreeRootIds.has(memberRoot);
+            });
+    }, [layout, subtreeRootIds]);
+
+    return (
+        <div
+            className="relative flex h-screen w-screen flex-col overflow-hidden bg-qt-window text-qt-text"
+            onDragOver={onDragOver}
+            data-detached-form={formId ?? undefined}
+        >
+            {showEditorTimeBar ? (
+                <div className="shrink-0 border-b border-qt-border bg-qt-window">
+                    <PlayheadTimeReadout variant="detached" interpolate={false} />
+                </div>
+            ) : null}
+            <div className="relative min-h-0 flex-1">
+                {shortcutUnavailable ? (
+                    <div className="pointer-events-none absolute bottom-3 left-1/2 z-50 -translate-x-1/2 rounded bg-qt-panel px-3 py-1.5 text-qt-xs text-qt-text shadow">
+                        {translateOutsideReact("detached_shortcut_unavailable")}
+                    </div>
+                ) : null}
+                {/*
+                 * 三态（普通窗体）：面板未注册（找不到 panelId）→ 显示"不可用"而不是
+                 * 空白；已注册 → 渲染；快照未到（无 formId）→ 显示"正在连接"。
+                 * 面板窗体走上面的分支：渲染它自己的整棵布局树。
+                 */}
+                {isPanel && form?.childRootId ? (
+                    <div className="flex h-full w-full flex-col">
+                        <DockPanelHosts forms={hostedForms} />
+                        <DockSubRoot rootId={form.childRootId} kind="panel" />
+                    </div>
+                ) : panelId && !PanelComponent ? (
+                    <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-qt-xs text-qt-text-muted">
+                        <span>{translateOutsideReact("panel_unavailable")}</span>
+                        <span className="text-qt-text-muted opacity-70">{panelId}</span>
+                    </div>
+                ) : PanelComponent ? (
+                    // 与停靠宿主一致：注册表里的 component 可能是 lazy 组件
+                    <Suspense
+                        fallback={
+                            <div className="flex h-full w-full items-center justify-center text-qt-xs text-qt-text-muted">
+                                …
+                            </div>
+                        }
+                    >
+                        <PanelComponent
+                            formId={formId ?? ""}
+                            panelId={panelId ?? ""}
+                            props={form?.props ?? {}}
+                        />
+                    </Suspense>
+                ) : (
+                    <div className="flex h-full w-full items-center justify-center text-qt-xs text-qt-text-muted">
+                        …
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}

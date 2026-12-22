@@ -1,0 +1,91 @@
+{
+  "needs_rebind": true,
+  "state": {
+    "authority": {
+      "framePeriodMs": 5.0,
+      "nextSeq": 3,
+      "revision": 2,
+      "roots": {
+        "T_lead": {
+          "runs": {
+            "extra:volume": [
+              {
+                "id": 2,
+                "placement": {
+                  "secondsPerFrame": 0.005,
+                  "startSec": 0.01
+                },
+                "seq": 2,
+                "values": [
+                  0.5,
+                  0.5
+                ]
+              }
+            ],
+            "pitch_edit": [
+              {
+                "id": 1,
+                "placement": {
+                  "secondsPerFrame": 0.005,
+                  "startSec": 0.01
+                },
+                "seq": 1,
+                "values": [
+                  61.0,
+                  61.5,
+                  62.0
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    "bindings": {
+      "T_lead": [
+        [
+          "modification-1",
+          "source-1"
+        ]
+      ]
+    },
+    "params": {
+      "T_empty": {},
+      "T_lead": {
+        "extra_params": {
+          "breath_enabled": 1.0
+        }
+      }
+    },
+    "revision": 9,
+    "tracks": [
+      {
+        "color": "",
+        "compose_enabled": false,
+        "id": "T_lead",
+        "muted": false,
+        "name": "Lead",
+        "order": 0,
+        "parent_id": null,
+        "pitch_analysis_algo": "nsf_hifigan_onnx",
+        "solo": false,
+        "volume": 0.800000011920929
+      },
+      {
+        "color": "",
+        "compose_enabled": false,
+        "id": "T_empty",
+        "muted": false,
+        "name": "Empty",
+        "order": 1,
+        "parent_id": null,
+        "pitch_analysis_algo": "nsf_hifigan_onnx",
+        "solo": false,
+        "volume": 1.0
+      }
+    ]
+  },
+  "unbound": [
+    "T_empty"
+  ]
+}

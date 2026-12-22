@@ -1,119 +1,60 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Flex, Box, Text, IconButton, Select } from "@radix-ui/themes";
+// 原轨道列表；插件保留选择/混音/算法控制，轨道结构与命名由宿主拥有。
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+    isPluginMode,
+    canCreateHostTracks,
+    canEditTrackVolume,
+} from "../../../services/hostCapabilities";
+import { Flex, Box, IconButton } from "@radix-ui/themes";
 import { Cross2Icon, PlusIcon } from "@radix-ui/react-icons";
-import type { TrackInfo, TrackMeterInfo } from "../../../features/session/sessionTypes";
-import { isNoneBinding, isModifierActive } from "../../../features/keybindings/keybindingsSlice";
+import { shallowEqual } from "react-redux";
+import type { TrackInfo } from "../../../features/session/sessionTypes";
+import {
+    buildPitchAlgoOptions,
+    resolvePitchAlgoSelectValue,
+} from "../../../features/tracks/pitchAlgoOptions";
 import type { Keybinding } from "../../../features/keybindings/types";
 import type { MessageKey } from "../../../i18n/messages";
-import { MAX_ROW_HEIGHT, MIN_ROW_HEIGHT, TRACK_ADD_ROW_HEIGHT } from "./constants";
+import { formatTemplate } from "../../../i18n/format";
+import { useAppSelector } from "../../../app/hooks";
+import { useDevicePixelRatio } from "../../../hooks/useDevicePixelRatio";
+import { wholeDevicePxLength } from "../../../utils/devicePixelLine";
+import {
+    GAIN_MAX_LINEAR,
+    formatGainDbLabel,
+    gainKnobAngleDeg,
+    gainToDb,
+} from "../../../utils/gainDb";
+import { TRACK_ADD_ROW_HEIGHT } from "./constants";
+import { AppTooltipBubble } from "../../AppTooltip";
+import { TempoMapCornerButton } from "./TempoMapCornerButton";
+import { PlayheadTimeReadoutSlot } from "../transport/PlayheadTimeReadoutSlot";
 import { computeVisibleTrackWindow } from "./runtime/timelineWindowing";
-
-/** Color palette options shown when creating a new track. */
-const TRACK_COLOR_PALETTE_KEYS: { value: string; key: MessageKey }[] = [
-    { value: "#6f8fa9", key: "color_blue" },
-    { value: "#8c7fa3", key: "color_purple" },
-    { value: "#6f9581", key: "color_green" },
-    { value: "#aa7f67", key: "color_orange" },
-    { value: "#9a6f82", key: "color_pink" },
-    { value: "#6e95a0", key: "color_sky_blue" },
-    { value: "#a39061", key: "color_yellow" },
-    { value: "#996d68", key: "color_red" },
-];
-const PITCH_ANALYSIS_ALGO_OPTIONS = ["world_dll", "nsf_hifigan_onnx", "vslib", "none"] as const;
-
-const TRACK_METER_MIN_DB = -48;
-const TRACK_METER_MAX_DB = 3;
-const TRACK_GAIN_MIN_DB = -60;
-const TRACK_GAIN_MAX_DB = 12;
-const TRACK_GAIN_WHEEL_STEP_DB = 0.5;
-const TRACK_GAIN_WHEEL_FINE_STEP_DB = 0.1;
-const TRACK_GAIN_WHEEL_COMMIT_DEBOUNCE_MS = 120;
-const TRACK_GAIN_DRAG_DB_PER_PX = 0.2;
-const TRACK_GAIN_DRAG_FINE_SCALE = 0.2;
-const TRACK_GAIN_DRAG_FINE_PULLBACK_RATIO = 0.35;
-
-type FineAxisDragState = {
-    raw: number;
-    adjusted: number;
-    fineActive: boolean;
-};
-
-function advanceFineAxisDrag(
-    state: FineAxisDragState,
-    nextRaw: number,
-    fineActive: boolean,
-): number {
-    const delta = nextRaw - state.raw;
-    if (fineActive && !state.fineActive) {
-        state.adjusted += delta * (1 - TRACK_GAIN_DRAG_FINE_PULLBACK_RATIO);
-    } else {
-        const scale = fineActive ? TRACK_GAIN_DRAG_FINE_SCALE : 1;
-        state.adjusted += delta * scale;
-    }
-    state.raw = nextRaw;
-    state.fineActive = fineActive;
-    return state.adjusted;
-}
-
-function gainToDb(gain: number): number {
-    if (!Number.isFinite(gain) || gain <= 1e-4) return TRACK_GAIN_MIN_DB;
-    return 20 * Math.log10(gain);
-}
-
-function dbToGain(db: number): number {
-    if (!Number.isFinite(db) || db <= TRACK_GAIN_MIN_DB) return 0;
-    return Math.pow(10, db / 20);
-}
-
-function formatGainLabel(gain: number): string {
-    const db = gainToDb(gain);
-    if (!Number.isFinite(db) || db <= TRACK_GAIN_MIN_DB + 0.05) return "-inf dB";
-    const clampedDb = Math.min(TRACK_GAIN_MAX_DB, Math.max(TRACK_GAIN_MIN_DB, db));
-    if (Math.abs(clampedDb) < 0.05) return "0.0 dB";
-    return `${clampedDb > 0 ? "+" : ""}${clampedDb.toFixed(1)} dB`;
-}
-
-function clampGainDb(db: number): number {
-    if (!Number.isFinite(db)) return TRACK_GAIN_MIN_DB;
-    return Math.min(TRACK_GAIN_MAX_DB, Math.max(TRACK_GAIN_MIN_DB, db));
-}
-
-function linearToDb(linear: number): number {
-    if (!Number.isFinite(linear) || linear <= 1e-6) return -Infinity;
-    return 20 * Math.log10(linear);
-}
-
-function meterHeightPercent(linear: number): number {
-    const db = linearToDb(linear);
-    if (!Number.isFinite(db)) return 0;
-    const normalized =
-        (Math.min(TRACK_METER_MAX_DB, Math.max(TRACK_METER_MIN_DB, db)) - TRACK_METER_MIN_DB) /
-        (TRACK_METER_MAX_DB - TRACK_METER_MIN_DB);
-    return normalized * 100;
-}
-
-function formatPeakLabel(maxPeakLinear: number, clipped: boolean): string {
-    if (clipped || maxPeakLinear >= 1) {
-        const overDb = linearToDb(Math.max(1, maxPeakLinear));
-        return Number.isFinite(overDb) ? `+${Math.max(0, overDb).toFixed(1)}` : "+0.0";
-    }
-    const db = linearToDb(maxPeakLinear);
-    if (!Number.isFinite(db)) return "-inf";
-    return db.toFixed(1);
-}
-
-function meterFillClass(peakLinear: number, clipped: boolean): string {
-    if (clipped || peakLinear >= 1) return "bg-red-500";
-    const db = linearToDb(peakLinear);
-    if (db >= -6) return "bg-orange-400";
-    if (db >= -18) return "bg-yellow-400";
-    return "bg-emerald-400";
-}
+import { resolveScrollCommitStepPx, shouldCommitScroll } from "./scrollCommit";
+import { normalizedTrackColorCss } from "./runtime/timelineCanvasStyle";
+import { useAppTheme } from "../../../theme/AppThemeProvider";
+import { AppContextMenu } from "../../../ui/Menu";
+import { AppSelect, useMenuShortcut } from "../../../ui";
+import type { GainAudition } from "../../../features/session/gainAudition";
+import {
+    aggregateTrackMeters,
+    formatPeakLabel,
+    isArrowNavigationKey,
+    isEditableTarget,
+    meterHeightPercent,
+    meterZoneClass,
+    resolveTrackMeterDisplay,
+    TRACK_COLOR_PALETTE_KEYS,
+} from "./trackList/trackListModel";
+import { useTrackListScrollInput } from "./trackList/useTrackListScrollInput";
+import { useTrackReorderDrag } from "./trackList/useTrackReorderDrag";
+import { useTrackVolumeControls } from "./trackList/useTrackVolumeControls";
+import { selectTrackMeters } from "../../../features/session/selectors/document";
+import { selectVslibAvailable } from "../../../features/session/selectors/editorPrefs";
 
 type TrackListProps = {
     t: (key: MessageKey) => string;
     tracks: TrackInfo[];
-    trackMeters: Record<string, TrackMeterInfo>;
     selectedTrackId: string | null;
     rowHeight: number;
     setRowHeight?: React.Dispatch<React.SetStateAction<number>>;
@@ -127,11 +68,24 @@ type TrackListProps = {
         targetIndex: number;
         parentTrackId: string | null;
     }) => void;
+    /** “复制拖动”修饰键：按住时拖拽轨道头 = 在放置位置克隆轨道。 */
+    copyDragKb?: Keybinding;
+    onDuplicateTrackTo?: (payload: {
+        trackId: string;
+        targetIndex: number;
+        parentTrackId: string | null;
+    }) => void;
     onToggleMute: (trackId: string, nextMuted: boolean) => void;
     onToggleSolo: (trackId: string, nextSolo: boolean) => void;
     onToggleCompose: (trackId: string, nextComposeEnabled: boolean) => void;
     onVolumeUiChange: (trackId: string, nextVolume: number) => void;
-    onVolumeCommit: (trackId: string, nextVolume: number) => void;
+    onVolumeCommit: (
+        trackId: string,
+        nextVolume: number,
+        previewGestureId?: string,
+    ) => Promise<unknown> | void;
+    /** 拖动/滚轮期间的可丢弃试听；缺省 = 只写 Redux（测试/旧调用方）。 */
+    audition?: GainAudition;
     onAddTrack: () => void;
     onCreateTrackBelow?: (trackId: string) => void;
     onTrackColorChange?: (trackId: string, color: string) => void;
@@ -139,14 +93,19 @@ type TrackListProps = {
     onTrackNameChange?: (trackId: string, name: string) => void;
     onDuplicateTrack?: (trackId: string) => void;
     onScrollTopChange?: (scrollTop: number) => void;
-    /** 外部持有该滚动容器的 ref，用于同步右侧轨道区的竖向滚�?*/
+    /** 外部持有该滚动容器的 ref，用于同步右侧轨道区的竖向滚动。 */
     listScrollRef?: React.MutableRefObject<HTMLDivElement | null>;
+    /** 顶部角落高度（与右侧时间标尺对齐；Tempo Map 行可见时增高）。 */
+    headerHeight?: number;
+    /** 底部占位条高度（= 右侧时间轴水平滚动条的占用高度，由 TimelinePanel
+     * 实测传入）。轨道头列表底部留出同高空间后，两侧竖直滚动范围一致，
+     * 滚动到底时轨道行与时间轴区域严格对齐。 */
+    bottomGutterHeightPx?: number;
 };
 
 const TrackListInner: React.FC<TrackListProps> = ({
     t,
     tracks,
-    trackMeters,
     selectedTrackId,
     rowHeight,
     setRowHeight,
@@ -156,11 +115,14 @@ const TrackListInner: React.FC<TrackListProps> = ({
     onSelectTrack,
     onRemoveTrack,
     onMoveTrack,
+    copyDragKb,
+    onDuplicateTrackTo,
     onToggleMute,
     onToggleSolo,
     onToggleCompose,
     onVolumeUiChange,
     onVolumeCommit,
+    audition,
     onAddTrack,
     onCreateTrackBelow,
     onTrackColorChange,
@@ -169,80 +131,53 @@ const TrackListInner: React.FC<TrackListProps> = ({
     onDuplicateTrack,
     onScrollTopChange,
     listScrollRef,
+    headerHeight = 48,
+    bottomGutterHeightPx = 0,
 }) => {
     const listRef = useRef<HTMLDivElement | null>(null);
-    const rowHeightRef = useRef(rowHeight);
-    const pendingVerticalZoomRef = useRef<{
-        nextRowHeight: number;
-        nextScrollTop: number;
-    } | null>(null);
-    const panRef = useRef<{
-        pointerId: number | null;
-        startY: number;
-        scrollTop: number;
-    } | null>(null);
-    const dragRef = useRef<{
-        pointerId: number;
-        trackId: string;
-        startClientX: number;
-        startClientY: number;
-        hasMoved: boolean;
-        originalParentId: string | null;
-        originalIndexSelf: number;
-    } | null>(null);
+    // 电平表数据由本组件**自行订阅**：电平条是 trackMeters 的唯一消费方，播放中
+    // 每 33ms 一事件。此前它从 TimelinePanel 一路传下来，面板选择器因此把它纳入
+    // 浅比较 —— 每次事件连 2000 行的面板主体一起重渲染。改成本组件叶子订阅后
+    // （同文件电平表叶子订阅的先例），重渲染范围收敛到轨道头本身，
+    // 面板主体不再陪跑。
+    const trackMeters = useAppSelector(selectTrackMeters, shallowEqual);
+    /** 当前 dpr：渲染期写出的物理像素细线用它，并在 dpr 变化时触发重渲染。 */
+    const dpr = useDevicePixelRatio();
+    // 轨道头色条/取色预览需要和时间线画布同一套主题化轨道色。
+    const { mode, fontFamily } = useAppTheme();
+    const darkMode = mode === "dark";
+    // vslib 可用性：不可用（或尚未探测到）时算法下拉里不出现 vslib。
+    const vslibAvailable = useAppSelector(selectVslibAvailable);
 
-    const [dragUi, setDragUi] = useState<{
-        draggingTrackId: string;
-        overTrackId: string | null;
-        mode: "reorder" | "nest";
-        indicatorY: number | null;
-    } | null>(null);
-    const volumeCommitTimersRef = useRef<Record<string, number>>({});
-
-    // 轨道颜色选择器弹出状�?
+    // 轨道颜色选择器弹出状态。
     const [colorPickerTrackId, setColorPickerTrackId] = useState<string | null>(null);
 
-    // 轨道名称行内编辑状�?
+    // 轨道名称行内编辑状态。
     const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
     const [editingName, setEditingName] = useState("");
     const nameInputRef = useRef<HTMLInputElement | null>(null);
 
-    // 轨道右键菜单状�?
+    // 轨道右键菜单状态。
     const [trackCtxMenu, setTrackCtxMenu] = useState<{
         x: number;
         y: number;
         trackId: string;
     } | null>(null);
-    const trackCtxMenuRef = useRef<HTMLDivElement | null>(null);
     const [listScrollTop, setListScrollTop] = useState(0);
+    /**
+     * 上一次真正提交给 `setListScrollTop` 的位置。
+     *
+     * 【为什么要单独记一份】量化判据必须拿"上次提交值"当基准。若拿上一帧值比，
+     * 每帧的小位移永远达不到阈值，窗口化会彻底停更（见 `scrollCommit` 的单测）。
+     * 用 ref 而不是 state：它只服务于判定，不需要触发渲染。
+     */
+    const listScrollTopCommittedRef = useRef(0);
     const [listViewportHeight, setListViewportHeight] = useState(0);
 
-    // 自动修正菜单溢出屏幕
-    useLayoutEffect(() => {
-        const el = trackCtxMenuRef.current;
-        if (!el || !trackCtxMenu) return;
-        const rect = el.getBoundingClientRect();
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
-        if (rect.right > vw) {
-            el.style.left = `${Math.max(0, vw - rect.width)}px`;
-        }
-        if (rect.bottom > vh) {
-            el.style.top = `${Math.max(0, vh - rect.height)}px`;
-        }
-    }, [trackCtxMenu]);
-
-    // 点击其他区域关闭右键菜单
-    useEffect(() => {
-        if (!trackCtxMenu) return;
-        const handler = (e: PointerEvent) => {
-            const target = e.target as HTMLElement | null;
-            if (target?.closest?.("[data-track-ctx-menu]")) return;
-            setTrackCtxMenu(null);
-        };
-        window.addEventListener("pointerdown", handler, true);
-        return () => window.removeEventListener("pointerdown", handler, true);
-    }, [trackCtxMenu]);
+    // 轨道右键菜单的快捷键提示（随用户在快捷键设置中的自定义绑定实时变化）。
+    const trackAddShortcut = useMenuShortcut("track.add");
+    const trackCloneShortcut = useMenuShortcut("track.clone");
+    const trackDeleteShortcut = useMenuShortcut("track.delete");
 
     function commitTrackName() {
         if (!editingTrackId) return;
@@ -253,7 +188,26 @@ const TrackListInner: React.FC<TrackListProps> = ({
         setEditingTrackId(null);
     }
 
-    // 点击其他区域关闭颜色选择�?
+    // 名称编辑中：点击输入框以外的任意位置都视为确认并退出编辑。
+    // 时间轴画布等区域会在自身的 pointerdown 处理里 preventDefault，
+    // 导致输入框收不到 blur 事件；因此这里用 window 捕获阶段的全局
+    // 监听兜底，保证点击界面任何其他位置都能确认并退出编辑框。
+    const commitTrackNameRef = useRef(commitTrackName);
+    useEffect(() => {
+        commitTrackNameRef.current = commitTrackName;
+    });
+    useEffect(() => {
+        if (!editingTrackId) return;
+        const handler = (e: PointerEvent) => {
+            const target = e.target as Node | null;
+            if (target && nameInputRef.current?.contains(target)) return;
+            commitTrackNameRef.current();
+        };
+        window.addEventListener("pointerdown", handler, true);
+        return () => window.removeEventListener("pointerdown", handler, true);
+    }, [editingTrackId]);
+
+    // 点击其他区域关闭颜色选择器。
     useEffect(() => {
         if (!colorPickerTrackId) return;
         const handler = (e: PointerEvent) => {
@@ -273,7 +227,7 @@ const TrackListInner: React.FC<TrackListProps> = ({
         return m;
     }, [tracks]);
 
-    /** 根轨道数�?*/
+    /** 根轨道数量。*/
     const rootTrackCount = useMemo(
         () => tracks.filter((t) => (t.parentId ?? null) == null).length,
         [tracks],
@@ -282,7 +236,7 @@ const TrackListInner: React.FC<TrackListProps> = ({
     const backendTrackVolumeById = useMemo(() => {
         const out: Record<string, number> = {};
         for (const tr of tracks) {
-            out[tr.id] = Math.max(0, Math.min(4, Number(tr.volume ?? 1)));
+            out[tr.id] = Math.max(0, Math.min(GAIN_MAX_LINEAR, Number(tr.volume ?? 1)));
         }
         return out;
     }, [tracks]);
@@ -290,111 +244,94 @@ const TrackListInner: React.FC<TrackListProps> = ({
     const currentTrackVolumeById = useMemo(() => {
         const out: Record<string, number> = {};
         for (const tr of tracks) {
-            const backendVolume = Math.max(0, Math.min(4, Number(tr.volume ?? 1)));
+            const backendVolume = Math.max(0, Math.min(GAIN_MAX_LINEAR, Number(tr.volume ?? 1)));
             const uiOverride = trackVolumeUi[tr.id];
-            out[tr.id] = Number.isFinite(uiOverride) ? uiOverride : backendVolume;
+            out[tr.id] = Number.isFinite(uiOverride)
+                ? Math.max(0, Math.min(GAIN_MAX_LINEAR, uiOverride))
+                : backendVolume;
         }
         return out;
     }, [tracks, trackVolumeUi]);
 
-    const aggregatedTrackMeters = useMemo(() => {
-        const childrenByParent = new Map<string | null, string[]>();
-        for (const tr of tracks) {
-            const parentId = tr.parentId ?? null;
-            const list = childrenByParent.get(parentId);
-            if (list) {
-                list.push(tr.id);
-            } else {
-                childrenByParent.set(parentId, [tr.id]);
-            }
-        }
+    const aggregatedTrackMeters = useMemo(
+        () => aggregateTrackMeters(tracks, trackMeters),
+        [tracks, trackMeters],
+    );
 
-        const cache = new Map<string, TrackMeterInfo>();
-        const visiting = new Set<string>();
-
-        const visit = (trackId: string): TrackMeterInfo => {
-            const cached = cache.get(trackId);
-            if (cached) return cached;
-
-            if (visiting.has(trackId)) {
-                return { peakLinear: 0, maxPeakLinear: 0, clipped: false };
-            }
-            visiting.add(trackId);
-
-            const own = trackMeters[trackId] ?? {
-                peakLinear: 0,
-                maxPeakLinear: 0,
-                clipped: false,
-            };
-            const merged: TrackMeterInfo = {
-                peakLinear: own.peakLinear,
-                maxPeakLinear: own.maxPeakLinear,
-                clipped: own.clipped,
-            };
-
-            for (const childId of childrenByParent.get(trackId) ?? []) {
-                const child = visit(childId);
-                if (child.peakLinear > merged.peakLinear) merged.peakLinear = child.peakLinear;
-                if (child.maxPeakLinear > merged.maxPeakLinear)
-                    merged.maxPeakLinear = child.maxPeakLinear;
-                if (child.clipped) merged.clipped = true;
-            }
-
-            visiting.delete(trackId);
-            cache.set(trackId, merged);
-            return merged;
-        };
-
-        const out: Record<string, TrackMeterInfo> = {};
-        for (const tr of tracks) {
-            out[tr.id] = visit(tr.id);
-        }
-        return out;
-    }, [tracks, trackMeters]);
-
-    const meterDisplayByTrackId = useMemo(() => {
-        const out: Record<string, TrackMeterInfo> = {};
-        for (const tr of tracks) {
-            const postGroup = aggregatedTrackMeters[tr.id] ?? {
-                peakLinear: 0,
-                maxPeakLinear: 0,
-                clipped: false,
-            };
-
-            let ancestorGain = 1;
-            let cur = tr.parentId ?? null;
-            let guard = 0;
-            while (cur && guard++ < 2048) {
-                ancestorGain *= backendTrackVolumeById[cur] ?? 1;
-                cur = parentById.get(cur) ?? null;
-            }
-
-            if ((tr.parentId ?? null) == null || ancestorGain <= 1e-6) {
-                out[tr.id] = postGroup;
-                continue;
-            }
-
-            const peakLinear = Math.max(0, postGroup.peakLinear / ancestorGain);
-            const maxPeakLinear = Math.max(0, postGroup.maxPeakLinear / ancestorGain);
-            out[tr.id] = {
-                peakLinear,
-                maxPeakLinear,
-                clipped: peakLinear >= 1 || maxPeakLinear >= 1,
-            };
-        }
-        return out;
-    }, [aggregatedTrackMeters, backendTrackVolumeById, parentById, tracks]);
+    const meterDisplayByTrackId = useMemo(
+        () =>
+            resolveTrackMeterDisplay(
+                tracks,
+                aggregatedTrackMeters,
+                backendTrackVolumeById,
+                parentById,
+            ),
+        [aggregatedTrackMeters, backendTrackVolumeById, parentById, tracks],
+    );
 
     /**
-     * 判断是否不允许删除该轨道�?
-     * 当该轨道是根轨道且只剩最后一个根轨道时，禁止删除（否则会导致零轨道）�?
-     * 子轨道的删除不会导致零轨道，始终允许�?
+     * 判断是否不允许删除该轨道。
+     * 当该轨道是根轨道且只剩最后一个根轨道时，禁止删除（否则会导致零轨道）。
+     * 子轨道的删除不会导致零轨道，始终允许。
      */
     function isLastRootTrack(trackId: string): boolean {
         if (rootTrackCount > 1) return false;
         const track = tracks.find((t) => t.id === trackId);
         return !!track && (track.parentId ?? null) == null;
     }
+
+    const { dragRef, dragUi, setDragUi, startTrackReorderDrag } = useTrackReorderDrag({
+        listRef,
+        tracks,
+        parentById,
+        rowHeight,
+        copyDragKb,
+        onMoveTrack,
+        onDuplicateTrackTo,
+    });
+    const {
+        volumeCommitTimersRef,
+        volumeTooltipPos,
+        setVolumeHoveredTrackId,
+        setVolumeTooltipPos,
+        queueVolumeTooltipPos,
+        editingGainTrackId,
+        editingGainValue,
+        setEditingGainValue,
+        editingGainWidthPx,
+        editingGainInputRef,
+        clearPendingVolumeCommit,
+        scheduleVolumeCommit,
+        beginTrackGainEdit,
+        commitTrackGainEdit,
+        cancelTrackGainEdit,
+        beginVolumeKnobDrag,
+        buildVolumeTooltip,
+        volumeTooltipText,
+        showVolumeTooltip,
+    } = useTrackVolumeControls({
+        t,
+        tracks,
+        fontFamily,
+        paramFineAdjustKb,
+        currentTrackVolumeById,
+        onVolumeUiChange,
+        onVolumeCommit,
+        audition,
+    });
+    const { startPanPointerLocal } = useTrackListScrollInput({
+        listRef,
+        rowHeight,
+        setRowHeight,
+        verticalZoomKb,
+        paramFineAdjustKb,
+        currentTrackVolumeById,
+        onVolumeUiChange,
+        onVolumeCommit,
+        audition,
+        scheduleVolumeCommit,
+        onScrollTopChange,
+    });
 
     useEffect(() => {
         return () => {
@@ -406,29 +343,10 @@ const TrackListInner: React.FC<TrackListProps> = ({
                 window.clearTimeout(timerId);
             }
             volumeCommitTimersRef.current = {};
+            audition?.cancel();
         };
-    }, []);
-
-    function clearPendingVolumeCommit(trackId: string) {
-        const timerId = volumeCommitTimersRef.current[trackId];
-        if (typeof timerId === "number") {
-            window.clearTimeout(timerId);
-            delete volumeCommitTimersRef.current[trackId];
-        }
-    }
-
-    function scheduleVolumeCommit(trackId: string, nextVolume: number) {
-        clearPendingVolumeCommit(trackId);
-        const timerId = window.setTimeout(() => {
-            delete volumeCommitTimersRef.current[trackId];
-            onVolumeCommit(trackId, nextVolume);
-        }, TRACK_GAIN_WHEEL_COMMIT_DEBOUNCE_MS);
-        volumeCommitTimersRef.current[trackId] = timerId;
-    }
-
-    useEffect(() => {
-        rowHeightRef.current = rowHeight;
-    }, [rowHeight]);
+        // Refs and the state setter from the hooks are stable; only `audition` re-runs this.
+    }, [audition, dragRef, setDragUi, volumeCommitTimersRef]);
 
     useEffect(() => {
         const el = listRef.current;
@@ -456,356 +374,18 @@ const TrackListInner: React.FC<TrackListProps> = ({
         };
     }, []);
 
-    useLayoutEffect(() => {
-        const el = listRef.current;
-        const pending = pendingVerticalZoomRef.current;
-        if (!el || !pending) return;
-        if (Math.abs(pending.nextRowHeight - rowHeight) > 1e-9) return;
-
-        pendingVerticalZoomRef.current = null;
-        const maxScrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
-        const nextScrollTop = Math.max(0, Math.min(maxScrollTop, pending.nextScrollTop));
-        el.scrollTop = nextScrollTop;
-        onScrollTopChange?.(nextScrollTop);
-    }, [rowHeight, onScrollTopChange]);
-
-    function isEditableTarget(target: EventTarget | null) {
-        const el = target as HTMLElement | null;
-        if (!el) return false;
-        const tag = (el.tagName ?? "").toLowerCase();
-        if (tag === "input" || tag === "textarea" || tag === "select") return true;
-        if (el.isContentEditable) return true;
-        if (el.closest?.('input,textarea,select,[contenteditable="true"]')) return true;
-        return false;
-    }
-
-    function isArrowNavigationKey(key: string): boolean {
-        return (
-            key === "arrowup" || key === "arrowdown" || key === "arrowleft" || key === "arrowright"
-        );
-    }
-
-    function startPanPointerLocal(e: React.PointerEvent) {
-        // Intercept middle-button mouse to prevent browser native autoscroll
-        if (e.pointerType === "mouse" && e.button === 1) {
-            e.preventDefault();
-            e.stopPropagation();
-        }
-        if (e.pointerType !== "mouse") return;
-        if (e.button !== 1) return;
-        if (isEditableTarget(e.target)) return;
-        const el = listRef.current;
-        if (!el) return;
-
-        panRef.current = {
-            pointerId: e.pointerId,
-            startY: e.clientY,
-            scrollTop: el.scrollTop,
-        };
-
-        const prevCursor = document.body.style.cursor;
-        const prevSelect = document.body.style.userSelect;
-        document.body.style.cursor = "grabbing";
-        document.body.style.userSelect = "none";
-
-        try {
-            (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-        } catch {}
-
-        function onMove(ev: PointerEvent) {
-            const pan = panRef.current;
-            const cur = listRef.current;
-            if (!pan || !cur) return;
-            if (pan.pointerId != null && ev.pointerId !== pan.pointerId) return;
-            cur.scrollTop = pan.scrollTop - (ev.clientY - pan.startY);
-            onScrollTopChange?.(cur.scrollTop);
-        }
-
-        function end(ev: PointerEvent) {
-            const pan = panRef.current;
-            if (!pan) return;
-            if (pan.pointerId != null && ev.pointerId !== pan.pointerId) return;
-            panRef.current = null;
-            document.body.style.cursor = prevCursor;
-            document.body.style.userSelect = prevSelect;
-            window.removeEventListener("pointermove", onMove);
-            window.removeEventListener("pointerup", end);
-            window.removeEventListener("pointercancel", end);
-        }
-
-        window.addEventListener("pointermove", onMove);
-        window.addEventListener("pointerup", end);
-        window.addEventListener("pointercancel", end);
-    }
-
-    useEffect(() => {
-        const el = listRef.current;
-        if (!el) return;
-
-        const handler: EventListener = (evt) => {
-            const e = evt as WheelEvent;
-            const volumeKnobEl = (e.target as HTMLElement | null)?.closest(
-                "[data-track-volume-knob]",
-            ) as HTMLElement | null;
-            if (volumeKnobEl) {
-                const trackId = volumeKnobEl.dataset.trackId;
-                if (trackId) {
-                    const currentVolume = currentTrackVolumeById[trackId];
-                    if (Number.isFinite(currentVolume)) {
-                        const rawDelta =
-                            Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
-                        if (Number.isFinite(rawDelta) && Math.abs(rawDelta) >= 0.01) {
-                            const direction = rawDelta < 0 ? 1 : -1;
-                            const notches = Math.max(1, Math.round(Math.abs(rawDelta) / 100));
-                            const wheelStepDb = isModifierActive(paramFineAdjustKb, e)
-                                ? TRACK_GAIN_WHEEL_FINE_STEP_DB
-                                : TRACK_GAIN_WHEEL_STEP_DB;
-                            const currentDb = gainToDb(currentVolume);
-                            const nextDb = Math.max(
-                                TRACK_GAIN_MIN_DB,
-                                Math.min(
-                                    TRACK_GAIN_MAX_DB,
-                                    currentDb + direction * wheelStepDb * notches,
-                                ),
-                            );
-                            const nextVolume = dbToGain(nextDb);
-                            onVolumeUiChange(trackId, nextVolume);
-                            scheduleVolumeCommit(trackId, nextVolume);
-                            e.preventDefault();
-                            e.stopPropagation();
-                            return;
-                        }
-                    }
-                }
-            }
-
-            const noModifierPressed = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
-            const verticalZoomRequested = (() => {
-                if (!verticalZoomKb) return false;
-                if (isNoneBinding(verticalZoomKb)) return noModifierPressed;
-                return isModifierActive(verticalZoomKb, e);
-            })();
-
-            if (verticalZoomRequested && setRowHeight) {
-                e.preventDefault();
-                const factor = e.deltaY < 0 ? 1.1 : 0.9;
-                const baseRowHeight =
-                    pendingVerticalZoomRef.current?.nextRowHeight ?? rowHeightRef.current;
-                const bounds = el.getBoundingClientRect();
-                const pointerY = Math.max(
-                    0,
-                    Math.min(Math.max(1, bounds.height), e.clientY - bounds.top),
-                );
-                const rowUnitAtPointer = (el.scrollTop + pointerY) / Math.max(1e-9, baseRowHeight);
-                const nextRowHeight = Math.round(
-                    Math.max(MIN_ROW_HEIGHT, Math.min(MAX_ROW_HEIGHT, baseRowHeight * factor)),
-                );
-                if (Math.abs(nextRowHeight - baseRowHeight) < 1e-9) {
-                    return;
-                }
-
-                pendingVerticalZoomRef.current = {
-                    nextRowHeight,
-                    nextScrollTop: Math.max(0, rowUnitAtPointer * nextRowHeight - pointerY),
-                };
-                setRowHeight(nextRowHeight);
-                return;
-            }
-
-            const useY = Math.abs(e.deltaY) >= Math.abs(e.deltaX);
-            const delta = useY ? e.deltaY : e.deltaX;
-            if (!Number.isFinite(delta) || Math.abs(delta) < 0.01) return;
-
-            const maxScrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
-            if (maxScrollTop <= 0) return;
-
-            const nextScrollTop = Math.max(0, Math.min(maxScrollTop, el.scrollTop + delta));
-            if (Math.abs(nextScrollTop - el.scrollTop) < 0.5) return;
-
-            e.preventDefault();
-            el.scrollTop = nextScrollTop;
-            onScrollTopChange?.(nextScrollTop);
-        };
-
-        el.addEventListener("wheel", handler, {
-            passive: false,
-        } as AddEventListenerOptions);
-        return () => {
-            el.removeEventListener("wheel", handler);
-        };
-    }, [
-        currentTrackVolumeById,
-        onScrollTopChange,
-        onVolumeCommit,
-        onVolumeUiChange,
-        paramFineAdjustKb,
-        setRowHeight,
-        verticalZoomKb,
-    ]);
-
-    function wouldCreateCycle(trackId: string, parentTrackId: string | null) {
-        let cur = parentTrackId;
-        let guard = 0;
-        while (cur && guard++ < 1000) {
-            if (cur === trackId) return true;
-            cur = parentById.get(cur) ?? null;
-        }
-        return false;
-    }
-
-    function siblingsOf(parentTrackId: string | null): string[] {
-        const out: string[] = [];
-        for (const tr of tracks) {
-            if ((tr.parentId ?? null) === parentTrackId) out.push(tr.id);
-        }
-        return out;
-    }
-
-    function trackAtClientY(clientY: number): {
-        track: TrackInfo | null;
-        yInRow: number;
-        index: number;
-    } {
-        const el = listRef.current;
-        if (!el) return { track: null, yInRow: 0, index: -1 };
-        const bounds = el.getBoundingClientRect();
-        const y = clientY - bounds.top + el.scrollTop;
-        const rawIdx = Math.floor(y / rowHeight);
-        // 当鼠标在列表上方时，clamp 到第一个轨道（yInRow=0），使拖拽可以插入到顶部
-        if (rawIdx < 0) {
-            return { track: tracks[0] ?? null, yInRow: 0, index: 0 };
-        }
-        const yInRow = y - rawIdx * rowHeight;
-        if (rawIdx >= tracks.length) return { track: null, yInRow, index: rawIdx };
-        return { track: tracks[rawIdx] ?? null, yInRow, index: rawIdx };
-    }
-
-    function beginVolumeKnobDrag(
-        e: React.PointerEvent<HTMLButtonElement>,
-        trackId: string,
-        volume: number,
-    ) {
-        e.preventDefault();
-        e.stopPropagation();
-        clearPendingVolumeCommit(trackId);
-
-        const startY = e.clientY;
-        const startDb = clampGainDb(gainToDb(volume));
-        let lastDb = startDb;
-        const fineAxisState: FineAxisDragState = {
-            raw: startY,
-            adjusted: startY,
-            fineActive: isModifierActive(paramFineAdjustKb, e.nativeEvent),
-        };
-
-        const onMove = (ev: PointerEvent) => {
-            const adjustedY = advanceFineAxisDrag(
-                fineAxisState,
-                ev.clientY,
-                isModifierActive(paramFineAdjustKb, ev),
-            );
-            const deltaY = startY - adjustedY;
-            const nextDb = clampGainDb(startDb + deltaY * TRACK_GAIN_DRAG_DB_PER_PX);
-            if (Math.abs(nextDb - lastDb) < 0.01) return;
-            lastDb = nextDb;
-            onVolumeUiChange(trackId, dbToGain(nextDb));
-        };
-
-        const onEnd = () => {
-            window.removeEventListener("pointermove", onMove);
-            window.removeEventListener("pointerup", onEnd);
-            window.removeEventListener("pointercancel", onEnd);
-            onVolumeCommit(trackId, dbToGain(lastDb));
-        };
-
-        window.addEventListener("pointermove", onMove);
-        window.addEventListener("pointerup", onEnd);
-        window.addEventListener("pointercancel", onEnd);
-    }
-
-    function computeDropSpec(
-        draggingTrackId: string,
-        clientX: number,
-        clientY: number,
-    ): {
-        parentTrackId: string | null;
-        targetIndex: number;
-        mode: "reorder" | "nest";
-    } {
-        const el = listRef.current;
-        const bounds = el?.getBoundingClientRect();
-
-        // 当鼠标在列表容器上方时，直接插入到顶层第一个位�?
-        if (bounds && clientY < bounds.top && tracks.length > 0) {
-            return {
-                parentTrackId: null,
-                targetIndex: 0,
-                mode: "reorder",
-            };
-        }
-
-        const { track: over, yInRow } = trackAtClientY(clientY);
-
-        // Dropping outside -> append as root.
-        if (!over) {
-            const roots = siblingsOf(null).filter((id) => id !== draggingTrackId);
-            return {
-                parentTrackId: null,
-                targetIndex: roots.length,
-                mode: "reorder",
-            };
-        }
-
-        const overIndent = Math.max(0, (over.depth ?? 0) * 16);
-        const localX = bounds ? clientX - bounds.left : clientX;
-        const nest = over.id !== draggingTrackId && localX > 24 + overIndent + 40;
-
-        if (nest) {
-            const parentTrackId = over.id;
-            if (wouldCreateCycle(draggingTrackId, parentTrackId)) {
-                const roots = siblingsOf(null).filter((id) => id !== draggingTrackId);
-                return {
-                    parentTrackId: null,
-                    targetIndex: roots.length,
-                    mode: "reorder",
-                };
-            }
-            const children = siblingsOf(parentTrackId).filter((id) => id !== draggingTrackId);
-            return {
-                parentTrackId,
-                targetIndex: children.length,
-                mode: "nest",
-            };
-        }
-
-        let parentTrackId = over.parentId ?? null;
-        if (wouldCreateCycle(draggingTrackId, parentTrackId)) {
-            parentTrackId = null;
-        }
-
-        if (over.id === draggingTrackId) {
-            const siblingsIncl = siblingsOf(parentTrackId);
-            const indexSelf = Math.max(0, siblingsIncl.indexOf(draggingTrackId));
-            return { parentTrackId, targetIndex: indexSelf, mode: "reorder" };
-        }
-
-        const siblings = siblingsOf(parentTrackId).filter((id) => id !== draggingTrackId);
-        const baseIndex = Math.max(0, siblings.indexOf(over.id));
-        // 使用 35% 边缘区域：上 35% 插入到上方，�?35% 插入到下方，中间 30% 保持不动
-        const edgeZone = rowHeight * 0.35;
-        const insertAfter = yInRow > rowHeight - edgeZone;
-        const insertBefore = yInRow < edgeZone;
-        // 如果鼠标在中间区域，保持原位不触发重�?
-        if (!insertAfter && !insertBefore) {
-            const siblingsIncl = siblingsOf(parentTrackId);
-            const indexSelf = Math.max(0, siblingsIncl.indexOf(draggingTrackId));
-            // 如果不在同一层级，则追加到末�?
-            const targetIndex = indexSelf >= 0 ? indexSelf : siblings.length;
-            return { parentTrackId, targetIndex, mode: "reorder" };
-        }
-        const targetIndex = Math.min(siblings.length, baseIndex + (insertAfter ? 1 : 0));
-        return { parentTrackId, targetIndex, mode: "reorder" };
-    }
+    /**
+     * 行窗口化使用的 overscan 行数。
+     *
+     * 提为常量是因为它同时决定**滚动提交步长**（`listScrollCommitStepPx`）：
+     * 两者必须同源，否则步长可能超过 overscan 预算而渲染出空白行。
+     */
+    const LIST_OVERSCAN_ROWS = 2;
+    /** 滚动位置提交步长（= overscan 安全预算的一半，见 `scrollCommit`）。 */
+    const listScrollCommitStepPx = resolveScrollCommitStepPx({
+        rowHeight,
+        overscanRows: LIST_OVERSCAN_ROWS,
+    });
 
     const visibleTrackWindow = useMemo(
         () =>
@@ -814,7 +394,7 @@ const TrackListInner: React.FC<TrackListProps> = ({
                 rowHeight,
                 scrollTopPx: listScrollTop,
                 viewportHeightPx: listViewportHeight,
-                overscanRows: 2,
+                overscanRows: LIST_OVERSCAN_ROWS,
             }),
         [listScrollTop, listViewportHeight, rowHeight, tracks.length],
     );
@@ -824,26 +404,41 @@ const TrackListInner: React.FC<TrackListProps> = ({
     );
 
     return (
-        <Flex direction="column" className="w-64 border-r border-qt-border bg-qt-window shrink-0">
-            <Box className="h-6 border-b border-qt-border px-2 flex items-center bg-qt-window shadow-sm z-10">
-                <Text size="1" weight="bold" color="gray">
-                    {t("tracks")}
-                </Text>
-            </Box>
+        // 编辑表面声明：文档级 pointerdown/focusin 捕获据此把轨道列解析为
+        // 「trackHeader」表面（嵌套于 TimelinePanel 的 timeline 表面内，
+        // closest 就近解析优先命中，见 focusSurface.ts / data-hs-surface）。
+        <Flex
+            direction="column"
+            className="h-full w-full border-r border-qt-border bg-qt-window"
+            data-hs-surface="trackHeader"
+        >
+            {/* 【为什么用 `Flex` 而不是 `Box className="flex …"`】Radix 的 `.rt-Box`
+                把 `display: block` 写在自己未分层的样式表里，会盖掉 Tailwind 4
+                分层后的 `.flex` 工具类 —— 于是这一行退化成块级布局，"轨道"标签与
+                右侧时间读数被拆到上下两行，时间读数又正好压到右下角的速度映射
+                按钮上。`Flex` 由 Radix 自己给 `display: flex`，不依赖工具类。 */}
+            <Flex
+                align="center"
+                justify="between"
+                gap="2"
+                className="border-b border-qt-border px-2 bg-qt-window shadow-xs z-10 relative"
+                style={{ height: headerHeight }}
+            >
+                {/* 【“轨道”标签永远在】它此前被时间读数**替换**掉了：读数一开，用户就再也
+                    看不到这一列是什么。读数只能是标签旁的附加槽位（见 PlayheadTimeReadoutSlot），
+                    而且只在放置策略指向轨道头时才出现。 */}
+                <span className="hs-type-label font-semibold shrink-0">{t("common_tracks")}</span>
+                <PlayheadTimeReadoutSlot slot="trackHeader" />
+                {/* 速度映射小按钮（右下角）：显示/创建 或 清空/隐藏。 */}
+                <TempoMapCornerButton />
+            </Flex>
             <div
                 ref={(el) => {
                     (listRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
                     if (listScrollRef) listScrollRef.current = el;
                 }}
                 data-track-list-panel
-                onFocusCapture={() => {
-                    document.body.setAttribute("data-hs-focus-window", "trackHeader");
-                }}
-                onMouseDownCapture={() => {
-                    document.body.setAttribute("data-hs-focus-window", "trackHeader");
-                }}
                 onPointerDown={(e) => {
-                    document.body.setAttribute("data-hs-focus-window", "trackHeader");
                     startPanPointerLocal?.(e);
                 }}
                 onKeyDownCapture={(e) => {
@@ -864,10 +459,32 @@ const TrackListInner: React.FC<TrackListProps> = ({
                         e.stopPropagation();
                     }
                 }}
-                className="flex-1 relative overflow-y-auto custom-scrollbar hide-v-scrollbar"
+                className="flex-1 relative overflow-y-auto custom-scrollbar hide-v-scrollbar no-scroll-anchor"
                 onScroll={(e) => {
                     const nextScrollTop = (e.currentTarget as HTMLDivElement).scrollTop;
-                    setListScrollTop(nextScrollTop);
+                    // 【为什么这里要量化】内核模式下本容器每帧都被镜像回写，
+                    // 该事件因此**每帧都触发**；若每帧都 setState，轨道头列表会每帧
+                    // 重渲染一次。实测（1920×1200，80 步拖竖向滚动条）：React 提交
+                    // 130 次、最长帧 49.9ms；阻断该事件后提交降到 1 次、最长帧 16.8ms。
+                    // 即用户报告的"改善很多但还有一点吸附感"。
+                    //
+                    // 量化是安全的：本 state 的唯一消费者是下方的
+                    // `computeVisibleTrackWindow`，它带 `overscanRows` 余量；且行元素用
+                    // `translateY(startIndex × rowHeight)` 定位，滞后只会少渲染末尾几行，
+                    // 不会错位。步长推导见 `scrollCommit` 的文件头。
+                    if (
+                        shouldCommitScroll({
+                            committedPx: listScrollTopCommittedRef.current,
+                            nextPx: nextScrollTop,
+                            stepPx: listScrollCommitStepPx,
+                        })
+                    ) {
+                        listScrollTopCommittedRef.current = nextScrollTop;
+                        setListScrollTop(nextScrollTop);
+                    }
+                    // 【必须传原值】这条是"真实原生输入"（焦点 scroll-into-view）的唯一
+                    // 通道，且上游要靠它与镜像写入值**逐值比较**来判别回声
+                    // （见 `scrollEcho`）。量化它会让判据失配。
                     onScrollTopChange?.(nextScrollTop);
                 }}
             >
@@ -876,7 +493,13 @@ const TrackListInner: React.FC<TrackListProps> = ({
                         className="absolute left-1 right-1 pointer-events-none z-50"
                         style={{ top: dragUi.indicatorY }}
                     >
-                        <div className="h-px bg-qt-highlight" />
+                        <div
+                            className="bg-qt-highlight"
+                            // 重排落点指示线：取整数个物理像素，任意缩放下粗细恒定
+                            // （`h-px` 是 1 CSS px，在 dpr=1.25/1.5 下会渲染成 1.25/1.5
+                            // 物理像素，边缘发虚）。
+                            style={{ height: wholeDevicePxLength(1, dpr) }}
+                        />
                     </div>
                 ) : null}
                 <div
@@ -905,11 +528,21 @@ const TrackListInner: React.FC<TrackListProps> = ({
                             const peakLinear = meter?.peakLinear ?? 0;
                             const maxPeakLinear = meter?.maxPeakLinear ?? 0;
                             const clipped = Boolean(meter?.clipped);
-                            const volumeDb = clampGainDb(gainToDb(volume));
-                            const knobDeg =
-                                volumeDb >= 0
-                                    ? (volumeDb / TRACK_GAIN_MAX_DB) * 135
-                                    : (volumeDb / Math.abs(TRACK_GAIN_MIN_DB)) * 135;
+                            // 与 Clip 旋钮共用同一个角度函数；负值不会被钉死在 −135°。
+                            const knobDeg = gainKnobAngleDeg(volume);
+                            const volumeEditable = canEditTrackVolume();
+                            const volumeTooltip = buildVolumeTooltip(track.id, volume);
+
+                            // 算法下拉的选项与取值：唯一来源（见 pitchAlgoOptions.ts）。
+                            // 当前值即使不可用也保留（标注"不可用"），避免下拉框
+                            // 回退显示成 nsf-hifigan 而谎报轨道真实算法。
+                            const algoOptions = buildPitchAlgoOptions({
+                                noneLabel: t("common_none"),
+                                vslibAvailable,
+                                formatUnavailable: (label) =>
+                                    formatTemplate(t("algo_unavailable_label"), { name: label }),
+                                currentValue: track.pitchAnalysisAlgo,
+                            });
 
                             const guideLines = depth > 0 ? Array.from({ length: depth }) : [];
 
@@ -924,6 +557,10 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                         onSelectTrack(track.id);
                                     }}
                                     onContextMenu={(e) => {
+                                        if (isPluginMode()) {
+                                            e.preventDefault();
+                                            return;
+                                        }
                                         e.preventDefault();
                                         setTrackCtxMenu({
                                             x: e.clientX,
@@ -931,153 +568,18 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                             trackId: track.id,
                                         });
                                     }}
-                                    onPointerDown={(e) => {
-                                        if (e.button !== 0) return;
-
-                                        // If the pointer down starts on an interactive control, do not start a drag.
-                                        const target = e.target as HTMLElement | null;
-                                        if (
-                                            target?.closest?.(
-                                                "button,[role='slider'],input,textarea,select,a",
-                                            )
-                                        ) {
-                                            return;
-                                        }
-
-                                        const overSiblings = siblingsOf(track.parentId ?? null);
-                                        const originalIndexSelf = Math.max(
-                                            0,
-                                            overSiblings.indexOf(track.id),
-                                        );
-
-                                        dragRef.current = {
-                                            pointerId: e.pointerId,
-                                            trackId: track.id,
-                                            startClientX: e.clientX,
-                                            startClientY: e.clientY,
-                                            hasMoved: false,
-                                            originalParentId: track.parentId ?? null,
-                                            originalIndexSelf,
-                                        };
-
-                                        const el = e.currentTarget as HTMLDivElement;
-                                        el.setPointerCapture(e.pointerId);
-
-                                        const prevCursor = document.body.style.cursor;
-                                        const prevSelect = document.body.style.userSelect;
-
-                                        function onMove(ev: PointerEvent) {
-                                            const drag = dragRef.current;
-                                            if (!drag || drag.pointerId !== e.pointerId) return;
-
-                                            if (!drag.hasMoved) {
-                                                const dx = ev.clientX - drag.startClientX;
-                                                const dy = ev.clientY - drag.startClientY;
-                                                if (dx * dx + dy * dy < 9) {
-                                                    return;
-                                                }
-                                                drag.hasMoved = true;
-                                                document.body.style.cursor = "grabbing";
-                                                document.body.style.userSelect = "none";
-                                            }
-
-                                            const spec = computeDropSpec(
-                                                drag.trackId,
-                                                ev.clientX,
-                                                ev.clientY,
-                                            );
-                                            const overInfo = trackAtClientY(ev.clientY);
-                                            const over = overInfo.track;
-
-                                            let indicatorY: number | null = null;
-                                            if (spec.mode === "reorder") {
-                                                const listBounds =
-                                                    listRef.current?.getBoundingClientRect();
-                                                // 鼠标在列表上方时，指示线固定在顶�?
-                                                if (listBounds && ev.clientY < listBounds.top) {
-                                                    indicatorY = 0;
-                                                } else {
-                                                    const idx = overInfo.index;
-                                                    const edgeZone = rowHeight * 0.35;
-                                                    if (!Number.isFinite(idx)) {
-                                                        indicatorY = null;
-                                                    } else if (!over) {
-                                                        indicatorY = tracks.length * rowHeight;
-                                                    } else {
-                                                        const insertAfter =
-                                                            overInfo.yInRow > rowHeight - edgeZone;
-                                                        const insertBefore =
-                                                            overInfo.yInRow < edgeZone;
-                                                        if (insertAfter) {
-                                                            indicatorY =
-                                                                idx * rowHeight + rowHeight;
-                                                        } else if (insertBefore) {
-                                                            indicatorY = idx * rowHeight;
-                                                        } else {
-                                                            // 中间区域不显示指示线
-                                                            indicatorY = null;
-                                                        }
-                                                    }
-                                                }
-                                            }
-
-                                            setDragUi({
-                                                draggingTrackId: drag.trackId,
-                                                overTrackId: over?.id ?? null,
-                                                mode: spec.mode,
-                                                indicatorY,
-                                            });
-                                        }
-
-                                        function end(ev: PointerEvent) {
-                                            const drag = dragRef.current;
-                                            if (!drag || drag.pointerId !== e.pointerId) return;
-                                            dragRef.current = null;
-
-                                            window.removeEventListener("pointermove", onMove);
-                                            window.removeEventListener("pointerup", end);
-                                            window.removeEventListener("pointercancel", end);
-
-                                            document.body.style.cursor = prevCursor;
-                                            document.body.style.userSelect = prevSelect;
-
-                                            const moved = drag.hasMoved;
-                                            setDragUi(null);
-
-                                            if (!moved) {
-                                                return;
-                                            }
-
-                                            const spec = computeDropSpec(
-                                                drag.trackId,
-                                                ev.clientX,
-                                                ev.clientY,
-                                            );
-
-                                            if (
-                                                spec.parentTrackId === drag.originalParentId &&
-                                                spec.targetIndex === drag.originalIndexSelf
-                                            ) {
-                                                return;
-                                            }
-
-                                            onMoveTrack({
-                                                trackId: drag.trackId,
-                                                targetIndex: spec.targetIndex,
-                                                parentTrackId: spec.parentTrackId,
-                                            });
-                                        }
-
-                                        window.addEventListener("pointermove", onMove);
-                                        window.addEventListener("pointerup", end);
-                                        window.addEventListener("pointercancel", end);
-                                    }}
+                                    onPointerDown={(e) => startTrackReorderDrag(e, track)}
                                 >
-                                    {/* Always-visible left accent bar (pinned to list edge) */}
+                                    {/* Always-visible left accent bar (pinned to list edge).
+                                        显示归一化轨道色：与时间线 Clip 色块同源，
+                                        挑的颜色与实际出现的颜色严格一致。 */}
                                     <div
                                         className={`absolute left-0 top-0 bottom-0 w-1 transition-opacity ${selected ? "opacity-100" : "opacity-80 group-hover:opacity-90"}`}
                                         style={{
-                                            backgroundColor: track.color || "var(--qt-highlight)",
+                                            backgroundColor:
+                                                track.color != null
+                                                    ? normalizedTrackColorCss(track.color, darkMode)
+                                                    : normalizedTrackColorCss(undefined, darkMode),
                                         }}
                                     />
 
@@ -1115,7 +617,15 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                             className={`absolute left-0 top-0 bottom-0 w-1 transition-opacity ${selected ? "opacity-100" : "opacity-10 group-hover:opacity-30"}`}
                                             style={{
                                                 backgroundColor:
-                                                    track.color || "var(--qt-highlight)",
+                                                    track.color != null
+                                                        ? normalizedTrackColorCss(
+                                                              track.color,
+                                                              darkMode,
+                                                          )
+                                                        : normalizedTrackColorCss(
+                                                              undefined,
+                                                              darkMode,
+                                                          ),
                                             }}
                                         />
 
@@ -1155,7 +665,9 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                                                     backgroundColor:
                                                                         track.color || "#4f8ef7",
                                                                 }}
-                                                                title={t("track_change_color")}
+                                                                data-tooltip={t(
+                                                                    "track_change_color",
+                                                                )}
                                                                 onPointerDown={(e) =>
                                                                     e.stopPropagation()
                                                                 }
@@ -1181,7 +693,9 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                                                         (opt) => (
                                                                             <button
                                                                                 key={opt.value}
-                                                                                title={t(opt.key)}
+                                                                                data-tooltip={t(
+                                                                                    opt.key,
+                                                                                )}
                                                                                 className={`w-4 h-4 rounded-full transition-transform hover:scale-125 ${
                                                                                     (track.color ||
                                                                                         "#4f8ef7") ===
@@ -1218,7 +732,7 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                                             <input
                                                                 ref={nameInputRef}
                                                                 value={editingName}
-                                                                className="bg-transparent outline outline-1 outline-qt-highlight rounded px-0.5 flex-1 min-w-0 text-qt-text text-sm font-medium pr-2"
+                                                                className="bg-transparent outline-solid outline-1 outline-qt-highlight rounded px-0.5 flex-1 min-w-0 text-qt-text text-qt-md font-medium pr-2"
                                                                 onChange={(e) =>
                                                                     setEditingName(e.target.value)
                                                                 }
@@ -1237,15 +751,14 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                                                 autoFocus
                                                             />
                                                         ) : (
-                                                            <Text
-                                                                size="2"
-                                                                weight="medium"
-                                                                className={`text-qt-text truncate pr-2 ${depth > 0 ? "opacity-90" : ""} cursor-text select-none`}
+                                                            <span
+                                                                className={`hs-type-body font-medium text-qt-text truncate pr-2 ${depth > 0 ? "opacity-90" : ""} cursor-text select-none`}
                                                                 onPointerDown={(e) =>
                                                                     e.stopPropagation()
                                                                 }
                                                                 onDoubleClick={(e) => {
                                                                     e.stopPropagation();
+                                                                    if (isPluginMode()) return;
                                                                     setEditingTrackId(track.id);
                                                                     setEditingName(track.name);
                                                                     setTimeout(() => {
@@ -1254,7 +767,7 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                                                 }}
                                                             >
                                                                 {track.name}
-                                                            </Text>
+                                                            </span>
                                                         )}
                                                     </Flex>
                                                     {isRoot && composeEnabled && onAlgoChange ? (
@@ -1264,51 +777,38 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                                                 e.stopPropagation()
                                                             }
                                                         >
-                                                            <Select.Root
-                                                                size="1"
-                                                                value={
-                                                                    PITCH_ANALYSIS_ALGO_OPTIONS.includes(
-                                                                        track.pitchAnalysisAlgo as
-                                                                            | "world_dll"
-                                                                            | "nsf_hifigan_onnx"
-                                                                            | "vslib"
-                                                                            | "none",
-                                                                    )
-                                                                        ? track.pitchAnalysisAlgo
-                                                                        : "nsf_hifigan_onnx"
-                                                                }
+                                                            <AppSelect
+                                                                // 轨道头内的紧凑控件
+                                                                density="compact"
+                                                                // 轨道列表自己需要滚轮滚动：滚轮落在算法下拉上时
+                                                                // 不得偷偷改算法，而应让事件冒泡去滚列表。
+                                                                wheelSelection="never"
+                                                                value={resolvePitchAlgoSelectValue(
+                                                                    track.pitchAnalysisAlgo,
+                                                                    algoOptions,
+                                                                )}
                                                                 onValueChange={(v) => {
                                                                     onAlgoChange(track.id, v);
                                                                 }}
-                                                            >
-                                                                <Select.Trigger
-                                                                    style={{
-                                                                        minWidth: 80,
-                                                                    }}
-                                                                />
-                                                                <Select.Content>
-                                                                    <Select.Item value="world_dll">
-                                                                        world
-                                                                    </Select.Item>
-                                                                    <Select.Item value="nsf_hifigan_onnx">
-                                                                        nsf-hifigan
-                                                                    </Select.Item>
-                                                                    <Select.Item value="vslib">
-                                                                        vslib
-                                                                    </Select.Item>
-                                                                    <Select.Item value="none">
-                                                                        {t("none")}
-                                                                    </Select.Item>
-                                                                </Select.Content>
-                                                            </Select.Root>
+                                                                fullWidth={false}
+                                                                className="min-w-[80px]"
+                                                                ariaLabel={t("algo_label")}
+                                                                options={algoOptions}
+                                                            />
                                                         </div>
                                                     ) : null}
                                                     <IconButton
                                                         size="1"
                                                         variant="ghost"
                                                         color="gray"
-                                                        className="opacity-0 group-hover:opacity-100"
-                                                        disabled={isLastRootTrack(track.id)}
+                                                        aria-label={t("history_op_remove_track")}
+                                                        /* 默认 `opacity-0`：Tab 到它时必须显形，
+                                                           否则焦点环画在一个透明元素上。 */
+                                                        className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+                                                        disabled={
+                                                            isPluginMode() ||
+                                                            isLastRootTrack(track.id)
+                                                        }
                                                         onPointerDown={(e) => e.stopPropagation()}
                                                         onClick={(e) => {
                                                             e.stopPropagation();
@@ -1326,6 +826,19 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                                     onClick={(e) => e.stopPropagation()}
                                                     onDoubleClick={(e) => {
                                                         e.stopPropagation();
+                                                        if (!canEditTrackVolume()) return;
+                                                        const target =
+                                                            e.target instanceof HTMLElement
+                                                                ? e.target
+                                                                : null;
+                                                        if (
+                                                            target?.closest?.(
+                                                                "[data-track-gain-value]",
+                                                            )
+                                                        ) {
+                                                            beginTrackGainEdit(track.id, volume);
+                                                            return;
+                                                        }
                                                         clearPendingVolumeCommit(track.id);
                                                         onVolumeUiChange(track.id, 1);
                                                         onVolumeCommit(track.id, 1);
@@ -1334,10 +847,38 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                                     <Flex align="center" gap="2">
                                                         <button
                                                             type="button"
-                                                            className="relative w-8 h-8 rounded-full border border-qt-border bg-qt-window hover:bg-qt-surface transition-colors shrink-0"
-                                                            title={formatGainLabel(volume)}
+                                                            className="daw-knob"
+                                                            style={
+                                                                {
+                                                                    "--daw-knob-angle": knobDeg,
+                                                                    "--daw-knob-origin": 0,
+                                                                } as React.CSSProperties
+                                                            }
+                                                            aria-disabled={
+                                                                !volumeEditable || undefined
+                                                            }
+                                                            aria-label={volumeTooltip}
                                                             data-track-volume-knob
                                                             data-track-id={track.id}
+                                                            disabled={!volumeEditable}
+                                                            onPointerEnter={(e) => {
+                                                                setVolumeHoveredTrackId(track.id);
+                                                                setVolumeTooltipPos({
+                                                                    x: e.clientX,
+                                                                    y: e.clientY,
+                                                                });
+                                                            }}
+                                                            onPointerMove={(e) => {
+                                                                queueVolumeTooltipPos({
+                                                                    x: e.clientX,
+                                                                    y: e.clientY,
+                                                                });
+                                                            }}
+                                                            onPointerLeave={() => {
+                                                                setVolumeHoveredTrackId((prev) =>
+                                                                    prev === track.id ? null : prev,
+                                                                );
+                                                            }}
                                                             onPointerDown={(e) =>
                                                                 beginVolumeKnobDrag(
                                                                     e,
@@ -1346,25 +887,73 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                                                 )
                                                             }
                                                         >
-                                                            <span
-                                                                className="absolute left-1/2 top-1/2 w-[2px] h-3 -translate-x-1/2 -translate-y-full rounded-full bg-qt-highlight"
-                                                                style={{
-                                                                    transform: `translate(-50%, -100%) rotate(${knobDeg}deg)`,
-                                                                    transformOrigin: "50% 100%",
-                                                                }}
-                                                            />
+                                                            {/* SoulWindow `.daw-knob`：角度来自 `--daw-knob-angle`
+                                                                （0 dB = 0°，±135°），弧线从 0 dB（origin 0）向两侧填充。 */}
+                                                            <span className="daw-knob-face">
+                                                                <span className="daw-knob-pointer" />
+                                                            </span>
                                                         </button>
-                                                        <Text
-                                                            size="1"
-                                                            color={
-                                                                Math.abs(gainToDb(volume)) < 0.05
-                                                                    ? "blue"
-                                                                    : "gray"
-                                                            }
-                                                            className="leading-none tabular-nums select-none"
-                                                        >
-                                                            {formatGainLabel(volume)}
-                                                        </Text>
+                                                        {editingGainTrackId === track.id ? (
+                                                            <input
+                                                                ref={editingGainInputRef}
+                                                                className="text-qt-xs rounded px-1 outline-hidden text-left tabular-nums bg-qt-base text-qt-text border border-qt-border"
+                                                                style={{
+                                                                    // 实测文本宽度：自定义字体下 ch 估算不可靠
+                                                                    width: `${editingGainWidthPx}px`,
+                                                                }}
+                                                                value={editingGainValue}
+                                                                onChange={(e) =>
+                                                                    setEditingGainValue(
+                                                                        e.target.value,
+                                                                    )
+                                                                }
+                                                                autoFocus
+                                                                onFocus={(e) =>
+                                                                    e.currentTarget.select()
+                                                                }
+                                                                onKeyDown={(e) => {
+                                                                    e.stopPropagation();
+                                                                    if (e.key === "Enter") {
+                                                                        commitTrackGainEdit();
+                                                                    }
+                                                                    if (e.key === "Escape") {
+                                                                        cancelTrackGainEdit();
+                                                                    }
+                                                                }}
+                                                                onBlur={commitTrackGainEdit}
+                                                                onPointerDown={(e) =>
+                                                                    e.stopPropagation()
+                                                                }
+                                                                onDoubleClick={(e) =>
+                                                                    e.stopPropagation()
+                                                                }
+                                                            />
+                                                        ) : (
+                                                            <span
+                                                                /* 0.0 dB 用**强调色的高对比档**
+                                                                   （Radix step 12，原实现是
+                                                                   color="iris" highContrast）标记
+                                                                   "默认增益"；其余用正文色 —— 两者
+                                                                   都可读，不再用 accent-9 那种
+                                                                   偏暗的底色档当文字色。 */
+                                                                style={{
+                                                                    color:
+                                                                        Math.abs(gainToDb(volume)) <
+                                                                        0.05
+                                                                            ? "var(--qt-accent-text)"
+                                                                            : "var(--qt-text)",
+                                                                }}
+                                                                className="hs-type-label tabular-nums select-none"
+                                                                data-track-gain-value
+                                                                onPointerDown={(e) =>
+                                                                    e.stopPropagation()
+                                                                }
+                                                            >
+                                                                {volumeEditable
+                                                                    ? formatGainDbLabel(volume)
+                                                                    : "—"}
+                                                            </span>
+                                                        )}
                                                     </Flex>
                                                 </div>
                                             </Flex>
@@ -1377,11 +966,11 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                                 className="w-[22px] shrink-0"
                                             >
                                                 {isRoot ? (
-                                                    <IconButton
-                                                        size="1"
-                                                        variant={composeEnabled ? "solid" : "ghost"}
-                                                        color={composeEnabled ? "blue" : "gray"}
-                                                        title={t("compose")}
+                                                    <button
+                                                        type="button"
+                                                        className="win-button daw-toggle"
+                                                        aria-pressed={composeEnabled}
+                                                        data-tooltip={t("common_compose")}
                                                         onPointerDown={(e) => e.stopPropagation()}
                                                         onClick={(e) => {
                                                             e.stopPropagation();
@@ -1390,23 +979,17 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                                                 !composeEnabled,
                                                             );
                                                         }}
-                                                        style={{
-                                                            fontWeight: 700,
-                                                            fontSize: 11,
-                                                            width: 20,
-                                                            height: 20,
-                                                        }}
                                                     >
                                                         C
-                                                    </IconButton>
+                                                    </button>
                                                 ) : (
                                                     <div className="w-5 h-5" />
                                                 )}
-                                                <IconButton
-                                                    size="1"
-                                                    variant={muted ? "solid" : "ghost"}
-                                                    color={muted ? "red" : "gray"}
-                                                    title={
+                                                <button
+                                                    type="button"
+                                                    className="win-button daw-toggle daw-toggle--mute"
+                                                    aria-pressed={muted}
+                                                    data-tooltip={
                                                         muted ? t("clip_unmute") : t("clip_mute")
                                                     }
                                                     onPointerDown={(e) => e.stopPropagation()}
@@ -1414,34 +997,22 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                                         e.stopPropagation();
                                                         onToggleMute(track.id, !muted);
                                                     }}
-                                                    style={{
-                                                        fontWeight: 700,
-                                                        fontSize: 11,
-                                                        width: 20,
-                                                        height: 20,
-                                                    }}
                                                 >
                                                     M
-                                                </IconButton>
-                                                <IconButton
-                                                    size="1"
-                                                    variant={solo ? "solid" : "ghost"}
-                                                    color={solo ? "amber" : "gray"}
-                                                    title={t("solo")}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="win-button daw-toggle daw-toggle--solo"
+                                                    aria-pressed={solo}
+                                                    data-tooltip={t("common_solo")}
                                                     onPointerDown={(e) => e.stopPropagation()}
                                                     onClick={(e) => {
                                                         e.stopPropagation();
                                                         onToggleSolo(track.id, !solo);
                                                     }}
-                                                    style={{
-                                                        fontWeight: 700,
-                                                        fontSize: 11,
-                                                        width: 20,
-                                                        height: 20,
-                                                    }}
                                                 >
                                                     S
-                                                </IconButton>
+                                                </button>
                                             </Flex>
 
                                             <div
@@ -1456,29 +1027,32 @@ const TrackListInner: React.FC<TrackListProps> = ({
                                                     justify="between"
                                                     className="h-full pt-1 pb-0"
                                                 >
-                                                    <Text
-                                                        size="1"
-                                                        color={clipped ? "red" : "gray"}
-                                                        className="leading-none tabular-nums"
-                                                    >
-                                                        {formatPeakLabel(maxPeakLinear, clipped)}
-                                                    </Text>
-                                                    <div
-                                                        className="relative h-full w-full"
+                                                    <span
+                                                        className="hs-type-label tabular-nums"
                                                         style={{
-                                                            background: "var(--qt-meter-well)",
+                                                            color: clipped
+                                                                ? "var(--qt-danger-text)"
+                                                                : "var(--qt-text)",
                                                         }}
                                                     >
-                                                        <div
-                                                            className={`absolute inset-x-0 bottom-0 transition-[height] duration-75 ${meterFillClass(
-                                                                peakLinear,
-                                                                clipped,
-                                                            )}`}
-                                                            style={{
-                                                                height: `${meterHeightPercent(peakLinear)}%`,
-                                                                maxHeight: "100%",
-                                                            }}
-                                                        />
+                                                        {formatPeakLabel(maxPeakLinear, clipped)}
+                                                    </span>
+                                                    {/* SoulWindow `.daw-meter`：填充高度来自 `--daw-meter-level`（0..1），
+                                                        颜色来自分区类（is-warn / is-hot / is-clip）。 */}
+                                                    <div
+                                                        className={`daw-meter h-full w-full ${meterZoneClass(peakLinear, clipped)}`}
+                                                        style={
+                                                            {
+                                                                "--daw-meter-level":
+                                                                    meterHeightPercent(peakLinear) /
+                                                                    100,
+                                                            } as React.CSSProperties
+                                                        }
+                                                        aria-hidden="true"
+                                                    >
+                                                        <span className="daw-meter-rail">
+                                                            <span className="daw-meter-fill" />
+                                                        </span>
                                                     </div>
                                                 </Flex>
                                             </div>
@@ -1490,57 +1064,84 @@ const TrackListInner: React.FC<TrackListProps> = ({
                     </div>
                 </div>
 
+                {/* 整行是一条"添加轨道"按钮。它是可点区域，因此必须有键盘等价操作
+                    与按钮角色 —— 一个只响应 onClick 的 `div` 对键盘用户不存在。
+                    插件里这条建的是**宿主**轨道（`create_host_track`），标签与 aria
+                    跟着换，否则读屏用户听到的是一个做不到的动作。 */}
                 <Flex
                     align="center"
                     justify="center"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={
+                        isPluginMode() && canCreateHostTracks()
+                            ? t("track_add_host")
+                            : t("track_add")
+                    }
                     className="h-8 border-b border-qt-border border-dashed text-qt-text-muted hover:text-qt-text hover:bg-qt-button-hover cursor-pointer transition-colors"
                     style={{ height: TRACK_ADD_ROW_HEIGHT }}
                     onClick={onAddTrack}
+                    onKeyDown={(event) => {
+                        if (event.key !== "Enter" && event.key !== " ") return;
+                        event.preventDefault();
+                        onAddTrack();
+                    }}
                 >
-                    <PlusIcon className="mr-1" /> <Text size="1">{t("track_add")}</Text>
+                    <PlusIcon className="mr-1" />{" "}
+                    <span className="hs-type-label">
+                        {isPluginMode() && canCreateHostTracks()
+                            ? t("track_add_host")
+                            : t("track_add")}
+                    </span>
                 </Flex>
             </div>
 
+            {/* 底部占位条：高度 = 右侧时间轴水平滚动条的占用高度（TimelinePanel
+                实测传入）。轨道头列表可视高度因此与时间轴区域一致，竖直滚动
+                范围相同——滚动到底时轨道行与时间轴严格对齐。 */}
+            {bottomGutterHeightPx > 0 ? (
+                <div
+                    aria-hidden
+                    className="shrink-0 border-t border-qt-border bg-qt-window pointer-events-none"
+                    style={{ height: bottomGutterHeightPx }}
+                />
+            ) : null}
+
             {/* 轨道右键菜单 */}
             {trackCtxMenu && (
-                <div
-                    ref={trackCtxMenuRef}
-                    data-track-ctx-menu
-                    data-hs-context-menu="1"
-                    className="fixed z-50 min-w-[140px] rounded border border-qt-border bg-qt-window text-qt-text shadow-lg py-1"
-                    style={{ left: trackCtxMenu.x, top: trackCtxMenu.y }}
-                    onPointerDown={(e) => e.stopPropagation()}
-                >
-                    <button
-                        className="w-full text-left px-3 py-1.5 text-sm hover:bg-qt-button-hover transition-colors"
-                        onClick={() => {
-                            onCreateTrackBelow?.(trackCtxMenu.trackId);
-                            setTrackCtxMenu(null);
-                        }}
-                    >
-                        {t("track_add")}
-                    </button>
-                    <button
-                        className="w-full text-left px-3 py-1.5 text-sm hover:bg-qt-button-hover transition-colors"
-                        onClick={() => {
-                            onDuplicateTrack?.(trackCtxMenu.trackId);
-                            setTrackCtxMenu(null);
-                        }}
-                    >
-                        {t("track_clone")}
-                    </button>
-                    <button
-                        className="w-full text-left px-3 py-1.5 text-sm hover:bg-qt-button-hover transition-colors text-red-400 hover:text-red-300"
-                        disabled={isLastRootTrack(trackCtxMenu.trackId)}
-                        onClick={() => {
-                            onRemoveTrack(trackCtxMenu.trackId);
-                            setTrackCtxMenu(null);
-                        }}
-                    >
-                        {t("ctx_delete")}
-                    </button>
-                </div>
+                <AppContextMenu
+                    x={trackCtxMenu.x}
+                    y={trackCtxMenu.y}
+                    onClose={() => setTrackCtxMenu(null)}
+                    items={[
+                        {
+                            key: "addTrack",
+                            label: t("track_add"),
+                            shortcut: trackAddShortcut,
+                            onSelect: () => onCreateTrackBelow?.(trackCtxMenu.trackId),
+                        },
+                        {
+                            key: "cloneTrack",
+                            label: t("track_clone"),
+                            shortcut: trackCloneShortcut,
+                            onSelect: () => onDuplicateTrack?.(trackCtxMenu.trackId),
+                        },
+                        {
+                            key: "deleteTrack",
+                            label: t("ctx_delete"),
+                            shortcut: trackDeleteShortcut,
+                            danger: true,
+                            disabled: isLastRootTrack(trackCtxMenu.trackId),
+                            onSelect: () => onRemoveTrack(trackCtxMenu.trackId),
+                        },
+                    ]}
+                />
             )}
+
+            <AppTooltipBubble
+                text={volumeTooltipText}
+                position={showVolumeTooltip ? volumeTooltipPos : null}
+            />
         </Flex>
     );
 };

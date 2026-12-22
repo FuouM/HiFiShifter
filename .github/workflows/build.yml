@@ -1,110 +1,107 @@
 name: HiFiShifter Cross-Platform Build (Windows, macOS, Linux)
 
+# Artifact pipeline: turns source code into deliverable artifacts.
+#
+# [CI builds only] This repo's CI no longer runs tests (unit tests / integration tests /
+# testkit / installer loop / smoke checks are all removed); run the scripts under
+# scripts/checks/ locally as needed.
+#
+# [Triggers] PRs run three platforms (windows-x86_64 / macos-arm64 / linux-x86_64);
+# a `v*` tag or manual dispatch runs five: those three plus windows-arm64 and
+# linux-aarch64, with the two macOS legs replaced by one `macos-universal` leg that
+# cross-compiles both architectures and ships a single .pkg.
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main]
+    branches: [main, develop]
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  frontend-build:
-    name: Build Frontend
+  # ── Frontend artifact: build only, no tests ────────────────────────────
+  #
+  # Packaging on all platforms reuses the same frontend/dist, so no leg reruns vite itself.
+  frontend:
+    uses: ./.github/workflows/frontend-build.yml
+
+  # The tag and the version number must agree: artifact file names, the installer's
+  # DisplayVersion, and the About dialog all read the same version, and the tag is the one
+  # place a human types it by hand.
+  assert-version:
+    name: Assert tag matches version
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    outputs:
-      artifact-name: frontend-dist
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install and build frontend
+      - name: Compare tag and tauri.conf.json version
         run: |
-          npm --prefix frontend ci
-          npm --prefix frontend run build
-
-      - name: Archive frontend dist
-        run: |
-          cd frontend
-          if [ -d dist ]; then zip -r ../frontend-dist.zip dist; else echo "No dist produced"; exit 1; fi
-
-      - name: Upload frontend artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: frontend-dist
-          path: frontend-dist.zip
+          set -euo pipefail
+          TAG="${GITHUB_REF#refs/tags/v}"
+          VER="$(node -p "require('./backend/src-tauri/tauri.conf.json').version")"
+          if [ "$TAG" != "$VER" ]; then
+            echo "::error::tag v$TAG does not match version $VER"
+            exit 1
+          fi
+          echo "tag v$TAG matches version $VER"
 
   backend:
     name: Build Backend (${{ matrix.name }})
-    needs: frontend-build
+    needs: [frontend, assert-version]
+    # assert-version only exists on tags; on non-tag runs it is skipped and must not block the build.
+    if: >-
+      always() && needs.frontend.result == 'success'
+      && (needs.assert-version.result == 'success' || needs.assert-version.result == 'skipped')
     runs-on: ${{ matrix.os }}
+    # The longest single leg (the two-architecture macOS build plus packaging) is capped at 180
+    # minutes; the note here used to say 120, which the value below had already outgrown.
+    timeout-minutes: 180
     env:
-      # Prevent CI environment from converting warnings into errors.
-      RUSTFLAGS: "-Awarnings"
-      # Set to '1' to skip cargo check steps for faster CI.
-      HIFISHIFTER_SKIP_CARGO_CHECK: "1"
-      # Frontend dist is provided via artifact and should not be rebuilt by build.rs.
+      # [Why RUSTFLAGS is no longer set] This used to be `RUSTFLAGS: "-Awarnings"`, which did
+      # quiet the build log, at the cost of **swallowing this workspace's own warnings too**.
+      # Quietness is handled by `setup-rust-toolchain`'s `rustflags: ''` (see the Setup step
+      # below), which only cancels "promote warnings to errors" and no longer hides warnings.
       HIFISHIFTER_SKIP_FRONTEND_BUILD: "1"
-      # Keep Linux WebKit ABI consistent with the dependency script and AppImage runtime.
       HIFISHIFTER_WEBKIT_ABI: "4.1"
-      # Helps AppImage tools run in CI environments without FUSE mounts.
       APPIMAGE_EXTRACT_AND_RUN: "1"
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: windows-x86_64
-            os: windows-latest
-            cargo_target: x86_64-pc-windows-msvc
-            cargo_no_default_features: "0"
-            cargo_features: ""
-            tauri_args: --target x86_64-pc-windows-msvc
-            ort_ep: ""
-
-          - name: windows-arm64
-            os: windows-11-arm
-            cargo_target: aarch64-pc-windows-msvc
-            cargo_no_default_features: "1"
-            cargo_features: onnx
-            tauri_args: --target aarch64-pc-windows-msvc -- --no-default-features --features onnx
-            ort_ep: ""
-
-          - name: macos-arm64
-            os: macos-latest
-            cargo_target: aarch64-apple-darwin
-            cargo_no_default_features: "1"
-            cargo_features: onnx
-            tauri_args: --target aarch64-apple-darwin -- --no-default-features --features onnx
-            ort_ep: ""
-
-          - name: macos-x86_64
-            os: macos-15-intel
-            cargo_target: x86_64-apple-darwin
-            cargo_no_default_features: "1"
-            cargo_features: onnx
-            tauri_args: --target x86_64-apple-darwin -- --no-default-features --features onnx
-            # x86_64 macOS uses ORT CPU provider to avoid CUDA prebuilt constraints.
-            ort_ep: cpu
-
-          - name: linux-x86_64
-            os: ubuntu-24.04
-            cargo_target: x86_64-unknown-linux-gnu
-            cargo_no_default_features: "1"
-            cargo_features: onnx
-            tauri_args: --target x86_64-unknown-linux-gnu -- --no-default-features --features onnx
-            ort_ep: ""
-
-          - name: linux-arm64
-            os: ubuntu-24.04-arm
-            cargo_target: aarch64-unknown-linux-gnu
-            cargo_no_default_features: "1"
-            cargo_features: onnx
-            tauri_args: --target aarch64-unknown-linux-gnu -- --no-default-features --features onnx
-            ort_ep: ""
-
+        # [Why the matrix is a JSON blob instead of include + exclude]
+        # This used to use `exclude: [{name: ${{ github.event_name == 'pull_request' && … }}}]`
+        # to drop the three PR platforms. The result was not "three fewer legs" but **zero
+        # platforms running at all**: the run log only showed a skipped job whose name still
+        # contained `${{ matrix.name }}`. GitHub does not error on expressions inside exclude;
+        # it just prevents the whole matrix from expanding. The matrix is now produced directly
+        # by an expression: three platforms on PRs, five on tags and manual dispatch. The JSON
+        # fields map 1:1 onto the old include (cargo_extra carried over verbatim).
+        # [Why release builds have one macOS leg] It cross-compiles both architectures on Apple
+        # Silicon and ships one universal .pkg, which removes the Intel leg's two structural
+        # costs (Homebrew compiling cmake from source, then two fat-LTO links) and the duplicate
+        # package. PRs keep the single-architecture leg: a PR only proves that the code compiles,
+        # and the universal wiring is covered by a static gate instead.
+        # [Why every tauri-action leg passes --config tauri.conf.ci.json] tauri.conf.json's
+        # beforeBuildCommand runs the frontend build, but the frontend job already produced
+        # frontend/dist and this leg unpacked it -- so the second vite run costs every leg a
+        # minute and changes nothing. scripts/build/build.ps1 does the same thing inline for the
+        # Windows x86_64 leg, which is why that entry's tauri_extra stays empty (no step reads
+        # it).
+        # [Why `name` is the artifact tag] The non-Windows upload glob matches package.sh's
+        # HFS_TAG (scripts/plugin/unix/lib.sh), and that tag spells the Linux arm64 leg
+        # `linux-aarch64` (dpkg's spelling, already part of published file names). The
+        # matrix name must therefore be `linux-aarch64` too — run 45953527512 went red
+        # because the leg was named `linux-arm64` while the tarball was `linux-aarch64`.
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '[{"name":"windows-x86_64","os":"windows-latest","cargo_target":"x86_64-pc-windows-msvc","cargo_extra":"-- --locked --profile dist","tauri_extra":""},{"name":"macos-arm64","os":"macos-latest","cargo_target":"aarch64-apple-darwin","cargo_extra":"-- --locked --profile dist --no-default-features --features onnx","tauri_extra":"--config tauri.conf.ci.json"},{"name":"linux-x86_64","os":"ubuntu-24.04","cargo_target":"x86_64-unknown-linux-gnu","cargo_extra":"-- --locked --profile dist --no-default-features --features onnx","tauri_extra":"--config tauri.linux.x86_64.conf.json --config tauri.conf.ci.json"}]'
+          || '[{"name":"windows-x86_64","os":"windows-latest","cargo_target":"x86_64-pc-windows-msvc","cargo_extra":"-- --locked --profile dist","tauri_extra":""},{"name":"windows-arm64","os":"windows-11-arm","cargo_target":"aarch64-pc-windows-msvc","cargo_extra":"-- --locked --profile dist --no-default-features --features onnx","tauri_extra":"--config tauri.conf.ci.json"},{"name":"macos-universal","os":"macos-15","cargo_target":"universal-apple-darwin","cargo_extra":"-- --locked --profile dist --no-default-features --features onnx","tauri_extra":"--target universal-apple-darwin --config tauri.conf.ci.json"},{"name":"linux-x86_64","os":"ubuntu-24.04","cargo_target":"x86_64-unknown-linux-gnu","cargo_extra":"-- --locked --profile dist --no-default-features --features onnx","tauri_extra":"--config tauri.linux.x86_64.conf.json --config tauri.conf.ci.json"},{"name":"linux-aarch64","os":"ubuntu-24.04-arm","cargo_target":"aarch64-unknown-linux-gnu","cargo_extra":"-- --locked --profile dist --no-default-features --features onnx","tauri_extra":"--config tauri.conf.ci.json"}]') }}
     steps:
       - uses: actions/checkout@v6
 
@@ -137,37 +134,41 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-${{ matrix.cargo_target }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ matrix.cargo_target }}-cargo-
 
       - name: Cache cargo registry (Windows)
         if: runner.os == 'Windows'
         uses: actions/cache@v5
         with:
+          # [Why %USERPROFILE% cannot be used] actions/cache paths do not go through a shell,
+          # so cmd-style env vars are never expanded — a literal path matches no files and the
+          # cache always misses/is never saved (that is exactly what happened; the two Windows
+          # matrix entries effectively had zero registry cache). `~` is expanded by the action
+          # itself, same as the Unix branch above.
           path: |
-            %USERPROFILE%\.cargo\registry
-            %USERPROFILE%\.cargo\git
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-${{ matrix.cargo_target }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ matrix.cargo_target }}-cargo-
 
-      - name: Setup Rust toolchain (Windows x86_64)
-        if: runner.os == 'Windows' && runner.arch == 'X64'
+      - name: Setup Rust toolchain
         uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
-          toolchain: stable-x86_64-pc-windows-msvc
           cache: false
+          # The action promotes existing warnings to errors by default (`-D warnings`). The
+          # build job must not go red over dependency-crate warnings, nor silence warnings —
+          # so it is explicitly cleared, making warnings visible but non-fatal.
+          rustflags: ''
 
-      - name: Setup Rust toolchain (Windows ARM64)
-        if: runner.os == 'Windows' && runner.arch == 'ARM64'
-        uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          toolchain: stable-aarch64-pc-windows-msvc
-          cache: false
-
-      - name: Setup Rust toolchain (non-Windows)
-        if: runner.os != 'Windows'
-        uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          toolchain: stable
-          cache: false
+      # [Why the toolchain action cannot do this] It installs the host's default target only.
+      # The universal leg cross-compiles for the other architecture, and cargo's failure mode
+      # for a target that was never added is "can't find crate for `std`" — an error that names
+      # a dependency rather than the missing target.
+      - name: Add both macOS targets (universal)
+        if: matrix.cargo_target == 'universal-apple-darwin'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+        shell: bash
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -176,28 +177,40 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
+      # The bridge script is **hand-written JS**; a syntax error shows up as a blank plugin
+      # window. This check used to live in the retired vst3-unix.yml — keep it on the main
+      # pipeline so deleting that workflow does not drop the guard.
+      - name: Check the WebKit bridge script
+        run: node --check backend/hifishifter-plugin/src/editor/gui/bridge.js
+
+      # [Why Unix also prepares the ARA / VST3 SDK] Besides the App itself, the backend job's
+      # package.sh also produces two plugin artifacts: the VST3 shell (hifishifter-vst3)
+      # enables ara2-bridge's vst3 companion (C++ shim), whose build.rs panics on the spot
+      # when ARA_VST3_SDK_DIR is missing ("VST3 SDK v3.8.0_build_66 is required"). After
+      # shell extraction the CLAP shell only uses the bare companion +
+      # clap features (pure Rust) and no longer needs these two SDKs — but the VST3 shell
+      # still needs them within the same build.
+      # Windows goes through install_deps_windows.ps1 → prepare-plugin-sdks.ps1; Unix keeps
+      # the same commands here (--stage=sdk + the three env vars) so the two SDK pin rules
+      # cannot drift apart.
+      - name: Prepare pinned ARA and VST3 SDKs (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          bash scripts/vst3/unix/build.sh --stage=sdk
+          echo "ARA_SDK_DIR=$GITHUB_WORKSPACE/third_party/sdk/ARA_SDK" >> "$GITHUB_ENV"
+          echo "ARA_VST3_SDK_DIR=$GITHUB_WORKSPACE/third_party/sdk/vst3sdk" >> "$GITHUB_ENV"
+          echo "HIFISHIFTER_CLAP_SDK_DIR=$GITHUB_WORKSPACE/third_party/sdk/clap" >> "$GITHUB_ENV"
+
+      # ── System dependencies ───────────────────────────────────────────
+
       - name: Install system dependencies (Linux)
         if: runner.os == 'Linux'
         run: |
           set -euxo pipefail
           sudo apt-get update -y
-          sudo apt-get install -y jq cmake libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 librsvg2-dev patchelf pkg-config libasound2-dev
+          sudo apt-get install -y jq cmake rpm libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libwebkit2gtk-4.1-0 libjavascriptcoregtk-4.1-0 librsvg2-dev patchelf pkg-config libasound2-dev
           sudo apt-get install -y libappindicator3-dev || sudo apt-get install -y libayatana-appindicator3-dev
-
-          PKG_DIRS=""
-          for d in /usr/lib/*-linux-gnu/pkgconfig /usr/lib/pkgconfig /usr/share/pkgconfig; do
-            if [ -d "$d" ]; then
-              if [ -z "$PKG_DIRS" ]; then
-                PKG_DIRS="$d"
-              else
-                PKG_DIRS="$PKG_DIRS:$d"
-              fi
-            fi
-          done
-          echo "PKG_CONFIG_PATH=$PKG_DIRS" >> "$GITHUB_ENV"
-          pkg-config --exists alsa
-          pkg-config --modversion alsa
-        shell: bash
 
       - name: Ensure AppImage bundling prerequisites (Linux)
         if: runner.os == 'Linux'
@@ -205,325 +218,1074 @@ jobs:
           set -euxo pipefail
           sudo apt-get update -y
           sudo apt-get install -y zsync desktop-file-utils libglib2.0-bin libgtk-3-bin librsvg2-bin appstream xdg-utils
-          command -v pkg-config
-          command -v patchelf
-          command -v mksquashfs
-          command -v glib-compile-schemas
-          command -v desktop-file-validate
-          command -v appstreamcli
-          command -v gtk-update-icon-cache
-          command -v xdg-open
-          if [ ! -x /usr/bin/xdg-open ]; then
-            XDG_OPEN_PATH="$(command -v xdg-open || true)"
-            if [ -n "$XDG_OPEN_PATH" ]; then
-              sudo mkdir -p /usr/bin
-              sudo ln -sf "$XDG_OPEN_PATH" /usr/bin/xdg-open
-            fi
-          fi
           test -x /usr/bin/xdg-open
-          if [ "${{ matrix.name }}" = "linux-x86_64" ]; then
-            command -v zsyncmake
-          fi
-        shell: bash
-
-      - name: Generate Linux WebKit include map for AppImage
-        if: runner.os == 'Linux'
-        working-directory: backend/src-tauri
-        run: |
-          set -euxo pipefail
-
-          mapfile -t WEBKIT_FILES < <(
-            {
-              dpkg -L libwebkit2gtk-4.1-0 2>/dev/null || true
-              dpkg -L libjavascriptcoregtk-4.1-0 2>/dev/null || true
-            } | grep -E '^/usr/lib/.+/(libwebkit2gtk-4.1\.so\.0|libjavascriptcoregtk-4.1\.so\.0|webkit2gtk-4.1($|/))' | sort -u
-          )
-
-          FILES_JSON='{}'
-          COUNT=0
-          for src in "${WEBKIT_FILES[@]}"; do
-            if [ -e "$src" ]; then
-              dest="${src#/}"
-              FILES_JSON="$(jq -c --arg k "$dest" --arg v "$src" '. + {($k): $v}' <<<"$FILES_JSON")"
-              COUNT=$((COUNT + 1))
-            fi
-          done
-
-          if [ "$COUNT" -eq 0 ]; then
-            echo "No WebKit runtime files discovered for AppImage bundling."
-            exit 1
-          fi
-          
-
-          # Add SoundTouch shared library to AppImage files (built later by cargo build)
-          # NOTE: working-directory for this step is backend/src-tauri, so use GITHUB_WORKSPACE
-          ST_SO_PATH="$GITHUB_WORKSPACE/backend/src-tauri/third_party/soundtouch-static/soundtouch/libSoundTouchDLL.so"
-          FILES_JSON="$(jq -c --arg k "usr/bin/libSoundTouchDLL.so" --arg v "$ST_SO_PATH" '. + {($k): $v}' <<<"$FILES_JSON")"
-
-          jq -n --argjson files "$FILES_JSON" '{
-            bundle: {
-              linux: { appimage: { files: $files } }
-            }
-          }' > tauri.linux.conf.json
-
-          echo "Generated tauri.linux.conf.json with $COUNT WebKit entries + SoundTouch"
-          jq '.bundle.linux.appimage.files | keys' tauri.linux.conf.json
-        shell: bash
 
       - name: Install system dependencies (macOS)
         if: runner.os == 'macOS'
         run: |
-          chmod +x ./scripts/install_deps_macos.sh || true
-          SKIP_FRONTEND=1 bash ./scripts/install_deps_macos.sh
-        shell: bash
-
-      - name: Ensure DMG toolchain availability (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          set -euxo pipefail
-          # tauri-bundler's bundle_dmg.sh invokes SetFile for volume icon metadata.
-          if ! command -v SetFile >/dev/null 2>&1; then
-            SETFILE_PATH="$(xcrun --find SetFile || true)"
-            if [ -n "$SETFILE_PATH" ]; then
-              echo "$(dirname "$SETFILE_PATH")" >> "$GITHUB_PATH"
-            else
-              echo '#!/usr/bin/env bash' | sudo tee /usr/local/bin/SetFile >/dev/null
-              echo 'exit 0' | sudo tee -a /usr/local/bin/SetFile >/dev/null
-              sudo chmod +x /usr/local/bin/SetFile
-            fi
-          fi
-          command -v hdiutil
-          command -v SetFile
+          chmod +x ./scripts/setup/install_deps_macos.sh || true
+          SKIP_FRONTEND=1 bash ./scripts/setup/install_deps_macos.sh
         shell: bash
 
       - name: Install system dependencies (Windows)
         if: runner.os == 'Windows'
         run: |
-          pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\scripts\install_deps_windows.ps1 -SkipFrontend
+          pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\scripts\setup\install_deps_windows.ps1 -SkipFrontend
         shell: pwsh
 
-      - name: Install frontend deps
-        run: |
-          npm --prefix frontend ci
+      # [Why Windows also prepares the pinned ARA / VST3 SDK] The "plugin engine and CLAP
+      # modules" step of build.ps1 compiles ara2-bridge-companion, whose build.rs requires
+      # ARA_VST3_SDK_DIR to point at a readable VST3 SDK 3.8.0 checkout; install_deps_windows.ps1
+      # only installs the toolchain and never fetches SDKs. The Windows backend leg never got
+      # this far before (a pre-check blocked it first), so this gap never triggered.
+      - name: Prepare pinned ARA and VST3 SDKs (Windows)
+        if: runner.os == 'Windows'
+        run: ./scripts/setup/prepare-plugin-sdks.ps1
+        shell: pwsh
+
+      # ── Model weights ───────────────────────────────────────────────────
+      #
+      # The weights (~200 MB) are not in the repo: checkout therefore starts at a few MB
+      # instead of 200 MB. The extracted result is cached keyed by the manifest hash —
+      # any model change alters the key, so stale weights are never picked up.
+      - name: Cache model weights
+        uses: actions/cache@v5
+        with:
+          path: backend/src-tauri/resources/models
+          key: models-${{ hashFiles('backend/src-tauri/resources/models/models.json') }}
+
+      - name: Fetch model weights
+        run: python scripts/setup/fetch-models.py
+        shell: bash
+      - name: Fetch GAME note segmentation weights
+        run: python scripts/setup/fetch-models.py --fetch-game
+        shell: bash
+
+      # ── SoundTouch source ──────────────────────────────────────────────
 
       - name: Clone SoundTouch source
         run: |
           ST_DIR="backend/src-tauri/third_party/soundtouch-static"
           mkdir -p "$ST_DIR"
-          if [ ! -f "$ST_DIR/soundtouch/CMakeLists.txt" ]; then
-            git clone --depth 1 --branch 2.3.3 https://codeberg.org/soundtouch/soundtouch.git "$ST_DIR/soundtouch"
-          else
-            echo "SoundTouch source already exists, skipping clone"
-          fi
+          [ -f "$ST_DIR/soundtouch/CMakeLists.txt" ] && { echo "SoundTouch already present"; exit 0; }
+          GIT_TERMINAL_PROMPT=0
+          export GIT_TERMINAL_PROMPT
+          for i in $(seq 1 5); do
+            if git clone --depth 1 --branch 2.3.3 https://codeberg.org/soundtouch/soundtouch.git "$ST_DIR/soundtouch" 2>&1; then
+              echo "SoundTouch clone succeeded (attempt $i)"; exit 0
+            fi
+            [ "$i" -lt 5 ] && sleep $((2 ** i)) && rm -rf "$ST_DIR/soundtouch"
+          done
+          echo "ERROR: SoundTouch clone failed after 5 attempts" >&2; exit 1
         shell: bash
 
-      - name: Build (cargo check) on Unix
-        if: ${{ runner.os != 'Windows' && env.HIFISHIFTER_SKIP_CARGO_CHECK != '1' }}
-        working-directory: backend/src-tauri
-        env:
-          HIFISHIFTER_SKIP_NATIVE_BUILD: "1"
-          HIFISHIFTER_SKIP_FRONTEND_BUILD: "1"
-          RUST_BACKTRACE: "1"
-        run: |
-          if [ "${{ matrix.cargo_no_default_features }}" = "1" ]; then
-            cargo check --lib --all-targets --target "${{ matrix.cargo_target }}" --no-default-features --features "${{ matrix.cargo_features }}" --verbose
-          else
-            cargo check --lib --all-targets --target "${{ matrix.cargo_target }}" --verbose
-          fi
-        shell: bash
+      # ── Frontend deps ──────────────────────────────────────────────────
+      #
+      # tauri-action runs tauri.conf.json's beforeBuildCommand (npm run build), and the
+      # frontend-dist artifact carries dist but no node_modules, so dependencies are still
+      # installed here.
+      - name: Install frontend deps
+        run: npm --prefix frontend ci
 
-      - name: Build (cargo check) on Windows
-        if: ${{ runner.os == 'Windows' && env.HIFISHIFTER_SKIP_CARGO_CHECK != '1' }}
-        working-directory: backend/src-tauri
-        env:
-          HIFISHIFTER_SKIP_NATIVE_BUILD: "1"
-          HIFISHIFTER_SKIP_FRONTEND_BUILD: "1"
-        run: |
-          if ("${{ matrix.cargo_no_default_features }}" -eq "1") {
-            cargo check --lib --all-targets --target "${{ matrix.cargo_target }}" --no-default-features --features "${{ matrix.cargo_features }}" --verbose
-          } else {
-            cargo check --lib --all-targets --target "${{ matrix.cargo_target }}" --verbose
-          }
+      # ── Windows toolchain ──────────────────────────────────────────────
+      #
+      # [Why CI must import the MSVC environment explicitly] The repository's rule is
+      # "every entry point that runs cargo imports the MSVC environment first" (enforced
+      # by scripts/checks/check-native-toolchain.ps1). The x86_64 leg satisfies it through
+      # build.ps1, which dot-sources scripts/env/msvc-env.ps1 in-process. The arm64 leg
+      # uses tauri-action and has no script entry point at all, so nmake.exe was never on
+      # PATH and hifishifter-kernel's build script died inside `cmake` configure
+      # (run 45953527512). Publishing the environment to $GITHUB_ENV hands the same
+      # toolchain to that separate process.
+      - name: Import MSVC environment (Windows)
+        if: runner.os == 'Windows'
         shell: pwsh
+        run: |
+          $arch = if ('${{ matrix.cargo_target }}' -like 'aarch64-*') { 'arm64' } else { 'x64' }
+          ./scripts/setup/export-msvc-env.ps1 -Arch $arch
 
-      - name: Build and bundle via tauri-action
-        if: runner.os != 'Linux'
+      # ── Build + bundle ─────────────────────────────────────────────────
+
+      # ── Windows x86_64: the only merged installer ───────────────────────
+      #
+      # [Why tauri-action is no longer used] Windows ships a single installer that installs
+      # into two locations (App and VST3) and exclusively writes the shared model library —
+      # Tauri's bundler cannot do that (see the header comment of
+      # scripts/release/merged-installer.nsi). build.ps1 handles compiling, assembling, and
+      # building the installer; CI merely calls it. CI builds only and runs no plugin self-check.
+      - name: Build and package (Windows x86_64)
+        if: runner.os == 'Windows' && matrix.cargo_target == 'x86_64-pc-windows-msvc'
+        env:
+          HIFISHIFTER_SKIP_FRONTEND_BUILD: "1"
+        run: |
+          . ./scripts/env/sdk-env.ps1
+          Set-SdkEnvironment
+          ./scripts/build/build.ps1 -Target All -SkipFrontend -SkipVerify
+          if ($LASTEXITCODE -ne 0) { throw 'build.ps1 failed.' }
+
+      # ── Windows arm64: App-only ─────────────────────────────────────────
+      #
+      # The plugin's native loader and vslib are both x86_64; there is no VST3 payload to
+      # install on arm64, so Tauri builds an App-only NSIS installer here (the regular path,
+      # not --no-bundle).
+      - name: Build and bundle (Windows arm64)
+        if: runner.os == 'Windows' && matrix.cargo_target != 'x86_64-pc-windows-msvc'
         uses: tauri-apps/tauri-action@v0.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HIFISHIFTER_SKIP_FRONTEND_BUILD: "1"
-          HIFISHIFTER_ORT_EP: ${{ matrix.ort_ep }}
         with:
           projectPath: backend/src-tauri
-          args: ${{ matrix.tauri_args }}
+          # [Why tauri_extra comes before cargo_extra] The first `--` in the argument list ends the
+          # tauri CLI's own flags; everything after it is handed to cargo. A per-architecture
+          # config file has to land on the tauri side of that boundary.
+          args: ${{ matrix.tauri_extra }} ${{ matrix.cargo_extra }}
 
-      - name: Build Linux AppImage via tauri-action (primary)
-        if: runner.os == 'Linux'
-        id: linux-appimage-build
+      - name: Build and bundle (macOS)
+        if: runner.os == 'macOS'
         uses: tauri-apps/tauri-action@v0.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HIFISHIFTER_SKIP_FRONTEND_BUILD: "1"
-          HIFISHIFTER_ORT_EP: ${{ matrix.ort_ep }}
-          APPIMAGE_EXTRACT_AND_RUN: "1"
+        with:
+          projectPath: backend/src-tauri
+          # The unified macOS pkg needs the .app kept as the pkg payload; the DMG is no
+          # longer produced separately. Only app is requested, preventing tauri-bundler
+          # from cleaning up intermediate artifacts after generating a DMG.
+          args: --bundles app ${{ matrix.tauri_extra }} ${{ matrix.cargo_extra }}
+
+      - name: Set LD_LIBRARY_PATH for linuxdeploy (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          # libwebgpu_dawn.so is placed next to the binary by ort-sys copy-dylibs.
+          # linuxdeploy needs to find it to bundle it into the AppImage.
+          DEFAULT_LIB_DIR="${{ github.workspace }}/backend/target/dist"
+          echo "LD_LIBRARY_PATH=${DEFAULT_LIB_DIR}${LD_LIBRARY_PATH:+:}${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+        shell: bash
+
+      # [A "manual library manifest" used to live here; it has been removed] It used
+      # `find -type f` under /usr/lib to stuff libEGL / libwayland-* / Mesa DRI drivers into
+      # the AppImage; but on Ubuntu 24.04 all of those SONAMEs are symlinks, so -type f
+      # matched none of them (add_dri_driver did not even emit a WARNING), meaning the two
+      # "fix EGL" commits of 2026-07-30 never actually packaged a single file and artifacts
+      # after beta.14 were identical to beta.13 on the graphics stack.
+      # scripts/build/linux-appimage.sh now decides the packaged contents uniformly: the
+      # desktop stack is delegated wholesale to the host, the package keeps only GTK + own
+      # libraries, and ldd asserts after packaging that this really holds.
+      - name: Build Linux AppImage
+        if: runner.os == 'Linux'
+        uses: tauri-apps/tauri-action@v0.6.2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HIFISHIFTER_SKIP_FRONTEND_BUILD: "1"
           NO_APPSTREAM: "1"
         with:
           projectPath: backend/src-tauri
-          args: --target ${{ matrix.cargo_target }} --bundles appimage -- --no-default-features --features ${{ matrix.cargo_features }}
+          args: --bundles appimage ${{ matrix.tauri_extra }} ${{ matrix.cargo_extra }}
 
-      - name: Dump linuxdeploy diagnostics on failure (Linux)
+      - name: Resolve Tauri release directory
+        if: always()
+        id: tauri-release-dir
+        run: |
+          TRIPLE_DIR="backend/target/${{ matrix.cargo_target }}/dist"
+          DEFAULT_DIR="backend/target/dist"
+          if [ -d "$TRIPLE_DIR" ] && [ -d "$TRIPLE_DIR/bundle" ] && { [ ! -d "$DEFAULT_DIR/bundle" ] || [ "$TRIPLE_DIR/bundle" -nt "$DEFAULT_DIR/bundle" ]; }; then
+            echo "release-dir=$TRIPLE_DIR" >> "$GITHUB_OUTPUT"
+          else
+            echo "release-dir=$DEFAULT_DIR" >> "$GITHUB_OUTPUT"
+          fi
+        shell: bash
+
+      - name: Verify SoundTouch dylib in macOS bundle
+        if: runner.os == 'macOS' && success() && steps.tauri-release-dir.outputs.release-dir != ''
+        working-directory: backend/src-tauri
+        run: |
+          set -euxo pipefail
+          APP_DIR="${GITHUB_WORKSPACE}/${{ steps.tauri-release-dir.outputs.release-dir }}/bundle/macos/HiFiShifter.app"
+          if [ ! -d "$APP_DIR" ]; then
+            echo "ERROR: $APP_DIR not found." >&2
+            echo "The unified macOS pkg needs the .app payload; build with --bundles app and keep bundle/macos." >&2
+            ls -la "$(dirname "$APP_DIR")" 2>/dev/null || true
+            exit 1
+          fi
+          echo "=== macOS bundle layout ==="
+          find "$APP_DIR/Contents" -maxdepth 3 \( -type d -o -type f \) -print | sort
+
+          BIN="$APP_DIR/Contents/MacOS/HiFiShifter"
+          echo "=== Binary @rpath dependencies ==="
+          otool -L "$BIN" | grep -E '@rpath|@executable_path' || true
+          echo "=== Binary rpaths ==="
+          otool -l "$BIN" | grep -A2 'LC_RPATH' || true
+
+          # Every @rpath dylib referenced by the binary must be bundled in one
+          # of the locations dyld searches: Frameworks (SoundTouch),
+          # Resources (SoundTouch fallback), Resources/macos (ORT dylibs such
+          # as libwebgpu_dawn.dylib), or MacOS (cargo-run copies).
+          SEARCH_DIRS=(
+            "$APP_DIR/Contents/Frameworks"
+            "$APP_DIR/Contents/Resources"
+            "$APP_DIR/Contents/Resources/macos"
+            "$APP_DIR/Contents/MacOS"
+          )
+          MISSING=0
+          while IFS= read -r dep; do
+            [ -z "$dep" ] && continue
+            found=""
+            for dir in "${SEARCH_DIRS[@]}"; do
+              if [ -f "$dir/$dep" ]; then
+                found="$dir/$dep"
+                break
+              fi
+            done
+            if [ -z "$found" ]; then
+              echo "ERROR: $dep referenced via @rpath but not bundled" >&2
+              MISSING=1
+            else
+              echo "ok: $dep -> $found"
+              # Every bundled copy must carry a relocatable @rpath install name.
+              otool -D "$found" | grep -F "@rpath/$dep" >/dev/null || MISSING=1
+            fi
+          done < <(otool -L "$BIN" | sed -n 's/.*@rpath\/\([^ ]*\.dylib\).*/\1/p' | sort -u)
+          [ "$MISSING" -eq 0 ] || exit 1
+
+          # dyld must be able to reach Frameworks, Resources, and the ORT
+          # Resources/macos directory.
+          otool -l "$BIN" | grep -F "@executable_path/../Frameworks" >/dev/null
+          otool -l "$BIN" | grep -F "@executable_path/../Resources" >/dev/null
+          otool -l "$BIN" | grep -F "@executable_path/../Resources/macos" >/dev/null
+
+          # Reject stale/typo'd dependency names.
+          if otool -L "$BIN" | grep -F "libSoundTouchDL.dylib" >/dev/null; then
+            echo "ERROR: stale libSoundTouchDL.dylib dependency found" >&2
+            exit 1
+          fi
+        shell: bash
+
+      - name: Verify macOS document associations
+        if: runner.os == 'macOS' && success() && steps.tauri-release-dir.outputs.release-dir != ''
+        working-directory: backend/src-tauri
+        run: |
+          set -euxo pipefail
+          APP_DIR="${GITHUB_WORKSPACE}/${{ steps.tauri-release-dir.outputs.release-dir }}/bundle/macos/HiFiShifter.app"
+          PLIST="$APP_DIR/Contents/Info.plist"
+          test -f "$PLIST"
+          echo "=== CFBundleDocumentTypes ==="
+          /usr/libexec/PlistBuddy -c "Print :CFBundleDocumentTypes" "$PLIST"
+          echo "=== UTExportedTypeDeclarations ==="
+          /usr/libexec/PlistBuddy -c "Print :UTExportedTypeDeclarations" "$PLIST"
+          # Finder's "set as default app" relies on the CFBundleDocumentTypes extensions plus
+          # LSItemContentTypes pointing at our exported UTI; missing either falls back to a
+          # blank project.
+          for ext in hshp hsp hshp-bak hsp-bak; do
+            /usr/libexec/PlistBuddy -c "Print :CFBundleDocumentTypes" "$PLIST" | grep -q "$ext" \
+              || { echo "ERROR: $ext missing from CFBundleDocumentTypes" >&2; exit 1; }
+          done
+          /usr/libexec/PlistBuddy -c "Print :CFBundleDocumentTypes" "$PLIST" \
+            | grep -q "com.arounder.hifishifter.project" \
+            || { echo "ERROR: project UTI missing from LSItemContentTypes" >&2; exit 1; }
+          /usr/libexec/PlistBuddy -c "Print :UTExportedTypeDeclarations" "$PLIST" \
+            | grep -q "com.arounder.hifishifter.project" \
+            || { echo "ERROR: exported project UTI missing" >&2; exit 1; }
+        shell: bash
+
+      - name: Dump macOS bundle diagnostics on failure
+        if: runner.os == 'macOS' && failure()
+        working-directory: backend/src-tauri
+        run: |
+          set -euxo pipefail
+          echo "=== candidate bundle dirs ==="
+          find target -maxdepth 6 -type d | grep -E 'bundle' || true
+          APP_DIR="${GITHUB_WORKSPACE}/${{ steps.tauri-release-dir.outputs.release-dir }}/bundle/macos/HiFiShifter.app"
+          if [ -d "$APP_DIR" ]; then
+            echo "=== app contents ==="
+            find "$APP_DIR/Contents" -maxdepth 3 -print | head -100
+            echo "=== binary SoundTouch deps ==="
+            otool -L "$APP_DIR/Contents/MacOS/HiFiShifter" 2>/dev/null | grep -E '@rpath|SoundTouch|executable_path' || true
+            echo "=== binary rpaths ==="
+            otool -l "$APP_DIR/Contents/MacOS/HiFiShifter" 2>/dev/null | grep -A2 'LC_RPATH' || true
+            echo "=== MacOS dir ==="
+            ls -la "$APP_DIR/Contents/MacOS" 2>/dev/null || true
+            echo "=== Resources SoundTouch entries ==="
+            ls -la "$APP_DIR/Contents/Resources" 2>/dev/null | grep -i soundtouch || true
+            echo "=== Resources/macos (ORT dylibs) ==="
+            ls -la "$APP_DIR/Contents/Resources/macos" 2>/dev/null || true
+          fi
+        shell: bash
+
+      # Fallback: if linuxdeploy still fails (e.g., can't find libwebgpu_dawn.so),
+      # manually add the library to the AppDir and re-run appimagetool.
+      - name: Retry AppImage bundling (Linux fallback)
+        if: runner.os == 'Linux' && failure()
+        working-directory: backend/src-tauri
+        run: |
+          set -euxo pipefail
+          TARGET_DIR="${GITHUB_WORKSPACE}/${{ steps.tauri-release-dir.outputs.release-dir }}"
+          APPDIR="$TARGET_DIR/bundle/appimage/HiFiShifter.AppDir"
+          VERSION="$(jq -r '.version' tauri.conf.json)"
+          case "${{ matrix.cargo_target }}" in
+            *aarch64*) ARCH_SUFFIX="arm64" ;;
+            *) ARCH_SUFFIX="amd64" ;;
+          esac
+          OUT_APPIMAGE="$TARGET_DIR/bundle/appimage/HiFiShifter_${VERSION}_${ARCH_SUFFIX}.AppImage"
+
+          echo "=== Checking AppDir state ==="
+          find "$APPDIR" -type f -maxdepth 3 2>/dev/null | head -40 || echo "AppDir not found"
+          echo "=== Binary dynamic dependencies ==="
+          ldd "$TARGET_DIR/HiFiShifter" 2>/dev/null | grep -E 'webgpu|not found|SoundTouch' || true
+
+          if [ -d "$APPDIR/usr/bin" ]; then
+            echo "Adding required shared libraries to AppDir..."
+            for lib in libwebgpu_dawn.so libSoundTouchDLL.so; do
+              if [ -f "$TARGET_DIR/$lib" ]; then
+                cp -v "$TARGET_DIR/$lib" "$APPDIR/usr/bin/"
+              fi
+            done
+            echo "AppDir contents after fix:"
+            ls -la "$APPDIR/usr/bin/" || true
+
+            export APPIMAGE_EXTRACT_AND_RUN=1
+            # [Why the architecture follows the target] appimagetool is itself a binary that
+            # runs on this matrix runner: the x86_64 build cannot execute on ubuntu-24.04-arm
+            # (no binfmt), turning "primary packaging failed" into "fallback failed too" on
+            # ARM. The continuous build for aarch64 is provided by the same release.
+            case "${{ matrix.cargo_target }}" in
+              aarch64-unknown-linux-gnu) APPIMAGETOOL_ARCH=aarch64 ;;
+              *)                         APPIMAGETOOL_ARCH=x86_64 ;;
+            esac
+            wget -q -O /tmp/appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${APPIMAGETOOL_ARCH}.AppImage"
+            chmod +x /tmp/appimagetool
+            /tmp/appimagetool "$APPDIR" "$OUT_APPIMAGE" || {
+              echo "appimagetool failed — dumping diagnostics"
+              ls -la "$TARGET_DIR/"
+              ls -la "$APPDIR/usr/bin/" || true
+            }
+            if [ -f "$OUT_APPIMAGE" ]; then
+              echo "SUCCESS: AppImage created"
+              ls -lh "$OUT_APPIMAGE"
+            else
+              echo "ERROR: AppImage was not created"
+              exit 1
+            fi
+          else
+            echo "ERROR: AppDir not found — tauri build failed before creating AppDir"
+            ls -la "$TARGET_DIR/" 2>/dev/null || echo "Target directory does not exist"
+            exit 1
+          fi
+        shell: bash
+
+      - name: Package the AppImage (Linux)
+        if: runner.os == 'Linux' && !cancelled()
+        working-directory: ${{ github.workspace }}
+        env:
+          RELEASE_DIR: ${{ github.workspace }}/${{ steps.tauri-release-dir.outputs.release-dir }}
+          # The three-in-one package places the weights in the install dir's shared library;
+          # the AppImage keeps only models.json.
+          HIFISHIFTER_EXTERNAL_MODELS: "1"
+          # CI builds only: skip the smoke test that launches the AppImage; local scripts
+          # still smoke by default.
+          HIFISHIFTER_SKIP_SMOKE: "1"
+        run: |
+          set -euo pipefail
+          if [ -z "${{ steps.tauri-release-dir.outputs.release-dir }}" ]; then
+            echo "ERROR: could not resolve the Tauri output directory; cannot package" >&2
+            exit 1
+          fi
+          # Pick the packaging criterion by cargo target, not the runner's uname: whether the
+          # ARM64 leg ships libwebgpu_dawn.so depends on the Rust target, not the runner arch.
+          case "${{ matrix.cargo_target }}" in
+            aarch64-unknown-linux-gnu) HFS_APP_ARCH=aarch64 ;;
+            x86_64-unknown-linux-gnu) HFS_APP_ARCH=x86_64 ;;
+            *) echo "ERROR: unknown Linux packaging target ${{ matrix.cargo_target }}" >&2; exit 1 ;;
+          esac
+          # Trim (desktop stack handed back to the host) → static assertions → repackage.
+          # CI does not launch artifacts.
+          ARCH="$HFS_APP_ARCH" \
+            bash scripts/build/linux-appimage.sh package "$RELEASE_DIR"
+        shell: bash
+
+      # The portable package is produced directly by build.ps1 (self-contained: the full
+      # models ship with it); the YAML no longer stages directories itself.
+
+      # ── LICENSE alongside artifacts ──────────────────────────────────
+
+      # The Windows installer stages LICENSE into the NSIS dir before upload; the macOS pkg /
+      # Linux tar already embed the licenses in their packages, so no extra copy is staged.
+      - name: Stage LICENSE next to Windows installer
+        if: runner.os == 'Windows' && steps.tauri-release-dir.outputs.release-dir != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          RELEASE_DIR="${GITHUB_WORKSPACE}/${{ steps.tauri-release-dir.outputs.release-dir }}"
+          COPY_TARGET="$RELEASE_DIR/bundle/nsis"
+          if [ ! -d "$COPY_TARGET" ]; then
+            echo "WARNING: bundle dir not found, LICENSE not staged: $COPY_TARGET" >&2
+            exit 0
+          fi
+          cp -f LICENSE "$COPY_TARGET/LICENSE"
+          cp -Rf licenses "$COPY_TARGET/licenses"
+          echo "Staged $COPY_TARGET/LICENSE and $COPY_TARGET/licenses"
+
+      # ── Plugin artifacts (Unix) ─────────────────────────────────────
+      #
+      # [Why they ship on the same leg as the App] The App and plugins share the document
+      # format, the model manifest version, and the frontend artifact; producing both from
+      # one build makes a version mismatch impossible. This workflow is the sole build path
+      # for every platform's App and plugins.
+      - name: Package installers (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          RELEASE_DIR="${GITHUB_WORKSPACE}/${{ steps.tauri-release-dir.outputs.release-dir }}"
+          APP_ARGS=()
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            APP_BUNDLE="$RELEASE_DIR/bundle/macos/HiFiShifter.app"
+            [ -d "$APP_BUNDLE" ] || { echo "ERROR: macOS App not found: $APP_BUNDLE" >&2; exit 1; }
+            APP_ARGS+=(--app-bundle "$APP_BUNDLE")
+            if [ "${{ matrix.cargo_target }}" = "universal-apple-darwin" ]; then
+              # package.sh builds the host architecture's plugins itself; the other slice is
+              # built here, into its own directory, and merged in by --merge-arch.
+              OTHER_TRIPLE="x86_64-apple-darwin"
+              OTHER_DIST="$GITHUB_WORKSPACE/dist-universal-other"
+              bash scripts/vst3/unix/build.sh --stage=bundle --profile=dist --skip-frontend \
+                --target="$OTHER_TRIPLE" --out="$OTHER_DIST"
+              bash scripts/clap/unix/build.sh --stage=bundle --profile=dist --reuse-frontend \
+                --target="$OTHER_TRIPLE" --out="$OTHER_DIST"
+              APP_ARGS+=(--merge-arch "$OTHER_DIST")
+              # The App's SoundTouch dylibs are single-arch -- build.rs writes them to one fixed
+              # source path, so the last build wins. The two per-target output directories are
+              # the authoritative per-architecture sources, and --merge-app-arch lipos those
+              # instead of whatever the bundle happens to hold.
+              APP_ARGS+=(--merge-app-arch "$GITHUB_WORKSPACE/backend/target/aarch64-apple-darwin/dist")
+              APP_ARGS+=(--merge-app-arch "$GITHUB_WORKSPACE/backend/target/x86_64-apple-darwin/dist")
+              # The artifact name is built from HFS_TAG (scripts/plugin/unix/lib.sh); without
+              # this the universal package would be published as "macos-arm64".
+              export HFS_PLATFORM_ARCH=universal
+            fi
+          else
+            APPIMAGE="$(find "$RELEASE_DIR/bundle/appimage" -maxdepth 1 -name '*.AppImage' -print -quit)"
+            [ -f "$APPIMAGE" ] || { echo "ERROR: Linux AppImage not found: $RELEASE_DIR/bundle/appimage" >&2; exit 1; }
+            APP_ARGS+=(--appimage "$APPIMAGE")
+          fi
+          bash scripts/build/unix/package.sh --profile dist --reuse-frontend --no-verify "${APP_ARGS[@]}"
+
+      # [Why the packages are installed and removed here] A .deb or .rpm can be malformed in ways no
+      # static check sees: an unsatisfied dependency, a path the app cannot resolve, a postinst
+      # that fails, a file the package manager refuses to overwrite. Only dpkg and dnf know. The
+      # runner is ephemeral, so installing into / and purging again is the cheapest way to find
+      # out before a user does.
+      - name: Assert Linux package layout
+        if: runner.os == 'Linux' && success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/checks/check-linux-packages.py
+
+          PKG_DIR="$(find dist -maxdepth 1 -type d -name '*-packages' -print -quit)"
+          [ -n "$PKG_DIR" ] || { echo "ERROR: no *-packages directory under dist/" >&2; exit 1; }
+          echo "packages: $PKG_DIR"
+          ls -la "$PKG_DIR"
+
+          FAIL=0
+          ok()  { printf '  ok   %s\n' "$1"; }
+          bad() { printf '  FAIL %s\n' "$1" >&2; FAIL=1; }
+
+          for pkg in hifishifter hifishifter-models hifishifter-vst3 hifishifter-clap; do
+              deb="$(find "$PKG_DIR" -maxdepth 1 -name "${pkg}_*.deb" -print -quit)"
+              rpm="$(find "$PKG_DIR" -maxdepth 1 -name "${pkg}-*.rpm" -print -quit)"
+              if [ -n "$deb" ]; then ok "deb $(basename "$deb")"; else bad "no deb for $pkg"; fi
+              if [ -n "$rpm" ]; then ok "rpm $(basename "$rpm")"; else bad "no rpm for $pkg"; fi
+          done
+
+          WORK="$(mktemp -d)"
+          trap 'rm -rf "$WORK"' EXIT
+          dpkg-deb -x "$PKG_DIR"/hifishifter_*.deb "$WORK/app"
+          dpkg-deb -x "$PKG_DIR"/hifishifter-models_*.deb "$WORK/models"
+          dpkg-deb -x "$PKG_DIR"/hifishifter-vst3_*.deb "$WORK/vst3"
+          dpkg-deb -x "$PKG_DIR"/hifishifter-clap_*.deb "$WORK/clap"
+
+          for path in \
+              "$WORK/app/usr/bin/hifishifter" \
+              "$WORK/app/usr/lib/HiFiShifter/models/models.json" \
+              "$WORK/app/usr/share/applications/hifishifter.desktop" \
+              "$WORK/app/usr/share/mime/packages/hifishifter.xml" \
+              "$WORK/models/usr/share/HiFiShifter/models" \
+              "$WORK/vst3/usr/lib/vst3/HiFiShifter.vst3/Contents/Resources/models/models.json" \
+              "$WORK/clap/usr/lib/clap/HiFiShifter.clap" \
+              "$WORK/clap/usr/lib/clap/HiFiShifter-resources/frontend/plugin.html" ; do
+              if [ -e "$path" ]; then ok "deb payload $path"; else bad "missing from the deb: $path"; fi
+          done
+
+          # The binary must find its private libraries where the package puts them.
+          APP_BIN="$WORK/app/usr/bin/hifishifter"
+          if readelf -d "$APP_BIN" | grep -q 'RUNPATH.*\$ORIGIN/../lib/HiFiShifter'; then
+              ok "RUNPATH covers /usr/lib/HiFiShifter"
+          else
+              bad "the binary does not search /usr/lib/HiFiShifter"
+          fi
+          UNRESOLVED="$(ldd "$APP_BIN" 2>&1 | grep 'not found' || true)"
+          if [ -z "$UNRESOLVED" ]; then ok "every shared library resolves"; else bad "unresolved: $UNRESOLVED"; fi
+          desktop-file-validate "$WORK/app/usr/share/applications/hifishifter.desktop" \
+              || bad "desktop-file-validate rejected the menu entry"
+
+          echo "=== rpm metadata ==="
+          rpm -qpi "$PKG_DIR"/hifishifter-*.rpm || bad "rpm -qpi failed"
+          rpm -qpl "$PKG_DIR"/hifishifter-*.rpm | grep -qx '/usr/bin/hifishifter' \
+              || bad "the rpm does not install /usr/bin/hifishifter"
+          rpm -qpl "$PKG_DIR"/hifishifter-clap-*.rpm | grep -qx '/usr/lib/clap/HiFiShifter.clap' \
+              || bad "the rpm does not install /usr/lib/clap/HiFiShifter.clap"
+          if rpm -qp --requires "$PKG_DIR"/hifishifter-*.rpm | grep -q webkit2gtk4.1; then
+              ok "the rpm depends on webkit2gtk4.1"
+          else
+              bad "the rpm does not depend on webkit2gtk4.1"
+          fi
+
+          [ "$FAIL" -eq 0 ] || { echo "ERROR: the Linux packages are not what they claim to be" >&2; exit 1; }
+          echo "the .deb and .rpm payloads carry the app, the model store and both plug-in formats"
+
+      - name: Install and uninstall Linux packages (Ubuntu)
+        if: runner.os == 'Linux' && success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKG_DIR="$(pwd)/$(find dist -maxdepth 1 -type d -name '*-packages' -print -quit)"
+
+          FAIL=0
+          ok()  { printf '  ok   %s\n' "$1"; }
+          bad() { printf '  FAIL %s\n' "$1" >&2; FAIL=1; }
+
+          echo "=== install ==="
+          sudo apt-get install -y "$PKG_DIR"/hifishifter_*.deb "$PKG_DIR"/hifishifter-models_*.deb \
+              "$PKG_DIR"/hifishifter-vst3_*.deb "$PKG_DIR"/hifishifter-clap_*.deb
+          for path in \
+              /usr/bin/hifishifter \
+              /usr/share/applications/hifishifter.desktop \
+              /usr/share/mime/packages/hifishifter.xml \
+              /usr/lib/vst3/HiFiShifter.vst3 \
+              /usr/lib/clap/HiFiShifter.clap \
+              /usr/lib/clap/HiFiShifter-resources/frontend/plugin.html ; do
+              if [ -e "$path" ]; then ok "installed $path"; else bad "not installed: $path"; fi
+          done
+          if find /usr/share/HiFiShifter/models -name models.json -print -quit | grep -q .; then
+              ok "the shared model store is installed"
+          else
+              bad "the shared model store is missing"
+          fi
+          # [Why the entry is checked] A .desktop file that names a binary the package does not
+          # install is a menu entry that does nothing when clicked.
+          grep -q '^Exec=hifishifter' /usr/share/applications/hifishifter.desktop \
+              || bad "the menu entry does not start the installed binary"
+          dpkg -s hifishifter hifishifter-models hifishifter-vst3 hifishifter-clap >/dev/null \
+              || bad "a package is not registered with dpkg"
+
+          # User data that no package may touch.
+          mkdir -p "$HOME/.config/HiFiShifter" "$HOME/.local/share/HiFiShifter/models-user"
+          printf '{}\n' >"$HOME/.config/HiFiShifter/settings.json"
+          printf 'mine\n' >"$HOME/.local/share/HiFiShifter/models-user/mine.onnx"
+
+          echo "=== purge ==="
+          sudo apt-get purge -y hifishifter hifishifter-models hifishifter-vst3 hifishifter-clap
+          for path in \
+              /usr/bin/hifishifter \
+              /usr/share/applications/hifishifter.desktop \
+              /usr/lib/vst3/HiFiShifter.vst3 \
+              /usr/lib/clap/HiFiShifter.clap \
+              /usr/share/HiFiShifter/models ; do
+              if [ -e "$path" ]; then bad "still there after purging: $path"; else ok "removed $path"; fi
+          done
+          for path in "$HOME/.config/HiFiShifter/settings.json" "$HOME/.local/share/HiFiShifter/models-user/mine.onnx"; do
+              if [ -e "$path" ]; then ok "kept $path"; else bad "removed user data: $path"; fi
+          done
+
+          [ "$FAIL" -eq 0 ] || { echo "ERROR: the Linux packages do not install/uninstall what they claim" >&2; exit 1; }
+          echo "the .deb packages install, register, and purge cleanly, and never touch user data"
+
+      # [Why a container] Fedora spells the dependencies differently from Debian, and "dnf install"
+      # is the only thing that can prove the rpm overrides are right. A container keeps the
+      # runner's Ubuntu untouched.
+      - name: Install and uninstall Linux packages (Fedora)
+        if: runner.os == 'Linux' && success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKG_DIR="$(pwd)/$(find dist -maxdepth 1 -type d -name '*-packages' -print -quit)"
+          docker run --rm -v "$PKG_DIR:/packages:ro" fedora:41 bash -euxo pipefail -c '
+            dnf install -y --setopt=install_weak_deps=False /packages/*.rpm
+            test -x /usr/bin/hifishifter
+            test -f /usr/share/applications/hifishifter.desktop
+            test -d /usr/lib/vst3/HiFiShifter.vst3
+            test -x /usr/lib/clap/HiFiShifter.clap
+            test -f /usr/lib/clap/HiFiShifter-resources/frontend/plugin.html
+            test -n "$(find /usr/share/HiFiShifter/models -name models.json -print -quit)"
+            rpm -q hifishifter hifishifter-models hifishifter-vst3 hifishifter-clap
+
+            mkdir -p /root/.config/HiFiShifter /root/.local/share/HiFiShifter/models-user
+            printf "{}\n" > /root/.config/HiFiShifter/settings.json
+            printf "mine\n" > /root/.local/share/HiFiShifter/models-user/mine.onnx
+
+            dnf remove -y hifishifter hifishifter-models hifishifter-vst3 hifishifter-clap
+            test ! -e /usr/bin/hifishifter
+            test ! -e /usr/lib/clap/HiFiShifter.clap
+            test -f /root/.config/HiFiShifter/settings.json
+            test -f /root/.local/share/HiFiShifter/models-user/mine.onnx
+          '
+
+      # [Why the portable bundle is round-tripped too] It is the only path for a user whose
+      # distribution has neither deb nor rpm, and it is the part that used to be a 900-line
+      # wizard. It has to work with the real payload, in a throwaway HOME, both ways.
+      - name: Run the portable installer round trip
+        if: runner.os == 'Linux' && success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          # [Why the bundle is looked up inside -packages] The tarball is part of the same
+          # directory the .deb/.rpm files are in -- it is one distribution, not two.
+          PKG_DIR="$(find dist -maxdepth 1 -type d -name '*-packages' -print -quit)"
+          [ -n "$PKG_DIR" ] || { echo "ERROR: no *-packages directory under dist/" >&2; exit 1; }
+          TARBALL="$(find "$PKG_DIR" -maxdepth 1 -name '*-portable.tar.xz' -print -quit)"
+          [ -n "$TARBALL" ] || { echo "ERROR: no *-portable.tar.xz under $PKG_DIR" >&2; exit 1; }
+          echo "portable bundle: $TARBALL ($(du -h "$TARBALL" | cut -f1))"
+
+          WORK="$(mktemp -d)"
+          trap 'rm -rf "$WORK"' EXIT
+          tar -C "$WORK" -xJf "$TARBALL"
+          export HOME="$WORK/home"
+          export XDG_DATA_HOME="$HOME/.local/share"
+          export XDG_CONFIG_HOME="$HOME/.config"
+          export XDG_CACHE_HOME="$HOME/.cache"
+          mkdir -p "$HOME" "$XDG_CONFIG_HOME/HiFiShifter" "$XDG_DATA_HOME/HiFiShifter/models-user"
+          printf '{}\n' >"$XDG_CONFIG_HOME/HiFiShifter/settings.json"
+          printf 'mine\n' >"$XDG_DATA_HOME/HiFiShifter/models-user/mine.onnx"
+
+          FAIL=0
+          ok()  { printf '  ok   %s\n' "$1"; }
+          bad() { printf '  FAIL %s\n' "$1" >&2; FAIL=1; }
+
+          echo "=== install (unattended) ==="
+          ( cd "$WORK" && ./install-user.sh --yes )
+          for path in \
+              "$HOME/.local/lib/hifishifter/HiFiShifter.AppImage" \
+              "$HOME/.local/bin/hifishifter" \
+              "$HOME/.local/bin/hifishifter-uninstall" \
+              "$HOME/.vst3/HiFiShifter.vst3" \
+              "$HOME/.clap/HiFiShifter.clap" \
+              "$HOME/.clap/HiFiShifter-resources" \
+              "$XDG_DATA_HOME/HiFiShifter/install-manifest" \
+              "$XDG_DATA_HOME/applications/hifishifter.desktop" \
+              "$XDG_DATA_HOME/mime/packages/hifishifter.xml" ; do
+              if [ -e "$path" ]; then ok "installed $path"; else bad "not installed: $path"; fi
+          done
+          if find "$XDG_DATA_HOME/HiFiShifter/models" -name models.json -print -quit | grep -q .; then
+              ok "the portable bundle installs the shared weights"
+          else
+              bad "the portable bundle did not install the shared weights"
+          fi
+          grep -q '^Exec="' "$XDG_DATA_HOME/applications/hifishifter.desktop" \
+              || bad "the menu entry does not point at the launcher"
+
+          echo "=== uninstall ==="
+          "$HOME/.local/bin/hifishifter-uninstall" --yes
+          for path in \
+              "$HOME/.local/lib/hifishifter" \
+              "$HOME/.local/bin/hifishifter" \
+              "$HOME/.vst3/HiFiShifter.vst3" \
+              "$HOME/.clap/HiFiShifter.clap" \
+              "$XDG_DATA_HOME/HiFiShifter/models" \
+              "$XDG_DATA_HOME/HiFiShifter/install-manifest" ; do
+              if [ -e "$path" ]; then bad "still there after uninstalling: $path"; else ok "removed $path"; fi
+          done
+          for path in "$XDG_CONFIG_HOME/HiFiShifter/settings.json" "$XDG_DATA_HOME/HiFiShifter/models-user/mine.onnx"; do
+              if [ -e "$path" ]; then ok "kept $path"; else bad "removed user data: $path"; fi
+          done
+
+          [ "$FAIL" -eq 0 ] || { echo "ERROR: the portable bundle does not install/uninstall what it claims" >&2; exit 1; }
+          echo "the portable bundle installs, offers a menu entry, and uninstalls cleanly"
+
+      # [Why the wizard is asserted at runtime and not only in a static gate] The static gate
+      # reads the generator's output; only Installer can prove that the product archive is
+      # installable, that the choices page really offers what it claims, and that the
+      # uninstaller removes the same files the installer wrote. The runner is ephemeral, so
+      # installing into / and removing again is the cheapest way to find out before a user does.
+      - name: Assert macOS pkg layout and round trip
+        if: runner.os == 'macOS' && success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKG="$(find dist -maxdepth 1 -name '*-unified.pkg' -print -quit)"
+          UNINSTALLER="$(find dist -maxdepth 1 -name '*-uninstaller.pkg' -print -quit)"
+          [ -n "$PKG" ] || { echo "ERROR: no *-unified.pkg under dist/" >&2; exit 1; }
+          [ -n "$UNINSTALLER" ] || { echo "ERROR: no *-uninstaller.pkg under dist/" >&2; exit 1; }
+          echo "installer:   $PKG"
+          echo "uninstaller: $UNINSTALLER"
+
+          WORK="$(mktemp -d)"
+          trap 'rm -rf "$WORK"' EXIT
+          pkgutil --expand-full "$PKG" "$WORK/unified"
+          pkgutil --expand-full "$UNINSTALLER" "$WORK/uninstaller"
+          echo "=== expanded product archive ==="
+          find "$WORK/unified" -maxdepth 2 | sort
+
+          # The wizard gate is registered in scripts/checks/run-static-gates.ps1, which is a
+          # local discipline (see this file's header). Running it here too costs about a second
+          # and makes the wiring rules -- package.sh builds what the Distribution references,
+          # the uninstaller removes what the app writes -- enforced by CI as well.
+          python3 scripts/checks/check-macos-pkg.py
+
+          FAIL=0
+          ok()  { printf '  ok   %s\n' "$1"; }
+          bad() { printf '  FAIL %s\n' "$1" >&2; FAIL=1; }
+
+          DIST="$(find "$WORK/unified" -name Distribution -print -quit)"
+          [ -f "$DIST" ] || { echo "ERROR: the pkg has no Distribution; it is a bare component package" >&2; exit 1; }
+
+          # [Why the rules live in the static gate] productbuild re-serializes the Distribution
+          # -- attributes come back reordered and installKBytes is added -- so a regex here
+          # would describe the generator instead of the artifact, and would break the day the
+          # order changes. The gate's own parser is pointed at the packaged file.
+          python3 scripts/checks/check-macos-pkg.py --distribution "$DIST" --kind=install \
+              || bad "the packaged Distribution does not offer the wizard it claims"
+
+          # Localized pages: four languages, plus the English fallback at the resource root.
+          for lang in ja ko zh-Hans zh-Hant; do
+              for page in welcome readme conclusion; do
+                  if [ -n "$(find "$WORK/unified" -path "*/$lang.lproj/$page.html" -print -quit)" ]; then
+                      ok "$lang/$page.html"
+                  else
+                      bad "$lang/$page.html missing (the wizard would show English)"
+                  fi
+              done
+              if [ -n "$(find "$WORK/unified" -path "*/$lang.lproj/Localizable.strings" -print -quit)" ]; then
+                  ok "$lang/Localizable.strings"
+              else
+                  bad "$lang/Localizable.strings missing (choice titles stay English)"
+              fi
+          done
+
+          # The payload has to carry all four choices' content, plus the uninstaller copy that
+          # survives deleting the download.
+          for path in \
+              "Applications/HiFiShifter.app/Contents/MacOS/HiFiShifter" \
+              "Library/Audio/Plug-Ins/VST3/HiFiShifter.vst3/Contents/MacOS/HiFiShifter" \
+              "Library/Audio/Plug-Ins/CLAP/HiFiShifter.clap/Contents/MacOS/HiFiShifter" \
+              "Library/Application Support/HiFiShifter/Uninstall HiFiShifter.pkg" \
+              "Library/Application Support/HiFiShifter/LICENSE" ; do
+              if [ -n "$(find "$WORK/unified" -path "*/$path" -print -quit)" ]; then
+                  ok "payload $path"
+              else
+                  bad "payload $path missing"
+              fi
+          done
+          if [ -n "$(find "$WORK/unified" -path "*/Library/Application Support/HiFiShifter/models/*/models.json" -print -quit)" ]; then
+              ok "the shared model store carries its manifest"
+          else
+              bad "the shared model store has no models.json"
+          fi
+
+          UDIST="$(find "$WORK/uninstaller" -name Distribution -print -quit)"
+          [ -f "$UDIST" ] || { echo "ERROR: the uninstaller is not a product archive" >&2; exit 1; }
+          python3 scripts/checks/check-macos-pkg.py --distribution "$UDIST" --kind=uninstall \
+              || bad "the packaged uninstaller is not the one this repository describes"
+
+          # ── Round trip ──────────────────────────────────────────────────
+          echo "=== install ==="
+          sudo installer -allowUntrusted -pkg "$PKG" -target / -verbose
+          for path in \
+              "/Applications/HiFiShifter.app" \
+              "/Library/Audio/Plug-Ins/VST3/HiFiShifter.vst3" \
+              "/Library/Audio/Plug-Ins/CLAP/HiFiShifter.clap" \
+              "/Library/Application Support/HiFiShifter/Uninstall HiFiShifter.pkg" \
+              "/Library/Application Support/HiFiShifter/models" ; do
+              if [ -e "$path" ]; then ok "installed $path"; else bad "not installed: $path"; fi
+          done
+          # [Why this diagnostic] A receipt without the App at /Applications is what a relocatable
+          # bundle looks like: Installer "upgraded" a copy it found elsewhere on disk instead of
+          # writing the payload path. Printing where the copies are turns that into evidence
+          # instead of a guess the next time this goes red.
+          if [ ! -e "/Applications/HiFiShifter.app" ]; then
+              echo "--- /Applications (first 20) ---" >&2
+              ls -la /Applications | head -20 >&2 || true
+              echo "--- copies Spotlight knows about ---" >&2
+              mdfind -name HiFiShifter.app 2>/dev/null | head -20 >&2 || true
+              echo "--- what Installer itself said ---" >&2
+              grep -i -m 10 -e relocat -e 'HiFiShifter.app' /var/log/install.log >&2 || true
+          fi
+          codesign --verify --deep --strict "/Applications/HiFiShifter.app" || bad "the installed app lost its signature"
+          # [Why --pkgs=PATTERN and not "pkgutil --pkgs | grep -q"] grep exits on the first
+          # match, and with `set -o pipefail` the resulting SIGPIPE in pkgutil would turn a
+          # present receipt into "no receipt".
+          for id in com.arounder.hifishifter.app com.arounder.hifishifter.models com.arounder.hifishifter.vst3 com.arounder.hifishifter.clap; do
+              if [ -n "$(pkgutil --pkgs="^$id$")" ]; then ok "receipt $id"; else bad "no receipt for $id"; fi
+          done
+
+          echo "=== uninstall ==="
+          sudo installer -allowUntrusted -pkg "$UNINSTALLER" -target / -verbose
+          for path in \
+              "/Applications/HiFiShifter.app" \
+              "/Library/Audio/Plug-Ins/VST3/HiFiShifter.vst3" \
+              "/Library/Audio/Plug-Ins/CLAP/HiFiShifter.clap" \
+              "/Library/Application Support/HiFiShifter" ; do
+              if [ -e "$path" ]; then bad "still there after uninstalling: $path"; else ok "removed $path"; fi
+          done
+          for id in com.arounder.hifishifter.app com.arounder.hifishifter.models com.arounder.hifishifter.vst3 com.arounder.hifishifter.clap; do
+              if [ -n "$(pkgutil --pkgs="^$id$")" ]; then bad "receipt still present: $id"; else ok "receipt forgotten: $id"; fi
+          done
+
+          [ "$FAIL" -eq 0 ] || { echo "ERROR: the macOS pkg is not the wizard it claims to be" >&2; exit 1; }
+          echo "the product archive installs, offers choices, is localized, and uninstalls cleanly"
+
+      # [Why this is a runtime assertion and not a static gate] lipo's output is the only
+      # evidence that a file carries both slices; reading the sources cannot produce it.
+      # Everything the merge could not repair shows up here instead of on a user's Intel Mac,
+      # where the symptom is "dyld: Library not loaded" with no log that explains it.
+      - name: Assert universal Mach-O
+        if: runner.os == 'macOS' && matrix.cargo_target == 'universal-apple-darwin' && success()
+        shell: bash
+        run: |
+          # No `set -e`: every offending file must be reported, not just the first one.
+          set -uo pipefail
+          APP="${GITHUB_WORKSPACE}/${{ steps.tauri-release-dir.outputs.release-dir }}/bundle/macos/HiFiShifter.app"
+          DIST="$GITHUB_WORKSPACE/dist"
+          FAIL=0
+
+          # lipo prints a space-separated list; sorting makes the comparison independent of the
+          # order the slices happen to be stored in.
+          archs_of() { lipo -archs "$1" 2>/dev/null | tr ' ' '\n' | sed '/^$/d' | sort | tr '\n' ' ' | sed 's/ $//'; }
+
+          expect_archs() { # <file> <expected, sorted>
+              local target="$1" want="$2" got
+              got="$(archs_of "$target")"
+              if [ "$got" = "$want" ]; then
+                  printf '  ok   %-14s %s\n' "$got" "$target"
+              else
+                  printf '  FAIL %-14s %s (expected %s)\n' "$got" "$target" "$want" >&2
+                  FAIL=1
+              fi
+          }
+
+          # Dylibs that exist for ONE architecture only. The x86_64 slice links ort-tract, so it
+          # has neither onnxruntime nor dawn; dyld resolves nothing the current slice does not
+          # reference, so the arm64 copies are harmless there. They appear in the App's
+          # Resources/macos and in each plugin bundle's Frameworks, because hfs_runtime_deps
+          # stages them for arm64 only.
+          ARCH_EXCLUSIVE="libonnxruntime.dylib libwebgpu_dawn.dylib"
+
+          is_arch_exclusive() {
+              local name candidate
+              name="$(basename "$1")"
+              for candidate in $ARCH_EXCLUSIVE; do
+                  [ "$name" = "$candidate" ] && return 0
+              done
+              return 1
+          }
+
+          # <dir>: every Mach-O inside carries both slices, except the arch-exclusive dylibs,
+          # which must carry exactly arm64.
+          check_tree() {
+              local dir="$1" f
+              while IFS= read -r -d '' f; do
+                  file -b "$f" | grep -q 'Mach-O' || continue
+                  if is_arch_exclusive "$f"; then
+                      expect_archs "$f" "arm64"
+                  else
+                      expect_archs "$f" "arm64 x86_64"
+                  fi
+              done < <(find "$dir" -type f -print0)
+          }
+
+          [ -d "$APP" ] || { echo "ERROR: $APP not found" >&2; exit 1; }
+          echo "=== $APP ==="
+          check_tree "$APP"
+
+          # The arm64 slice must actually have its ORT dylibs: an App without them starts fine
+          # and then fails on the first inference on Apple Silicon.
+          if ! find "$APP/Contents/Resources/macos" -name '*.dylib' -print -quit 2>/dev/null | grep -q .; then
+              echo "  FAIL no ORT dylib under Contents/Resources/macos (stage_ort_macos_dylibs produced nothing)" >&2
+              FAIL=1
+          fi
+
+          # The x86_64 slice must not reference onnxruntime. Written as `if`, not as
+          # "cmd | grep -q X && exit 1": under `set -e` a non-matching grep makes the whole
+          # AND-list return 1, so the step would go red exactly when the rule holds.
+          if otool -arch x86_64 -L "$APP/Contents/MacOS/HiFiShifter" | grep -q onnxruntime; then
+              echo "  FAIL the x86_64 slice references onnxruntime; it must use tract only" >&2
+              FAIL=1
+          fi
+
+          # lipo invalidates signatures, so this is the only proof that the re-sign took.
+          codesign --verify --deep --strict "$APP" || FAIL=1
+
+          for bundle in "$DIST/HiFiShifter.vst3" "$DIST/clap/HiFiShifter.clap"; do
+              if [ ! -d "$bundle" ]; then echo "  FAIL missing $bundle" >&2; FAIL=1; continue; fi
+              echo "=== $bundle ==="
+              check_tree "$bundle"
+              codesign --verify --deep --strict "$bundle" || FAIL=1
+          done
+
+          if [ "$FAIL" -ne 0 ]; then
+              echo "ERROR: the package is not universal (see the FAIL lines above)" >&2
+              exit 1
+          fi
+          echo "every Mach-O carries both slices, or is on the arm64-only list"
+
+      # ── Artifact naming ───────────────────────────────────────────────
+
+      - name: Determine bundles artifact name (non-Windows)
+        if: runner.os != 'Windows'
+        id: artifact-name-nonwindows
+        run: |
+          $prod = 'HiFiShifter'
+          $ver = '0.0.0'
+          $conf = 'backend/src-tauri/tauri.conf.json'
+          if (Test-Path $conf) {
+            try {
+              $j = Get-Content $conf -Raw | ConvertFrom-Json -ErrorAction Stop
+              if ($j.productName) { $prod = $j.productName }
+              if ($j.package -and $j.package.version) { $ver = $j.package.version }
+              elseif ($j.version) { $ver = $j.version }
+            } catch { throw "Cannot read the version from ${conf} (missing or broken JSON): $_" }
+          } else {
+            throw "Cannot read the version from ${conf} (file missing)"
+          }
+          $prodSafe = ($prod -replace '["\\/:*?<>|]', '') -replace '\s+', '_'
+          $verSafe = ($ver -replace '["\\/:*?<>|]', '') -replace '^v', ''
+          # [Why the suffix depends on the OS] Both platforms used to ship one "unified"
+          # installer. Linux now ships a directory of packages, and a name that says "unified"
+          # would promise a single file that no longer exists.
+          $suffix = if ($env:RUNNER_OS -eq 'Linux') { 'packages' } else { 'unified' }
+          $artifactName = "${prodSafe}_v${verSafe}_${{ matrix.name }}-$suffix"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "artifact-name=$artifactName"
+        shell: pwsh
+
+      - name: Determine Windows installer artifact name
+        if: runner.os == 'Windows'
+        id: artifact-name-win-installer
+        run: |
+          $prod = 'HiFiShifter'
+          $ver = '0.0.0'
+          $conf = 'backend/src-tauri/tauri.conf.json'
+          if (Test-Path $conf) {
+            try {
+              $j = Get-Content $conf -Raw | ConvertFrom-Json -ErrorAction Stop
+              if ($j.productName) { $prod = $j.productName }
+              if ($j.package -and $j.package.version) { $ver = $j.package.version }
+              elseif ($j.version) { $ver = $j.version }
+            } catch { throw "Cannot read the version from ${conf} (missing or broken JSON): $_" }
+          } else {
+            throw "Cannot read the version from ${conf} (file missing)"
+          }
+          $prodSafe = ($prod -replace '["\\/:*?<>|]', '') -replace '\s+', '_'
+          $verSafe = ($ver -replace '["\\/:*?<>|]', '') -replace '^v', ''
+          if ($env:RUNNER_ARCH -eq 'ARM64') {
+            $arch = 'arm64'
+          } else {
+            $arch = 'x86_64'
+          }
+          $artifactName = "${prodSafe}_v${verSafe}_windows-${arch}-installer"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "artifact-name=$artifactName"
+        shell: pwsh
+
+      - name: Determine Windows portable artifact name
+        if: runner.os == 'Windows'
+        id: artifact-name-win-portable
+        run: |
+          $prod = 'HiFiShifter'
+          $ver = '0.0.0'
+          $conf = 'backend/src-tauri/tauri.conf.json'
+          if (Test-Path $conf) {
+            try {
+              $j = Get-Content $conf -Raw | ConvertFrom-Json -ErrorAction Stop
+              if ($j.productName) { $prod = $j.productName }
+              if ($j.package -and $j.package.version) { $ver = $j.package.version }
+              elseif ($j.version) { $ver = $j.version }
+            } catch { throw "Cannot read the version from ${conf} (missing or broken JSON): $_" }
+          } else {
+            throw "Cannot read the version from ${conf} (file missing)"
+          }
+          $prodSafe = ($prod -replace '["\\/:*?<>|]', '') -replace '\s+', '_'
+          $verSafe = ($ver -replace '["\\/:*?<>|]', '') -replace '^v', ''
+          if ($env:RUNNER_ARCH -eq 'ARM64') {
+            $arch = 'arm64'
+          } else {
+            $arch = 'x86_64'
+          }
+          $artifactName = "${prodSafe}_v${verSafe}_windows-${arch}-portable"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "artifact-name=$artifactName"
+        shell: pwsh
+
+      # ── Upload artifacts ───────────────────────────────────────────────
+
+      - name: Upload installer (Windows x86_64, merged)
+        if: runner.os == 'Windows' && matrix.cargo_target == 'x86_64-pc-windows-msvc'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.artifact-name-win-installer.outputs.artifact-name }}
+          # Only one installer is uploaded: this is the enforcement point of "Windows has
+          # exactly one deliverable form".
+          path: |
+            dist/*-setup.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload installer (Windows arm64, app only)
+        if: runner.os == 'Windows' && matrix.cargo_target != 'x86_64-pc-windows-msvc'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.artifact-name-win-installer.outputs.artifact-name }}
+          path: |
+            ${{ steps.tauri-release-dir.outputs.release-dir }}/bundle/nsis/*-setup.exe
+            ${{ steps.tauri-release-dir.outputs.release-dir }}/bundle/nsis/LICENSE
+          if-no-files-found: error
+
+      - name: Upload portable (Windows x86_64)
+        if: runner.os == 'Windows' && matrix.cargo_target == 'x86_64-pc-windows-msvc'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.artifact-name-win-portable.outputs.artifact-name }}
+          path: |
+            dist/*portable*.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload unified package (macOS)
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.artifact-name-nonwindows.outputs.artifact-name }}
+          # package.sh's naming literal is
+          # `HiFiShifter_v<version>_<os>-<arch>-unified.pkg` — note the **underscore**
+          # before `<os>-<arch>` (the tag is appended to the version, not hyphenated onto it).
+          # macOS also ships the uninstaller: a .pkg that only removes things is the one file a
+          # user cannot find anywhere else once the download is gone.
+          path: |
+            dist/HiFiShifter_*_${{ matrix.name }}-unified.*
+            dist/HiFiShifter_*_${{ matrix.name }}-uninstaller.*
+          if-no-files-found: error
+
+      - name: Upload Linux packages
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.artifact-name-nonwindows.outputs.artifact-name }}
+          # One directory per leg: four .deb + four .rpm, the portable AppImage, the portable
+          # bundle and SHA256SUMS. The **underscore** before `<os>-<arch>` is package.sh's.
+          path: |
+            dist/HiFiShifter_*_${{ matrix.name }}-packages/**
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Dump diagnostics on failure (Linux)
         if: runner.os == 'Linux' && failure()
         run: |
           set -euxo pipefail
           echo "==== Linux env ===="
           uname -a || true
           ldd --version || true
-          echo "==== Generated AppImage WebKit config ===="
-          cat backend/src-tauri/tauri.linux.conf.json || true
           echo "==== Candidate bundle dirs ===="
-          find backend/src-tauri/target -maxdepth 6 -type d | grep -E 'bundle/appimage|bundle/appimage_deb|bundle' || true
-          echo "==== Candidate logs/files ===="
-          find backend/src-tauri/target -maxdepth 8 -type f | grep -E 'linuxdeploy|appimage|\.desktop|\.log$' || true
+          find backend/target -maxdepth 6 -type d | grep -E 'bundle/appimage|bundle/appimage_deb|bundle' || true
+          echo "==== AppDir libraries (host-owned must be absent) ===="
+          for d in backend/target/*/dist/bundle/appimage/HiFiShifter.AppDir backend/target/dist/bundle/appimage/HiFiShifter.AppDir; do
+            [ -d "$d/usr/lib" ] || continue
+            echo "-- $d"
+            ls "$d/usr/lib" | grep -E 'webkit|javascriptcore|gst|icu|wayland|xkbcommon|libEGL|libGLES|libgbm|libdrm' || echo "   (none)"
+          done
         shell: bash
-
-      - name: Determine bundles artifact name (non-Windows)
-        if: runner.os != 'Windows'
-        id: determine-non-windows-bundles-name
-        run: |
-          $prod = 'HiFiShifter'
-          $ver = '0.0.0'
-          $conf = 'backend/src-tauri/tauri.conf.json'
-          if (Test-Path $conf) {
-            try {
-              $j = Get-Content $conf -Raw | ConvertFrom-Json -ErrorAction Stop
-              if ($j.productName) { $prod = $j.productName }
-              if ($j.version) { $ver = $j.version }
-              if ($j.package) {
-                if (-not $j.productName -and $j.package.productName) { $prod = $j.package.productName }
-                if (-not $j.productName -and -not $j.package.productName -and $j.package.name) { $prod = $j.package.name }
-                if (-not $j.version -and $j.package.version) { $ver = $j.package.version }
-              }
-            } catch { }
-          }
-
-          $prod = $prod -replace '["\\/:*?<>|]', ''
-          $ver = $ver -replace '["\\/:*?<>|]', ''
-          $prodSafe = $prod -replace '\s+', '_'
-          $verSafe = $ver -replace '^v', ''
-
-          $artifactName = "${prodSafe}_v${verSafe}_${{ matrix.name }}-bundles"
-          Add-Content -Path $env:GITHUB_OUTPUT -Value "artifact-name=$artifactName"
-        shell: pwsh
-
-      - name: Upload AppImage artifact (Linux)
-        if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.determine-non-windows-bundles-name.outputs.artifact-name }}
-          path: |
-            backend/src-tauri/target/${{ matrix.cargo_target }}/release/bundle/appimage/*.AppImage
-          if-no-files-found: error
-
-      - name: Upload DMG artifact (macOS)
-        if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.determine-non-windows-bundles-name.outputs.artifact-name }}
-          path: |
-            backend/src-tauri/target/${{ matrix.cargo_target }}/release/bundle/dmg/*.dmg
-          if-no-files-found: error
-
-      - name: Determine Windows installer artifact name
-        if: runner.os == 'Windows'
-        id: determine-windows-installer-name
-        run: |
-          $prod = 'HiFiShifter'
-          $ver = '0.0.0'
-          $conf = 'backend/src-tauri/tauri.conf.json'
-          if (Test-Path $conf) {
-            try {
-              $j = Get-Content $conf -Raw | ConvertFrom-Json -ErrorAction Stop
-              if ($j.productName) { $prod = $j.productName }
-              if ($j.version) { $ver = $j.version }
-              if ($j.package) {
-                if (-not $j.productName -and $j.package.productName) { $prod = $j.package.productName }
-                if (-not $j.productName -and -not $j.package.productName -and $j.package.name) { $prod = $j.package.name }
-                if (-not $j.version -and $j.package.version) { $ver = $j.package.version }
-              }
-            } catch { }
-          }
-
-          $prod = $prod -replace '["\\/:*?<>|]', ''
-          $ver = $ver -replace '["\\/:*?<>|]', ''
-          $prodSafe = $prod -replace '\s+', '_'
-          $verSafe = $ver -replace '^v', ''
-
-          if ($env:RUNNER_ARCH -eq 'ARM64') {
-            $arch = 'arm64'
-          } else {
-            $arch = 'x86_64'
-          }
-
-          $artifactName = "${prodSafe}_v${verSafe}_windows-${arch}-installer"
-          Add-Content -Path $env:GITHUB_OUTPUT -Value "artifact-name=$artifactName"
-        shell: pwsh
-
-      - name: Upload installer package (Windows)
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.determine-windows-installer-name.outputs.artifact-name }}
-          path: |
-            backend/src-tauri/target/${{ matrix.cargo_target }}/release/bundle/nsis/*-setup.exe
-          if-no-files-found: error
-
-      - name: Create portable ZIP (Windows)
-        if: runner.os == 'Windows'
-        working-directory: ${{ github.workspace }}
-        run: |
-          pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .\scripts\pack-portable.ps1 -SkipBuild
-        shell: pwsh
-
-      - name: Determine Windows portable artifact name
-        if: runner.os == 'Windows'
-        id: determine-windows-portable-name
-        run: |
-          $prod = 'HiFiShifter'
-          $ver = '0.0.0'
-          $conf = 'backend/src-tauri/tauri.conf.json'
-          if (Test-Path $conf) {
-            try {
-              $j = Get-Content $conf -Raw | ConvertFrom-Json -ErrorAction Stop
-              if ($j.productName) { $prod = $j.productName }
-              if ($j.version) { $ver = $j.version }
-              if ($j.package) {
-                if (-not $j.productName -and $j.package.productName) { $prod = $j.package.productName }
-                if (-not $j.productName -and -not $j.package.productName -and $j.package.name) { $prod = $j.package.name }
-                if (-not $j.version -and $j.package.version) { $ver = $j.package.version }
-              }
-            } catch { }
-          }
-
-          $prod = $prod -replace '["\\/:*?<>|]', ''
-          $ver = $ver -replace '["\\/:*?<>|]', ''
-          $prodSafe = $prod -replace '\s+', '_'
-          $verSafe = $ver -replace '^v', ''
-
-          if ($env:RUNNER_ARCH -eq 'ARM64') {
-            $arch = 'arm64'
-          } else {
-            $arch = 'x86_64'
-          }
-
-          $artifactName = "${prodSafe}_v${verSafe}_windows-${arch}-portable"
-          Add-Content -Path $env:GITHUB_OUTPUT -Value "artifact-name=$artifactName"
-        shell: pwsh
-
-      - name: Upload portable ZIP (Windows)
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.determine-windows-portable-name.outputs.artifact-name }}
-          path: |
-            dist/*portable-win-*.zip
-          if-no-files-found: warn

@@ -1,0 +1,1467 @@
+{
+  "script": [
+    {
+      "files": {
+        "empty.wav": {
+          "wav": "empty16.wav"
+        },
+        "ext.wav": {
+          "wav": "ext24.wav"
+        },
+        "fake.wav": {
+          "wav": "fake16.wav"
+        },
+        "float.wav": {
+          "wav": "truef32.wav"
+        },
+        "junk.wav": {
+          "text": "not a wave file"
+        },
+        "mono.wav": {
+          "wav": "mono16.wav"
+        },
+        "movie.mp4": {
+          "text": "not a movie"
+        },
+        "three.wav": {
+          "wav": "three16.wav"
+        },
+        "true.wav": {
+          "wav": "true16.wav"
+        }
+      },
+      "op": "files"
+    },
+    {
+      "op": "add"
+    },
+    {
+      "lengthSec": 0.001,
+      "name": "Blank",
+      "op": "add",
+      "startSec": -3.0,
+      "trackId": "track_ref"
+    },
+    {
+      "name": "Fresh track",
+      "op": "add",
+      "startSec": 2.0,
+      "trackId": "track_new"
+    },
+    {
+      "lengthSec": 2.0,
+      "name": "Mono",
+      "op": "add",
+      "sourcePath": "<media>/mono.wav",
+      "startSec": 1.0,
+      "trackId": "track_ref"
+    },
+    {
+      "lengthSec": 1.0,
+      "name": "Fake",
+      "op": "add",
+      "sourcePath": "<media>/fake.wav",
+      "startSec": 4.0,
+      "trackId": "track_ref"
+    },
+    {
+      "lengthSec": 1.0,
+      "name": "True",
+      "op": "add",
+      "sourcePath": "<media>/true.wav",
+      "startSec": 5.0
+    },
+    {
+      "lengthSec": 1.0,
+      "name": "Fake again",
+      "op": "add",
+      "sourcePath": "<media>/fake.wav",
+      "startSec": 7.0,
+      "trackId": "track_ref"
+    },
+    {
+      "lengthSec": 1.0,
+      "name": "Missing",
+      "op": "add",
+      "sourcePath": "<media>/nope.wav"
+    },
+    {
+      "lengthSec": 1.0,
+      "name": "Junk",
+      "op": "add",
+      "sourcePath": "<media>/junk.wav"
+    },
+    {
+      "lengthSec": 1.0,
+      "name": "Movie",
+      "op": "add",
+      "sourcePath": "<media>/movie.mp4"
+    },
+    {
+      "lengthSec": 1.0,
+      "name": "Blank path",
+      "op": "add",
+      "sourcePath": "  "
+    },
+    {
+      "channelMode": "off",
+      "loopNewClips": true,
+      "op": "policy"
+    },
+    {
+      "name": "Fake off",
+      "op": "add",
+      "sourcePath": "<media>/fake.wav",
+      "startSec": 9.0
+    },
+    {
+      "channelMode": "alwaysMono",
+      "loopNewClips": false,
+      "op": "policy"
+    },
+    {
+      "name": "True always",
+      "op": "add",
+      "sourcePath": "<media>/true.wav",
+      "startSec": 9.5
+    },
+    {
+      "channelMode": "smart",
+      "op": "policy"
+    },
+    {
+      "audioPath": "<media>/ext.wav",
+      "op": "import"
+    },
+    {
+      "audioPath": "<media>/three.wav",
+      "op": "import",
+      "startSec": 12.0,
+      "trackId": "track_ref"
+    },
+    {
+      "audioPath": "<media>/float.wav",
+      "op": "import",
+      "startSec": 3.0,
+      "trackId": null
+    },
+    {
+      "audioPath": "<media>/fake.wav",
+      "op": "import",
+      "startSec": -1.0,
+      "trackId": "track_ref"
+    },
+    {
+      "audioPath": "<media>/empty.wav",
+      "op": "import",
+      "startSec": 20.0
+    },
+    {
+      "audioPath": "<media>/junk.wav",
+      "op": "import"
+    },
+    {
+      "audioPath": "<media>/movie.mp4",
+      "op": "import"
+    },
+    {
+      "audioPath": "<media>/gone.wav",
+      "op": "import",
+      "trackId": "track_ref"
+    },
+    {
+      "op": "bulk",
+      "payload": {
+        "selectCreatedClips": true,
+        "templates": []
+      }
+    },
+    {
+      "op": "bulk",
+      "payload": {
+        "selectCreatedClips": true,
+        "templates": [
+          {
+            "clipGain": 0.25,
+            "fadeInDir": null,
+            "fadeInSec": 0.2,
+            "fadeInShape": null,
+            "fadeOutDir": null,
+            "fadeOutSec": null,
+            "fadeOutShape": null,
+            "gain": 0.5,
+            "lengthSec": 1.5,
+            "linkedParams": null,
+            "muted": true,
+            "name": "Copy",
+            "playbackRate": null,
+            "reversed": null,
+            "sourceClipId": "clip#4",
+            "sourceEndSec": null,
+            "sourcePath": null,
+            "sourceStartSec": null,
+            "startSec": 30.0,
+            "trackId": "track_ref"
+          },
+          {
+            "autoFadeInSec": 0.01,
+            "autoFadeOutSec": 0.02,
+            "fadeInDir": 0.5,
+            "fadeInSec": null,
+            "fadeInShape": 2.0,
+            "fadeOutDir": -2.0,
+            "fadeOutSec": 0.3,
+            "fadeOutShape": 0.5,
+            "gain": null,
+            "lengthSec": 1.0,
+            "linkedParams": null,
+            "loopEnabled": true,
+            "muted": null,
+            "name": "From file",
+            "playbackRate": 2.0,
+            "reversed": true,
+            "snapOffsetSec": 0.05,
+            "sourceEndSec": 0.6,
+            "sourcePath": "<media>/fake.wav",
+            "sourceStartSec": 0.1,
+            "startSec": 32.0,
+            "trackId": "track_ref"
+          },
+          {
+            "fadeInDir": null,
+            "fadeInSec": null,
+            "fadeInShape": null,
+            "fadeOutDir": null,
+            "fadeOutSec": null,
+            "fadeOutShape": null,
+            "gain": null,
+            "lengthSec": 1.0,
+            "linkedParams": null,
+            "muted": null,
+            "name": "Gone source",
+            "playbackRate": null,
+            "reversed": null,
+            "sourceClipId": "no_such_clip",
+            "sourceEndSec": null,
+            "sourcePath": "<media>/true.wav",
+            "sourceStartSec": null,
+            "startSec": 34.0,
+            "trackId": "track_ref"
+          },
+          {
+            "fadeInDir": null,
+            "fadeInSec": null,
+            "fadeInShape": null,
+            "fadeOutDir": null,
+            "fadeOutSec": null,
+            "fadeOutShape": null,
+            "gain": null,
+            "lengthSec": 2.0,
+            "linkedParams": null,
+            "midiFillGaps": true,
+            "midiNoteData": [
+              {
+                "channel": 0,
+                "end_sec": 0.5,
+                "muted": false,
+                "note": 60.0,
+                "release_velocity": 0,
+                "start_sec": 0.0,
+                "velocity": 90
+              },
+              {
+                "channel": 0,
+                "end_sec": 1.5,
+                "muted": false,
+                "note": 64.0,
+                "release_velocity": 0,
+                "start_sec": 1.0,
+                "velocity": 90
+              }
+            ],
+            "muted": null,
+            "name": "Notes",
+            "playbackRate": null,
+            "reversed": null,
+            "sourceEndSec": null,
+            "sourcePath": null,
+            "sourceStartSec": null,
+            "startSec": 36.0,
+            "trackId": "track_ref"
+          },
+          {
+            "fadeInDir": null,
+            "fadeInSec": null,
+            "fadeInShape": null,
+            "fadeOutDir": null,
+            "fadeOutSec": null,
+            "fadeOutShape": null,
+            "gain": null,
+            "lengthSec": 1.0,
+            "linkedParams": null,
+            "midiFillGaps": true,
+            "muted": null,
+            "name": "Fill only",
+            "playbackRate": null,
+            "reversed": null,
+            "sourceEndSec": null,
+            "sourcePath": null,
+            "sourceStartSec": null,
+            "startSec": 38.0,
+            "trackId": "track_ref"
+          },
+          {
+            "fadeInDir": null,
+            "fadeInSec": null,
+            "fadeInShape": null,
+            "fadeOutDir": null,
+            "fadeOutSec": null,
+            "fadeOutShape": null,
+            "gain": null,
+            "lengthSec": 1.0,
+            "linkedParams": null,
+            "muted": null,
+            "name": "New track",
+            "playbackRate": null,
+            "reversed": null,
+            "sourceEndSec": null,
+            "sourcePath": null,
+            "sourceStartSec": null,
+            "startSec": 40.0,
+            "trackId": "track_new2"
+          }
+        ]
+      }
+    },
+    {
+      "clips": [
+        "clip#4",
+        "clip#6"
+      ],
+      "op": "group"
+    },
+    {
+      "clip": "clip#4",
+      "gain": 0.5,
+      "op": "flat_gain"
+    },
+    {
+      "op": "bulk",
+      "payload": {
+        "selectCreatedClips": false,
+        "templates": [
+          {
+            "fadeInDir": null,
+            "fadeInSec": null,
+            "fadeInShape": null,
+            "fadeOutDir": null,
+            "fadeOutSec": null,
+            "fadeOutShape": null,
+            "gain": null,
+            "lengthSec": 1.0,
+            "linkedParams": null,
+            "muted": null,
+            "name": "Far copy",
+            "playbackRate": null,
+            "reversed": null,
+            "sourceClipId": "clip#4",
+            "sourceEndSec": null,
+            "sourcePath": null,
+            "sourceStartSec": null,
+            "startSec": 500.0,
+            "trackId": "track_ref"
+          },
+          {
+            "fadeInDir": null,
+            "fadeInSec": null,
+            "fadeInShape": null,
+            "fadeOutDir": null,
+            "fadeOutSec": null,
+            "fadeOutShape": null,
+            "gain": null,
+            "lengthSec": 1.0,
+            "linkedParams": null,
+            "muted": null,
+            "name": "Off copy",
+            "playbackRate": null,
+            "reversed": null,
+            "sourceClipId": "clip#12",
+            "sourceEndSec": null,
+            "sourcePath": "<media>/fake.wav",
+            "sourceStartSec": null,
+            "startSec": 46.0,
+            "trackId": "track_ref"
+          }
+        ]
+      }
+    },
+    {
+      "clip": "clip#6",
+      "max": 7.0,
+      "min": -5.0,
+      "op": "pitch_range"
+    },
+    {
+      "name": "True inherited",
+      "op": "add",
+      "sourcePath": "<media>/true.wav",
+      "startSec": 47.0
+    },
+    {
+      "file": "<media>/true.wav",
+      "op": "rm"
+    },
+    {
+      "name": "True gone",
+      "op": "add",
+      "sourcePath": "<media>/true.wav",
+      "startSec": 48.0
+    },
+    {
+      "audioPath": "<media>/true.wav",
+      "op": "import",
+      "startSec": 49.0
+    },
+    {
+      "op": "bulk",
+      "payload": {
+        "selectCreatedClips": false,
+        "templates": [
+          {
+            "fadeInDir": null,
+            "fadeInSec": null,
+            "fadeInShape": null,
+            "fadeOutDir": null,
+            "fadeOutSec": null,
+            "fadeOutShape": null,
+            "gain": null,
+            "lengthSec": 1.0,
+            "linkedParams": null,
+            "muted": null,
+            "name": "Same source twice A",
+            "playbackRate": null,
+            "reversed": null,
+            "sourceEndSec": null,
+            "sourcePath": "<media>/fake.wav",
+            "sourceStartSec": null,
+            "startSec": 42.0,
+            "trackId": "track_ref"
+          },
+          {
+            "fadeInDir": null,
+            "fadeInSec": null,
+            "fadeInShape": null,
+            "fadeOutDir": null,
+            "fadeOutSec": null,
+            "fadeOutShape": null,
+            "gain": null,
+            "lengthSec": 1.0,
+            "linkedParams": null,
+            "muted": null,
+            "name": "Same source twice B",
+            "playbackRate": null,
+            "reversed": null,
+            "sourceEndSec": null,
+            "sourcePath": "<media>/fake.wav",
+            "sourceStartSec": null,
+            "startSec": 43.0,
+            "trackId": "track_ref"
+          },
+          {
+            "fadeInDir": null,
+            "fadeInSec": null,
+            "fadeInShape": null,
+            "fadeOutDir": null,
+            "fadeOutSec": null,
+            "fadeOutShape": null,
+            "gain": null,
+            "lengthSec": 0.5,
+            "linkedParams": null,
+            "muted": null,
+            "name": "Copy of copy",
+            "playbackRate": null,
+            "reversed": null,
+            "sourceClipId": "clip#5",
+            "sourceEndSec": null,
+            "sourcePath": null,
+            "sourceStartSec": null,
+            "startSec": 44.0,
+            "trackId": "track_ref"
+          }
+        ]
+      }
+    }
+  ],
+  "trace": [
+    {
+      "result": null,
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1"
+        ],
+        "playhead": 3.5,
+        "selected": "clip_audio",
+        "tracks": 5
+      }
+    },
+    {
+      "result": {
+        "channel_changed": false,
+        "clip": "clip#1"
+      },
+      "state_blake3": "12e0fa380e56568d87c7424051afbdd2cdbb8d78656c2ca6745470226b044666",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1"
+        ],
+        "playhead": 3.5,
+        "selected": "clip#1",
+        "tracks": 5
+      }
+    },
+    {
+      "result": {
+        "channel_changed": false,
+        "clip": "clip#2"
+      },
+      "state_blake3": "c7c428e56d4989ec9b693f3efe8e5722a4a7430fa21a771524a0058a09e99efe",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1"
+        ],
+        "playhead": 0.0,
+        "selected": "clip#2",
+        "tracks": 5
+      }
+    },
+    {
+      "result": {
+        "channel_changed": false,
+        "clip": "clip#3"
+      },
+      "state_blake3": "3a6be55e53a02b3a3624c014a1dd08a96775ef918d568939e53fd9f64ecbe5bb",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1"
+        ],
+        "playhead": 2.0,
+        "selected": "clip#3",
+        "tracks": 6
+      }
+    },
+    {
+      "result": {
+        "channel_changed": false,
+        "clip": "clip#4"
+      },
+      "state_blake3": "e0a3894875bc6a9a9ac183dc420d305e4b48dd56eaec23a03a3b047dad97223c",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1"
+        ],
+        "playhead": 1.0,
+        "selected": "clip#4",
+        "tracks": 6
+      }
+    },
+    {
+      "result": {
+        "channel_changed": true,
+        "clip": "clip#5"
+      },
+      "state_blake3": "d9586254378112f00ae60dd83c39b9fa2896c75d9f9d7e7d46c549636fab82a3",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1"
+        ],
+        "playhead": 4.0,
+        "selected": "clip#5",
+        "tracks": 6
+      }
+    },
+    {
+      "result": {
+        "channel_changed": false,
+        "clip": "clip#6"
+      },
+      "state_blake3": "1d2b19f686d3f5375b94801068d61cda9c2d326d04fff213494813ad1eaa3559",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1"
+        ],
+        "playhead": 5.0,
+        "selected": "clip#6",
+        "tracks": 6
+      }
+    },
+    {
+      "result": {
+        "channel_changed": true,
+        "clip": "clip#7"
+      },
+      "state_blake3": "d25796f35d4e8045f3a8f10d94b41b52ab438aff87a29c57688cee2b7f1ec764",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#7 on track_ref 'Fake again' at 7 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1"
+        ],
+        "playhead": 7.0,
+        "selected": "clip#7",
+        "tracks": 6
+      }
+    },
+    {
+      "result": {
+        "channel_changed": false,
+        "clip": "clip#8"
+      },
+      "state_blake3": "79c859816657fc1ea5ebc6b251962ca4f3687174971324d53649fd384e4887e9",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#7 on track_ref 'Fake again' at 7 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#8 on track_vox 'Missing' at 7 len 1 src=nope.wav dur=None ch=None mode=0 takes=1"
+        ],
+        "playhead": 7.0,
+        "selected": "clip#8",
+        "tracks": 6
+      }
+    },
+    {
+      "result": {
+        "channel_changed": false,
+        "clip": "clip#9"
+      },
+      "state_blake3": "e04ed85e754e496088e480f6ebd4ac3b9d908f7fdae3875c40a55364bfbd8155",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#7 on track_ref 'Fake again' at 7 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#8 on track_vox 'Missing' at 7 len 1 src=nope.wav dur=None ch=None mode=0 takes=1",
+          "clip#9 on track_vox 'Junk' at 7 len 1 src=junk.wav dur=None ch=None mode=0 takes=1"
+        ],
+        "playhead": 7.0,
+        "selected": "clip#9",
+        "tracks": 6
+      }
+    },
+    {
+      "result": {
+        "channel_changed": false,
+        "clip": "clip#10"
+      },
+      "state_blake3": "099399175d53034e0a084908d36557ba3c26b05b3def9d736f92a32d04251caf",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#7 on track_ref 'Fake again' at 7 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#8 on track_vox 'Missing' at 7 len 1 src=nope.wav dur=None ch=None mode=0 takes=1",
+          "clip#9 on track_vox 'Junk' at 7 len 1 src=junk.wav dur=None ch=None mode=0 takes=1",
+          "clip#10 on track_vox 'Movie' at 7 len 1 src=movie.mp4 dur=None ch=None mode=0 takes=1"
+        ],
+        "playhead": 7.0,
+        "selected": "clip#10",
+        "tracks": 6
+      }
+    },
+    {
+      "result": {
+        "channel_changed": false,
+        "clip": "clip#11"
+      },
+      "state_blake3": "e1318505983d9b6a404262068d4f443a1d1b7204c6d24c4ce94b59919c682136",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#7 on track_ref 'Fake again' at 7 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#8 on track_vox 'Missing' at 7 len 1 src=nope.wav dur=None ch=None mode=0 takes=1",
+          "clip#9 on track_vox 'Junk' at 7 len 1 src=junk.wav dur=None ch=None mode=0 takes=1",
+          "clip#10 on track_vox 'Movie' at 7 len 1 src=movie.mp4 dur=None ch=None mode=0 takes=1",
+          "clip#11 on track_vox 'Blank path' at 7 len 1 src=   dur=None ch=None mode=0 takes=1"
+        ],
+        "playhead": 7.0,
+        "selected": "clip#11",
+        "tracks": 6
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "e1318505983d9b6a404262068d4f443a1d1b7204c6d24c4ce94b59919c682136",
+      "summary": null
+    },
+    {
+      "result": {
+        "channel_changed": false,
+        "clip": "clip#12"
+      },
+      "state_blake3": "6c5744619057ad2767fab1f938020881e9a8e5c0854319c8ea7cf12046f285e8",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#7 on track_ref 'Fake again' at 7 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#8 on track_vox 'Missing' at 7 len 1 src=nope.wav dur=None ch=None mode=0 takes=1",
+          "clip#9 on track_vox 'Junk' at 7 len 1 src=junk.wav dur=None ch=None mode=0 takes=1",
+          "clip#10 on track_vox 'Movie' at 7 len 1 src=movie.mp4 dur=None ch=None mode=0 takes=1",
+          "clip#11 on track_vox 'Blank path' at 7 len 1 src=   dur=None ch=None mode=0 takes=1",
+          "clip#12 on track_vox 'Fake off' at 9 len 4 src=fake.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1"
+        ],
+        "playhead": 9.0,
+        "selected": "clip#12",
+        "tracks": 6
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "6c5744619057ad2767fab1f938020881e9a8e5c0854319c8ea7cf12046f285e8",
+      "summary": null
+    },
+    {
+      "result": {
+        "channel_changed": true,
+        "clip": "clip#13"
+      },
+      "state_blake3": "40dcc0b11a2d06c6e3a82e6878fba49f528aed07d39064ab811abfa7b77e3dc7",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#7 on track_ref 'Fake again' at 7 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#8 on track_vox 'Missing' at 7 len 1 src=nope.wav dur=None ch=None mode=0 takes=1",
+          "clip#9 on track_vox 'Junk' at 7 len 1 src=junk.wav dur=None ch=None mode=0 takes=1",
+          "clip#10 on track_vox 'Movie' at 7 len 1 src=movie.mp4 dur=None ch=None mode=0 takes=1",
+          "clip#11 on track_vox 'Blank path' at 7 len 1 src=   dur=None ch=None mode=0 takes=1",
+          "clip#12 on track_vox 'Fake off' at 9 len 4 src=fake.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#13 on track_vox 'True always' at 9.5 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1"
+        ],
+        "playhead": 9.5,
+        "selected": "clip#13",
+        "tracks": 6
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "40dcc0b11a2d06c6e3a82e6878fba49f528aed07d39064ab811abfa7b77e3dc7",
+      "summary": null
+    },
+    {
+      "result": {
+        "clip": "clip#14"
+      },
+      "state_blake3": "14b007f12b6607e4a52dac27e097b646336eea5c27c1f0f62c81369b4e847849",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#7 on track_ref 'Fake again' at 7 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#8 on track_vox 'Missing' at 7 len 1 src=nope.wav dur=None ch=None mode=0 takes=1",
+          "clip#9 on track_vox 'Junk' at 7 len 1 src=junk.wav dur=None ch=None mode=0 takes=1",
+          "clip#10 on track_vox 'Movie' at 7 len 1 src=movie.mp4 dur=None ch=None mode=0 takes=1",
+          "clip#11 on track_vox 'Blank path' at 7 len 1 src=   dur=None ch=None mode=0 takes=1",
+          "clip#12 on track_vox 'Fake off' at 9 len 4 src=fake.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#13 on track_vox 'True always' at 9.5 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#14 on track_vox 'ext.wav' at 9.5 len 1 src=ext.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1"
+        ],
+        "playhead": 9.5,
+        "selected": "clip#14",
+        "tracks": 6
+      }
+    },
+    {
+      "result": {
+        "clip": "clip#15"
+      },
+      "state_blake3": "d036b623ada37989d6389d75b605ce6a489e2b2c95008168637bca18fcb928ca",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#7 on track_ref 'Fake again' at 7 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#8 on track_vox 'Missing' at 7 len 1 src=nope.wav dur=None ch=None mode=0 takes=1",
+          "clip#9 on track_vox 'Junk' at 7 len 1 src=junk.wav dur=None ch=None mode=0 takes=1",
+          "clip#10 on track_vox 'Movie' at 7 len 1 src=movie.mp4 dur=None ch=None mode=0 takes=1",
+          "clip#11 on track_vox 'Blank path' at 7 len 1 src=   dur=None ch=None mode=0 takes=1",
+          "clip#12 on track_vox 'Fake off' at 9 len 4 src=fake.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#13 on track_vox 'True always' at 9.5 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#14 on track_vox 'ext.wav' at 9.5 len 1 src=ext.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#15 on track_ref 'three.wav' at 12 len 1 src=three.wav dur=Some(1.0) ch=Some(3) mode=2 takes=1"
+        ],
+        "playhead": 12.0,
+        "selected": "clip#15",
+        "tracks": 6
+      }
+    },
+    {
+      "result": {
+        "clip": "clip#16"
+      },
+      "state_blake3": "91d19d3f7f0b5058e489935224e3e3f4aebe8c2903cc9ce463cf415f9c0d16bb",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#7 on track_ref 'Fake again' at 7 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#8 on track_vox 'Missing' at 7 len 1 src=nope.wav dur=None ch=None mode=0 takes=1",
+          "clip#9 on track_vox 'Junk' at 7 len 1 src=junk.wav dur=None ch=None mode=0 takes=1",
+          "clip#10 on track_vox 'Movie' at 7 len 1 src=movie.mp4 dur=None ch=None mode=0 takes=1",
+          "clip#11 on track_vox 'Blank path' at 7 len 1 src=   dur=None ch=None mode=0 takes=1",
+          "clip#12 on track_vox 'Fake off' at 9 len 4 src=fake.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#13 on track_vox 'True always' at 9.5 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#14 on track_vox 'ext.wav' at 9.5 len 1 src=ext.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#15 on track_ref 'three.wav' at 12 len 1 src=three.wav dur=Some(1.0) ch=Some(3) mode=2 takes=1",
+          "clip#16 on track#1 'float.wav' at 3 len 1 src=float.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1"
+        ],
+        "playhead": 3.0,
+        "selected": "clip#16",
+        "tracks": 7
+      }
+    },
+    {
+      "result": {
+        "clip": "clip#17"
+      },
+      "state_blake3": "7ef4470cb5de192de4782c1949fc1829a80f2fd5301696c4d0013a62a9b7e41a",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#7 on track_ref 'Fake again' at 7 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#8 on track_vox 'Missing' at 7 len 1 src=nope.wav dur=None ch=None mode=0 takes=1",
+          "clip#9 on track_vox 'Junk' at 7 len 1 src=junk.wav dur=None ch=None mode=0 takes=1",
+          "clip#10 on track_vox 'Movie' at 7 len 1 src=movie.mp4 dur=None ch=None mode=0 takes=1",
+          "clip#11 on track_vox 'Blank path' at 7 len 1 src=   dur=None ch=None mode=0 takes=1",
+          "clip#12 on track_vox 'Fake off' at 9 len 4 src=fake.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#13 on track_vox 'True always' at 9.5 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#14 on track_vox 'ext.wav' at 9.5 len 1 src=ext.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#15 on track_ref 'three.wav' at 12 len 1 src=three.wav dur=Some(1.0) ch=Some(3) mode=2 takes=1",
+          "clip#16 on track#1 'float.wav' at 3 len 1 src=float.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#17 on track_ref 'fake.wav' at 0 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1"
+        ],
+        "playhead": 0.0,
+        "selected": "clip#17",
+        "tracks": 7
+      }
+    },
+    {
+      "result": {
+        "clip": "clip#18"
+      },
+      "state_blake3": "1cf9745349329040b303f9da50be464f885b2ac45b43ac589d5d31d7b7cf49ce",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#7 on track_ref 'Fake again' at 7 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#8 on track_vox 'Missing' at 7 len 1 src=nope.wav dur=None ch=None mode=0 takes=1",
+          "clip#9 on track_vox 'Junk' at 7 len 1 src=junk.wav dur=None ch=None mode=0 takes=1",
+          "clip#10 on track_vox 'Movie' at 7 len 1 src=movie.mp4 dur=None ch=None mode=0 takes=1",
+          "clip#11 on track_vox 'Blank path' at 7 len 1 src=   dur=None ch=None mode=0 takes=1",
+          "clip#12 on track_vox 'Fake off' at 9 len 4 src=fake.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#13 on track_vox 'True always' at 9.5 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#14 on track_vox 'ext.wav' at 9.5 len 1 src=ext.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#15 on track_ref 'three.wav' at 12 len 1 src=three.wav dur=Some(1.0) ch=Some(3) mode=2 takes=1",
+          "clip#16 on track#1 'float.wav' at 3 len 1 src=float.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#17 on track_ref 'fake.wav' at 0 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#18 on track#1 'empty.wav' at 20 len 0.01 src=empty.wav dur=Some(0.0) ch=Some(2) mode=0 takes=1"
+        ],
+        "playhead": 20.0,
+        "selected": "clip#18",
+        "tracks": 7
+      }
+    },
+    {
+      "result": {
+        "error": "media_has_no_audio_or_unsupported_codec"
+      },
+      "state_blake3": "1cf9745349329040b303f9da50be464f885b2ac45b43ac589d5d31d7b7cf49ce",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "media_has_no_audio_or_unsupported_codec"
+      },
+      "state_blake3": "1cf9745349329040b303f9da50be464f885b2ac45b43ac589d5d31d7b7cf49ce",
+      "summary": null
+    },
+    {
+      "result": {
+        "clip": "clip#19"
+      },
+      "state_blake3": "b391042f30f67cf3a0bd87ab66d299b53afe126ad9ed08d653a6b3e3147db1b3",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#7 on track_ref 'Fake again' at 7 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#8 on track_vox 'Missing' at 7 len 1 src=nope.wav dur=None ch=None mode=0 takes=1",
+          "clip#9 on track_vox 'Junk' at 7 len 1 src=junk.wav dur=None ch=None mode=0 takes=1",
+          "clip#10 on track_vox 'Movie' at 7 len 1 src=movie.mp4 dur=None ch=None mode=0 takes=1",
+          "clip#11 on track_vox 'Blank path' at 7 len 1 src=   dur=None ch=None mode=0 takes=1",
+          "clip#12 on track_vox 'Fake off' at 9 len 4 src=fake.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#13 on track_vox 'True always' at 9.5 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#14 on track_vox 'ext.wav' at 9.5 len 1 src=ext.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#15 on track_ref 'three.wav' at 12 len 1 src=three.wav dur=Some(1.0) ch=Some(3) mode=2 takes=1",
+          "clip#16 on track#1 'float.wav' at 3 len 1 src=float.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#17 on track_ref 'fake.wav' at 0 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#18 on track#1 'empty.wav' at 20 len 0.01 src=empty.wav dur=Some(0.0) ch=Some(2) mode=0 takes=1",
+          "clip#19 on track_ref 'gone.wav' at 20 len 4 src=gone.wav dur=None ch=None mode=0 takes=1"
+        ],
+        "playhead": 20.0,
+        "selected": "clip#19",
+        "tracks": 7
+      }
+    },
+    {
+      "result": {
+        "created": []
+      },
+      "state_blake3": "dd22066c0e3654158ed419c8ccbdaaa3493bf30d6c907b4ff6d10f7c624d97c0",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#7 on track_ref 'Fake again' at 7 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#8 on track_vox 'Missing' at 7 len 1 src=nope.wav dur=None ch=None mode=0 takes=1",
+          "clip#9 on track_vox 'Junk' at 7 len 1 src=junk.wav dur=None ch=None mode=0 takes=1",
+          "clip#10 on track_vox 'Movie' at 7 len 1 src=movie.mp4 dur=None ch=None mode=0 takes=1",
+          "clip#11 on track_vox 'Blank path' at 7 len 1 src=   dur=None ch=None mode=0 takes=1",
+          "clip#12 on track_vox 'Fake off' at 9 len 4 src=fake.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#13 on track_vox 'True always' at 9.5 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#14 on track_vox 'ext.wav' at 9.5 len 1 src=ext.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#15 on track_ref 'three.wav' at 12 len 1 src=three.wav dur=Some(1.0) ch=Some(3) mode=2 takes=1",
+          "clip#16 on track#1 'float.wav' at 3 len 1 src=float.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#17 on track_ref 'fake.wav' at 0 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#18 on track#1 'empty.wav' at 20 len 0.01 src=empty.wav dur=Some(0.0) ch=Some(2) mode=0 takes=1",
+          "clip#19 on track_ref 'gone.wav' at 20 len 4 src=gone.wav dur=None ch=None mode=0 takes=1"
+        ],
+        "playhead": 20.0,
+        "selected": null,
+        "tracks": 7
+      }
+    },
+    {
+      "result": {
+        "created": [
+          "clip#20",
+          "clip#21",
+          "clip#22",
+          "clip#23",
+          "clip#24",
+          "clip#25"
+        ]
+      },
+      "state_blake3": "e2715d8efddf27e28fdeca93d92ec5f2358e8defb1e9e2a442fea8eb57ce2e01",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#7 on track_ref 'Fake again' at 7 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#8 on track_vox 'Missing' at 7 len 1 src=nope.wav dur=None ch=None mode=0 takes=1",
+          "clip#9 on track_vox 'Junk' at 7 len 1 src=junk.wav dur=None ch=None mode=0 takes=1",
+          "clip#10 on track_vox 'Movie' at 7 len 1 src=movie.mp4 dur=None ch=None mode=0 takes=1",
+          "clip#11 on track_vox 'Blank path' at 7 len 1 src=   dur=None ch=None mode=0 takes=1",
+          "clip#12 on track_vox 'Fake off' at 9 len 4 src=fake.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#13 on track_vox 'True always' at 9.5 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#14 on track_vox 'ext.wav' at 9.5 len 1 src=ext.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#15 on track_ref 'three.wav' at 12 len 1 src=three.wav dur=Some(1.0) ch=Some(3) mode=2 takes=1",
+          "clip#16 on track#1 'float.wav' at 3 len 1 src=float.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#17 on track_ref 'fake.wav' at 0 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#18 on track#1 'empty.wav' at 20 len 0.01 src=empty.wav dur=Some(0.0) ch=Some(2) mode=0 takes=1",
+          "clip#19 on track_ref 'gone.wav' at 20 len 4 src=gone.wav dur=None ch=None mode=0 takes=1",
+          "clip#20 on track_ref 'Copy' at 30 len 1.5 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#21 on track_ref 'From file' at 32 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#22 on track_ref 'Gone source' at 34 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#23 on track_ref 'Notes' at 36 len 2 src= dur=Some(1.5) ch=None mode=0 takes=1",
+          "clip#24 on track_ref 'Fill only' at 38 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip#25 on track_new2 'New track' at 40 len 1 src= dur=None ch=None mode=0 takes=1"
+        ],
+        "playhead": 30.0,
+        "selected": "clip#20",
+        "tracks": 8
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "44fd9084517ce452236ef7d67ab60446fc9238b92c3c9c7d615370c794635d1c",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "2fbaab12c2c4d846120b4e510afc5e833c6ed57029a74354885eeda363a00e9e",
+      "summary": null
+    },
+    {
+      "result": {
+        "created": [
+          "clip#26",
+          "clip#27"
+        ]
+      },
+      "state_blake3": "6618459f76c6142ed112f20cf0912ad7bd21255f868a7edccc60c5a35a80feeb",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#7 on track_ref 'Fake again' at 7 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#8 on track_vox 'Missing' at 7 len 1 src=nope.wav dur=None ch=None mode=0 takes=1",
+          "clip#9 on track_vox 'Junk' at 7 len 1 src=junk.wav dur=None ch=None mode=0 takes=1",
+          "clip#10 on track_vox 'Movie' at 7 len 1 src=movie.mp4 dur=None ch=None mode=0 takes=1",
+          "clip#11 on track_vox 'Blank path' at 7 len 1 src=   dur=None ch=None mode=0 takes=1",
+          "clip#12 on track_vox 'Fake off' at 9 len 4 src=fake.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#13 on track_vox 'True always' at 9.5 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#14 on track_vox 'ext.wav' at 9.5 len 1 src=ext.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#15 on track_ref 'three.wav' at 12 len 1 src=three.wav dur=Some(1.0) ch=Some(3) mode=2 takes=1",
+          "clip#16 on track#1 'float.wav' at 3 len 1 src=float.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#17 on track_ref 'fake.wav' at 0 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#18 on track#1 'empty.wav' at 20 len 0.01 src=empty.wav dur=Some(0.0) ch=Some(2) mode=0 takes=1",
+          "clip#19 on track_ref 'gone.wav' at 20 len 4 src=gone.wav dur=None ch=None mode=0 takes=1",
+          "clip#20 on track_ref 'Copy' at 30 len 1.5 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#21 on track_ref 'From file' at 32 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#22 on track_ref 'Gone source' at 34 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#23 on track_ref 'Notes' at 36 len 2 src= dur=Some(1.5) ch=None mode=0 takes=1",
+          "clip#24 on track_ref 'Fill only' at 38 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip#25 on track_new2 'New track' at 40 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip#26 on track_ref 'Far copy' at 500 len 1 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#27 on track_ref 'Off copy' at 46 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1"
+        ],
+        "playhead": 30.0,
+        "selected": "clip#20",
+        "tracks": 8
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "e773f8d7f669cde97f9dbea8e86564e28549eb397ec1e9f9e429e7a7048987b6",
+      "summary": null
+    },
+    {
+      "result": {
+        "channel_changed": false,
+        "clip": "clip#28"
+      },
+      "state_blake3": "de0457573e29122fe48d483c35707d325ecb3c73a670203a26fddbb83649aadc",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#7 on track_ref 'Fake again' at 7 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#8 on track_vox 'Missing' at 7 len 1 src=nope.wav dur=None ch=None mode=0 takes=1",
+          "clip#9 on track_vox 'Junk' at 7 len 1 src=junk.wav dur=None ch=None mode=0 takes=1",
+          "clip#10 on track_vox 'Movie' at 7 len 1 src=movie.mp4 dur=None ch=None mode=0 takes=1",
+          "clip#11 on track_vox 'Blank path' at 7 len 1 src=   dur=None ch=None mode=0 takes=1",
+          "clip#12 on track_vox 'Fake off' at 9 len 4 src=fake.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#13 on track_vox 'True always' at 9.5 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#14 on track_vox 'ext.wav' at 9.5 len 1 src=ext.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#15 on track_ref 'three.wav' at 12 len 1 src=three.wav dur=Some(1.0) ch=Some(3) mode=2 takes=1",
+          "clip#16 on track#1 'float.wav' at 3 len 1 src=float.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#17 on track_ref 'fake.wav' at 0 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#18 on track#1 'empty.wav' at 20 len 0.01 src=empty.wav dur=Some(0.0) ch=Some(2) mode=0 takes=1",
+          "clip#19 on track_ref 'gone.wav' at 20 len 4 src=gone.wav dur=None ch=None mode=0 takes=1",
+          "clip#20 on track_ref 'Copy' at 30 len 1.5 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#21 on track_ref 'From file' at 32 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#22 on track_ref 'Gone source' at 34 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#23 on track_ref 'Notes' at 36 len 2 src= dur=Some(1.5) ch=None mode=0 takes=1",
+          "clip#24 on track_ref 'Fill only' at 38 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip#25 on track_new2 'New track' at 40 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip#26 on track_ref 'Far copy' at 500 len 1 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#27 on track_ref 'Off copy' at 46 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#28 on track_ref 'True inherited' at 47 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1"
+        ],
+        "playhead": 47.0,
+        "selected": "clip#28",
+        "tracks": 8
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "de0457573e29122fe48d483c35707d325ecb3c73a670203a26fddbb83649aadc",
+      "summary": null
+    },
+    {
+      "result": {
+        "channel_changed": false,
+        "clip": "clip#29"
+      },
+      "state_blake3": "78d09810f6ebaac140ea4e422dd16cafb6a6951dfd58ee4f24657be690423b82",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#7 on track_ref 'Fake again' at 7 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#8 on track_vox 'Missing' at 7 len 1 src=nope.wav dur=None ch=None mode=0 takes=1",
+          "clip#9 on track_vox 'Junk' at 7 len 1 src=junk.wav dur=None ch=None mode=0 takes=1",
+          "clip#10 on track_vox 'Movie' at 7 len 1 src=movie.mp4 dur=None ch=None mode=0 takes=1",
+          "clip#11 on track_vox 'Blank path' at 7 len 1 src=   dur=None ch=None mode=0 takes=1",
+          "clip#12 on track_vox 'Fake off' at 9 len 4 src=fake.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#13 on track_vox 'True always' at 9.5 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#14 on track_vox 'ext.wav' at 9.5 len 1 src=ext.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#15 on track_ref 'three.wav' at 12 len 1 src=three.wav dur=Some(1.0) ch=Some(3) mode=2 takes=1",
+          "clip#16 on track#1 'float.wav' at 3 len 1 src=float.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#17 on track_ref 'fake.wav' at 0 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#18 on track#1 'empty.wav' at 20 len 0.01 src=empty.wav dur=Some(0.0) ch=Some(2) mode=0 takes=1",
+          "clip#19 on track_ref 'gone.wav' at 20 len 4 src=gone.wav dur=None ch=None mode=0 takes=1",
+          "clip#20 on track_ref 'Copy' at 30 len 1.5 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#21 on track_ref 'From file' at 32 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#22 on track_ref 'Gone source' at 34 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#23 on track_ref 'Notes' at 36 len 2 src= dur=Some(1.5) ch=None mode=0 takes=1",
+          "clip#24 on track_ref 'Fill only' at 38 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip#25 on track_new2 'New track' at 40 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip#26 on track_ref 'Far copy' at 500 len 1 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#27 on track_ref 'Off copy' at 46 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#28 on track_ref 'True inherited' at 47 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#29 on track_ref 'True gone' at 48 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1"
+        ],
+        "playhead": 48.0,
+        "selected": "clip#29",
+        "tracks": 8
+      }
+    },
+    {
+      "result": {
+        "clip": "clip#30"
+      },
+      "state_blake3": "4936851dd4c3e3bc2f33a07cc5f6e9f30cdf6c50a6a51b30cc83344c3cc94a95",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#7 on track_ref 'Fake again' at 7 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#8 on track_vox 'Missing' at 7 len 1 src=nope.wav dur=None ch=None mode=0 takes=1",
+          "clip#9 on track_vox 'Junk' at 7 len 1 src=junk.wav dur=None ch=None mode=0 takes=1",
+          "clip#10 on track_vox 'Movie' at 7 len 1 src=movie.mp4 dur=None ch=None mode=0 takes=1",
+          "clip#11 on track_vox 'Blank path' at 7 len 1 src=   dur=None ch=None mode=0 takes=1",
+          "clip#12 on track_vox 'Fake off' at 9 len 4 src=fake.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#13 on track_vox 'True always' at 9.5 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#14 on track_vox 'ext.wav' at 9.5 len 1 src=ext.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#15 on track_ref 'three.wav' at 12 len 1 src=three.wav dur=Some(1.0) ch=Some(3) mode=2 takes=1",
+          "clip#16 on track#1 'float.wav' at 3 len 1 src=float.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#17 on track_ref 'fake.wav' at 0 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#18 on track#1 'empty.wav' at 20 len 0.01 src=empty.wav dur=Some(0.0) ch=Some(2) mode=0 takes=1",
+          "clip#19 on track_ref 'gone.wav' at 20 len 4 src=gone.wav dur=None ch=None mode=0 takes=1",
+          "clip#20 on track_ref 'Copy' at 30 len 1.5 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#21 on track_ref 'From file' at 32 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#22 on track_ref 'Gone source' at 34 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#23 on track_ref 'Notes' at 36 len 2 src= dur=Some(1.5) ch=None mode=0 takes=1",
+          "clip#24 on track_ref 'Fill only' at 38 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip#25 on track_new2 'New track' at 40 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip#26 on track_ref 'Far copy' at 500 len 1 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#27 on track_ref 'Off copy' at 46 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#28 on track_ref 'True inherited' at 47 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#29 on track_ref 'True gone' at 48 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#30 on track_ref 'true.wav' at 49 len 4 src=true.wav dur=None ch=Some(2) mode=0 takes=1"
+        ],
+        "playhead": 49.0,
+        "selected": "clip#30",
+        "tracks": 8
+      }
+    },
+    {
+      "result": {
+        "created": [
+          "clip#31",
+          "clip#32",
+          "clip#33"
+        ]
+      },
+      "state_blake3": "3cd8628c21852dda07c3242c9043d6318b8761b434f0434265d934ae8a60e6df",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip_bend on track_ref 'bend' at 4 len 2 src= dur=None ch=None mode=0 takes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 src=a.wav dur=Some(3.0) ch=None mode=0 takes=2",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 src=loop.wav dur=Some(2.0) ch=None mode=0 takes=1",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 src=c.wav dur=Some(5.0) ch=None mode=0 takes=1",
+          "clip#1 on track_vox 'Clip' at 3.5 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#2 on track_ref 'Blank' at 0 len 0.01 src= dur=None ch=None mode=0 takes=1",
+          "clip#3 on track_new 'Fresh track' at 2 len 4 src= dur=None ch=None mode=0 takes=1",
+          "clip#4 on track_ref 'Mono' at 1 len 2 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#5 on track_ref 'Fake' at 4 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#6 on track_vox 'True' at 5 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#7 on track_ref 'Fake again' at 7 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#8 on track_vox 'Missing' at 7 len 1 src=nope.wav dur=None ch=None mode=0 takes=1",
+          "clip#9 on track_vox 'Junk' at 7 len 1 src=junk.wav dur=None ch=None mode=0 takes=1",
+          "clip#10 on track_vox 'Movie' at 7 len 1 src=movie.mp4 dur=None ch=None mode=0 takes=1",
+          "clip#11 on track_vox 'Blank path' at 7 len 1 src=   dur=None ch=None mode=0 takes=1",
+          "clip#12 on track_vox 'Fake off' at 9 len 4 src=fake.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#13 on track_vox 'True always' at 9.5 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#14 on track_vox 'ext.wav' at 9.5 len 1 src=ext.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#15 on track_ref 'three.wav' at 12 len 1 src=three.wav dur=Some(1.0) ch=Some(3) mode=2 takes=1",
+          "clip#16 on track#1 'float.wav' at 3 len 1 src=float.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#17 on track_ref 'fake.wav' at 0 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#18 on track#1 'empty.wav' at 20 len 0.01 src=empty.wav dur=Some(0.0) ch=Some(2) mode=0 takes=1",
+          "clip#19 on track_ref 'gone.wav' at 20 len 4 src=gone.wav dur=None ch=None mode=0 takes=1",
+          "clip#20 on track_ref 'Copy' at 30 len 1.5 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#21 on track_ref 'From file' at 32 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#22 on track_ref 'Gone source' at 34 len 1 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#23 on track_ref 'Notes' at 36 len 2 src= dur=Some(1.5) ch=None mode=0 takes=1",
+          "clip#24 on track_ref 'Fill only' at 38 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip#25 on track_new2 'New track' at 40 len 1 src= dur=None ch=None mode=0 takes=1",
+          "clip#26 on track_ref 'Far copy' at 500 len 1 src=mono.wav dur=Some(1.0) ch=Some(1) mode=0 takes=1",
+          "clip#27 on track_ref 'Off copy' at 46 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#28 on track_ref 'True inherited' at 47 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#29 on track_ref 'True gone' at 48 len 4 src=true.wav dur=Some(1.0) ch=Some(2) mode=0 takes=1",
+          "clip#30 on track_ref 'true.wav' at 49 len 4 src=true.wav dur=None ch=Some(2) mode=0 takes=1",
+          "clip#31 on track_ref 'Same source twice A' at 42 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#32 on track_ref 'Same source twice B' at 43 len 1 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1",
+          "clip#33 on track_ref 'Copy of copy' at 44 len 0.5 src=fake.wav dur=Some(1.0) ch=Some(2) mode=2 takes=1"
+        ],
+        "playhead": 43.0,
+        "selected": "clip#32",
+        "tracks": 8
+      }
+    }
+  ]
+}

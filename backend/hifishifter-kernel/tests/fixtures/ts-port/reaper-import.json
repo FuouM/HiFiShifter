@@ -1,0 +1,558 @@
+{
+  "script": [
+    {
+      "asPitchSource": false,
+      "file": "ts-port/reaper/project.rpp",
+      "op": "rpp"
+    },
+    {
+      "asPitchSource": true,
+      "file": "ts-port/reaper/project.rpp",
+      "op": "rpp"
+    },
+    {
+      "asPitchSource": false,
+      "nextTrackOrder": 3,
+      "op": "clipboard",
+      "playhead": 10.0,
+      "projectBpm": 90.0,
+      "selectedTrackIdx": 0,
+      "text": "<ITEM\nPOSITION 3\nLENGTH 1.5\nLOOP 0\nFADEIN 1 0.2 0 1 0 0 0\nNAME \"pasted vox\"\nVOLPAN 0.5 0 1 -1\n<SOURCE WAVE\nFILE \"<fixtures>/ts-port/reaper/media/vox.wav\"\n>\n<VOLENV\nACT 1 -1\nPT 0 1 0\nPT 1 0.5 0\n>\n<MUTEENV\nACT 1 -1\nPT 0 1 1\nPT 0.5 0 1\n>\n<PITCHENV\nACT 1 -1\nPT 0 -2 0\n>\n>\n<ENVSEG VOLENV2\nSEG_RANGE 3 4.5 0 1.5\nPT 3 1 0\nPT 4 0.5 0\n>\n<ENVSEG PANENV2\nPT 0.5 0.25 0\n>\nTRACKSKIP 1 1\n<ITEM\nPOSITION 3.5017\nLENGTH 1\nPLAYRATE 0.5 1 0 -1 0 0.0025\n<SOURCE WAVE\nFILE \"<fixtures>/ts-port/reaper/media/stereo.wav\"\n>\n>\nTRACKSKIP 2 1\n<ITEM\nPOSITION 4\nLENGTH 2\nNAME \"far\"\n<SOURCE MIDI\nHASDATA 1 960 QN\nE 0 90 3c 64\nE 960 80 3c 00\n>\n>\n<ITEM\nPOSITION 4.5\nLENGTH 1\n<SOURCE WAVE\nFILE \"relative.wav\"\n>\n>\n",
+      "trackIds": [
+        "track_a",
+        "track_b",
+        "track_c"
+      ],
+      "volumes": [
+        1.0,
+        0.0,
+        0.5
+      ]
+    },
+    {
+      "asPitchSource": false,
+      "nextTrackOrder": 3,
+      "op": "clipboard",
+      "playhead": 0.25,
+      "projectBpm": 90.0,
+      "selectedTrackIdx": 1,
+      "text": "<ITEM\nPOSITION 3\nLENGTH 1.5\nLOOP 0\nFADEIN 1 0.2 0 1 0 0 0\nNAME \"pasted vox\"\nVOLPAN 0.5 0 1 -1\n<SOURCE WAVE\nFILE \"<fixtures>/ts-port/reaper/media/vox.wav\"\n>\n<VOLENV\nACT 1 -1\nPT 0 1 0\nPT 1 0.5 0\n>\n<MUTEENV\nACT 1 -1\nPT 0 1 1\nPT 0.5 0 1\n>\n<PITCHENV\nACT 1 -1\nPT 0 -2 0\n>\n>\n<ENVSEG VOLENV2\nSEG_RANGE 3 4.5 0 1.5\nPT 3 1 0\nPT 4 0.5 0\n>\n<ENVSEG PANENV2\nPT 0.5 0.25 0\n>\nTRACKSKIP 1 1\n<ITEM\nPOSITION 3.5017\nLENGTH 1\nPLAYRATE 0.5 1 0 -1 0 0.0025\n<SOURCE WAVE\nFILE \"<fixtures>/ts-port/reaper/media/stereo.wav\"\n>\n>\nTRACKSKIP 2 1\n<ITEM\nPOSITION 4\nLENGTH 2\nNAME \"far\"\n<SOURCE MIDI\nHASDATA 1 960 QN\nE 0 90 3c 64\nE 960 80 3c 00\n>\n>\n<ITEM\nPOSITION 4.5\nLENGTH 1\n<SOURCE WAVE\nFILE \"relative.wav\"\n>\n>\n",
+      "trackIds": [
+        "track_a",
+        "track_b",
+        "track_c"
+      ],
+      "volumes": [
+        1.0,
+        0.0,
+        0.5
+      ]
+    },
+    {
+      "asPitchSource": true,
+      "nextTrackOrder": 3,
+      "op": "clipboard",
+      "playhead": 10.0,
+      "projectBpm": 90.0,
+      "selectedTrackIdx": 7,
+      "text": "<ITEM\nPOSITION 3\nLENGTH 1.5\nLOOP 0\nFADEIN 1 0.2 0 1 0 0 0\nNAME \"pasted vox\"\nVOLPAN 0.5 0 1 -1\n<SOURCE WAVE\nFILE \"<fixtures>/ts-port/reaper/media/vox.wav\"\n>\n<VOLENV\nACT 1 -1\nPT 0 1 0\nPT 1 0.5 0\n>\n<MUTEENV\nACT 1 -1\nPT 0 1 1\nPT 0.5 0 1\n>\n<PITCHENV\nACT 1 -1\nPT 0 -2 0\n>\n>\n<ENVSEG VOLENV2\nSEG_RANGE 3 4.5 0 1.5\nPT 3 1 0\nPT 4 0.5 0\n>\n<ENVSEG PANENV2\nPT 0.5 0.25 0\n>\nTRACKSKIP 1 1\n<ITEM\nPOSITION 3.5017\nLENGTH 1\nPLAYRATE 0.5 1 0 -1 0 0.0025\n<SOURCE WAVE\nFILE \"<fixtures>/ts-port/reaper/media/stereo.wav\"\n>\n>\nTRACKSKIP 2 1\n<ITEM\nPOSITION 4\nLENGTH 2\nNAME \"far\"\n<SOURCE MIDI\nHASDATA 1 960 QN\nE 0 90 3c 64\nE 960 80 3c 00\n>\n>\n<ITEM\nPOSITION 4.5\nLENGTH 1\n<SOURCE WAVE\nFILE \"relative.wav\"\n>\n>\n",
+      "trackIds": [
+        "track_a",
+        "track_b",
+        "track_c"
+      ],
+      "volumes": [
+        1.0,
+        0.0,
+        0.5
+      ]
+    },
+    {
+      "asPitchSource": false,
+      "nextTrackOrder": 3,
+      "op": "clipboard",
+      "playhead": 10.0,
+      "projectBpm": 90.0,
+      "selectedTrackIdx": 0,
+      "text": "<ITEM\nPOSITION 3\nLENGTH 1.5\nLOOP 0\nFADEIN 1 0.2 0 1 0 0 0\nNAME \"pasted vox\"\nVOLPAN 0.5 0 1 -1\n<SOURCE WAVE\nFILE \"<fixtures>/ts-port/reaper/media/vox.wav\"\n>\n<VOLENV\nACT 1 -1\nPT 0 1 0\nPT 1 0.5 0\n>\n<MUTEENV\nACT 1 -1\nPT 0 1 1\nPT 0.5 0 1\n>\n<PITCHENV\nACT 1 -1\nPT 0 -2 0\n>\n>\n<ENVSEG VOLENV2\nSEG_RANGE 3 4.5 0 1.5\nPT 3 1 0\nPT 4 0.5 0\n>\n<ENVSEG PANENV2\nPT 0.5 0.25 0\n>\nTRACKSKIP 1 1\n<ITEM\nPOSITION 3.5017\nLENGTH 1\nPLAYRATE 0.5 1 0 -1 0 0.0025\n<SOURCE WAVE\nFILE \"<fixtures>/ts-port/reaper/media/stereo.wav\"\n>\n>\nTRACKSKIP 2 1\n<ITEM\nPOSITION 4\nLENGTH 2\nNAME \"far\"\n<SOURCE MIDI\nHASDATA 1 960 QN\nE 0 90 3c 64\nE 960 80 3c 00\n>\n>\n<ITEM\nPOSITION 4.5\nLENGTH 1\n<SOURCE WAVE\nFILE \"relative.wav\"\n>\n>\n",
+      "trackIds": [],
+      "volumes": []
+    },
+    {
+      "asPitchSource": false,
+      "nextTrackOrder": 3,
+      "op": "clipboard",
+      "playhead": 10.0,
+      "projectBpm": 90.0,
+      "selectedTrackIdx": 0,
+      "text": "<TRACK\nNAME \"pasted track\"\nVOLPAN 2 0.5 -1 -1 1\n<ITEM\nPOSITION 1\nLENGTH 1\n<SOURCE WAVE\nFILE \"<fixtures>/ts-port/reaper/media/stereo.wav\"\n>\n>\n<ITEM\nPOSITION 2.5\nLENGTH 1\n<SOURCE MIDI\nHASDATA 1 480 QN\nE 0 90 3c 64\nE 240 b0 01 40\nE 240 80 3c 00\n>\n>\n>\n<TRACK\nNAME child\nISBUS 0 0\n>\n",
+      "trackIds": [
+        "track_a",
+        "track_b",
+        "track_c"
+      ],
+      "volumes": [
+        1.0,
+        0.0,
+        0.5
+      ]
+    },
+    {
+      "asPitchSource": true,
+      "nextTrackOrder": 3,
+      "op": "clipboard",
+      "playhead": 10.0,
+      "projectBpm": 0.0,
+      "selectedTrackIdx": 0,
+      "text": "<TRACK\nNAME \"pasted track\"\nVOLPAN 2 0.5 -1 -1 1\n<ITEM\nPOSITION 1\nLENGTH 1\n<SOURCE WAVE\nFILE \"<fixtures>/ts-port/reaper/media/stereo.wav\"\n>\n>\n<ITEM\nPOSITION 2.5\nLENGTH 1\n<SOURCE MIDI\nHASDATA 1 480 QN\nE 0 90 3c 64\nE 240 b0 01 40\nE 240 80 3c 00\n>\n>\n>\n<TRACK\nNAME child\nISBUS 0 0\n>\n",
+      "trackIds": [
+        "track_a",
+        "track_b",
+        "track_c"
+      ],
+      "volumes": [
+        1.0,
+        0.0,
+        0.5
+      ]
+    },
+    {
+      "asPitchSource": false,
+      "nextTrackOrder": 3,
+      "op": "clipboard",
+      "playhead": 10.0,
+      "projectBpm": 90.0,
+      "selectedTrackIdx": 0,
+      "text": "",
+      "trackIds": [
+        "track_a",
+        "track_b",
+        "track_c"
+      ],
+      "volumes": [
+        1.0,
+        0.0,
+        0.5
+      ]
+    }
+  ],
+  "trace": [
+    {
+      "result": {
+        "beats_per_bar": 3,
+        "pitch_offsets": {
+          "group#1": {
+            "blake3": "f6313aa805b2cea28fcf806a4e107668809e115dab5d488c029c3902182d0f38",
+            "len": 6400,
+            "runs": "100..900"
+          }
+        },
+        "skipped_files": [
+          "media/missing.wav",
+          "media/missing.wav",
+          "C:\\x\\y.wav",
+          "C:\\x\\y.wav",
+          "<fixtures>/ts-port/reaper/media/notes.txt",
+          "<fixtures>/ts-port/reaper/media/notes.txt",
+          "<fixtures>/ts-port/reaper/media/broken.wav",
+          "<fixtures>/ts-port/reaper/media/broken.wav",
+          "<fixtures>/ts-port/reaper/media/song.mp3",
+          "<fixtures>/ts-port/reaper/media/song.mp3",
+          "media/nope.wav",
+          "media/nope.wav",
+          "./sub/../media/absent.wav",
+          "./sub/../media/absent.wav"
+        ],
+        "tempo_map": [
+          {
+            "bpm": 100.0,
+            "denominator": 4,
+            "id": "reaper_tp_0",
+            "numerator": 3,
+            "positionSec": 0.0
+          },
+          {
+            "bpm": 100.0,
+            "denominator": 4,
+            "id": "reaper_tp_1",
+            "numerator": 3,
+            "positionSec": 2.0
+          },
+          {
+            "bpm": 112.5,
+            "denominator": 4,
+            "id": "reaper_tp_2",
+            "numerator": 3,
+            "positionSec": 3.0
+          },
+          {
+            "bpm": 125.0,
+            "denominator": 4,
+            "id": "reaper_tp_3",
+            "numerator": 3,
+            "positionSec": 4.0
+          },
+          {
+            "bpm": 137.5,
+            "denominator": 4,
+            "id": "reaper_tp_4",
+            "numerator": 3,
+            "positionSec": 5.0
+          },
+          {
+            "bpm": 150.0,
+            "denominator": 4,
+            "id": "reaper_tp_5",
+            "numerator": 3,
+            "positionSec": 6.0
+          },
+          {
+            "bpm": 75.0,
+            "denominator": 4,
+            "id": "reaper_tp_6",
+            "numerator": 4,
+            "positionSec": 9.0
+          }
+        ]
+      },
+      "state_blake3": "03f69c0ee3b069dead5fd223f0ef7822bb8dc900346ed73c2001416a53a652b1",
+      "summary": {
+        "bpm": 100.0,
+        "clips": [
+          "clip#1 'vox take' track=group#1 start=0.5 length=4.0013 takes=1 muted=false group=group#5",
+          "clip#2 'section' track=group#1 start=6 length=2 takes=4 muted=true group=group#5",
+          "clip#3 'vox (1)' track=group#1 start=9.0023 length=1.05 takes=1 muted=false group=",
+          "clip#4 'vox (2)' track=group#1 start=9.9523 length=1.6 takes=1 muted=false group=",
+          "clip#5 'vox (3)' track=group#1 start=11.4523 length=0.5471000000000001 takes=1 muted=false group=",
+          "clip#6 'stereo (1)' track=group#2 start=1 length=2.05 takes=1 muted=false group=",
+          "clip#7 'stereo (2)' track=group#2 start=2.95 length=1.05 takes=1 muted=false group=",
+          "clip#8 'gone' track=group#2 start=5 length=1 takes=1 muted=false group=",
+          "clip#9 'C:\\x\\y' track=group#2 start=7 length=1 takes=1 muted=false group=",
+          "clip#10 'MIDI #auto' track=group#3 start=0 length=4 takes=1 muted=true group=",
+          "clip#11 'text' track=group#4 start=0 length=1 takes=1 muted=false group=",
+          "clip#12 'broken' track=group#4 start=1 length=1 takes=1 muted=false group=",
+          "clip#13 'mp3' track=group#4 start=2 length=1 takes=1 muted=false group=",
+          "clip#14 'missing' track=group#4 start=3 length=1 takes=1 muted=false group=",
+          "clip#15 'dotted' track=group#4 start=3.5 length=0.5 takes=1 muted=false group="
+        ],
+        "project_sec": 32.0,
+        "roots": [
+          "group#1",
+          "group#2"
+        ],
+        "tracks": [
+          "group#1 'Lead' parent=None vol=1 muted=false order=0",
+          "group#2 'Track 2' parent=Some(\"group#1\") vol=0 muted=false order=1",
+          "group#3 'Keys' parent=None vol=1 muted=false order=2",
+          "group#4 'Odd sources' parent=None vol=1 muted=false order=3"
+        ]
+      }
+    },
+    {
+      "result": {
+        "beats_per_bar": 3,
+        "pitch_offsets": {
+          "group#6": {
+            "blake3": "f6313aa805b2cea28fcf806a4e107668809e115dab5d488c029c3902182d0f38",
+            "len": 6400,
+            "runs": "100..900"
+          }
+        },
+        "skipped_files": [
+          "media/missing.wav",
+          "media/missing.wav",
+          "C:\\x\\y.wav",
+          "C:\\x\\y.wav",
+          "<fixtures>/ts-port/reaper/media/notes.txt",
+          "<fixtures>/ts-port/reaper/media/notes.txt",
+          "<fixtures>/ts-port/reaper/media/broken.wav",
+          "<fixtures>/ts-port/reaper/media/broken.wav",
+          "<fixtures>/ts-port/reaper/media/song.mp3",
+          "<fixtures>/ts-port/reaper/media/song.mp3",
+          "media/nope.wav",
+          "media/nope.wav",
+          "./sub/../media/absent.wav",
+          "./sub/../media/absent.wav"
+        ],
+        "tempo_map": [
+          {
+            "bpm": 100.0,
+            "denominator": 4,
+            "id": "reaper_tp_0",
+            "numerator": 3,
+            "positionSec": 0.0
+          },
+          {
+            "bpm": 100.0,
+            "denominator": 4,
+            "id": "reaper_tp_1",
+            "numerator": 3,
+            "positionSec": 2.0
+          },
+          {
+            "bpm": 112.5,
+            "denominator": 4,
+            "id": "reaper_tp_2",
+            "numerator": 3,
+            "positionSec": 3.0
+          },
+          {
+            "bpm": 125.0,
+            "denominator": 4,
+            "id": "reaper_tp_3",
+            "numerator": 3,
+            "positionSec": 4.0
+          },
+          {
+            "bpm": 137.5,
+            "denominator": 4,
+            "id": "reaper_tp_4",
+            "numerator": 3,
+            "positionSec": 5.0
+          },
+          {
+            "bpm": 150.0,
+            "denominator": 4,
+            "id": "reaper_tp_5",
+            "numerator": 3,
+            "positionSec": 6.0
+          },
+          {
+            "bpm": 75.0,
+            "denominator": 4,
+            "id": "reaper_tp_6",
+            "numerator": 4,
+            "positionSec": 9.0
+          }
+        ]
+      },
+      "state_blake3": "8989999fe6c712ff998165a5f84aa23aadeee662fce82494959c1b7d8d2dbd17",
+      "summary": {
+        "bpm": 100.0,
+        "clips": [
+          "clip#16 'vox take' track=group#6 start=0.5 length=4.0013 takes=1 muted=false group=group#10",
+          "clip#17 'section' track=group#6 start=6 length=2 takes=4 muted=true group=group#10",
+          "clip#18 'vox (1)' track=group#6 start=9.0023 length=1.05 takes=1 muted=false group=",
+          "clip#19 'vox (2)' track=group#6 start=9.9523 length=1.6 takes=1 muted=false group=",
+          "clip#20 'vox (3)' track=group#6 start=11.4523 length=0.5471000000000001 takes=1 muted=false group=",
+          "clip#21 'stereo (1)' track=group#7 start=1 length=2.05 takes=1 muted=false group=",
+          "clip#22 'stereo (2)' track=group#7 start=2.95 length=1.05 takes=1 muted=false group=",
+          "clip#23 'gone' track=group#7 start=5 length=1 takes=1 muted=false group=",
+          "clip#24 'C:\\x\\y' track=group#7 start=7 length=1 takes=1 muted=false group=",
+          "clip#25 'MIDI #auto' track=group#8 start=0 length=4 takes=1 muted=true group=",
+          "clip#26 'text' track=group#9 start=0 length=1 takes=1 muted=false group=",
+          "clip#27 'broken' track=group#9 start=1 length=1 takes=1 muted=false group=",
+          "clip#28 'mp3' track=group#9 start=2 length=1 takes=1 muted=false group=",
+          "clip#29 'missing' track=group#9 start=3 length=1 takes=1 muted=false group=",
+          "clip#30 'dotted' track=group#9 start=3.5 length=0.5 takes=1 muted=false group="
+        ],
+        "project_sec": 32.0,
+        "roots": [
+          "group#6",
+          "group#7"
+        ],
+        "tracks": [
+          "group#6 'Lead' parent=None vol=1 muted=false order=0",
+          "group#7 'Track 2' parent=Some(\"group#6\") vol=0 muted=false order=1",
+          "group#8 'Keys' parent=None vol=1 muted=false order=2",
+          "group#9 'Odd sources' parent=None vol=1 muted=false order=3"
+        ]
+      }
+    },
+    {
+      "result": {
+        "beats_per_bar": 4,
+        "pitch_offsets": {
+          "track_a": {
+            "blake3": "d3b72b53eefbc24c0a585961b4781c3036499531d1959103eacab942b4ebaf4b",
+            "len": 6400,
+            "runs": "2000..2300"
+          }
+        },
+        "skipped_files": [
+          "relative.wav",
+          "relative.wav"
+        ],
+        "tempo_map": null
+      },
+      "state_blake3": "145dc37be3e76c9a2d5c1a469f20536709ef3424062dba59fa639d98fd7e7723",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip#31 'pasted vox' track=track_a start=10 length=1.5 takes=1 muted=false group=",
+          "clip#32 'stereo' track=track_b start=10.5017 length=1 takes=1 muted=false group=",
+          "clip#33 'far' track=group#11 start=11 length=2 takes=1 muted=false group=",
+          "clip#34 'relative' track=group#11 start=11.5 length=1 takes=1 muted=false group="
+        ],
+        "project_sec": 32.0,
+        "roots": [
+          "track_a"
+        ],
+        "tracks": [
+          "group#11 'Track 4' parent=None vol=1 muted=false order=3"
+        ]
+      }
+    },
+    {
+      "result": {
+        "beats_per_bar": 4,
+        "pitch_offsets": {
+          "track_b": {
+            "blake3": "4dbf70535ccdd7e121ba7d2a61d278489890349caf79bd633bae57574a103a49",
+            "len": 6400,
+            "runs": "50..350"
+          }
+        },
+        "skipped_files": [
+          "relative.wav",
+          "relative.wav"
+        ],
+        "tempo_map": null
+      },
+      "state_blake3": "ad80225980e10ef300e66ef3ea3738b29e0e17e876c72d7a3d855004b4bdf8e9",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip#35 'pasted vox' track=track_b start=0.25 length=1.5 takes=1 muted=false group=",
+          "clip#36 'stereo' track=track_c start=0.7517 length=1 takes=1 muted=false group=",
+          "clip#37 'far' track=group#12 start=1.25 length=2 takes=1 muted=false group=",
+          "clip#38 'relative' track=group#12 start=1.75 length=1 takes=1 muted=false group="
+        ],
+        "project_sec": 32.0,
+        "roots": [
+          "track_b"
+        ],
+        "tracks": [
+          "group#12 'Track 4' parent=None vol=1 muted=false order=3"
+        ]
+      }
+    },
+    {
+      "result": {
+        "beats_per_bar": 4,
+        "pitch_offsets": {
+          "group#13": {
+            "blake3": "d3b72b53eefbc24c0a585961b4781c3036499531d1959103eacab942b4ebaf4b",
+            "len": 6400,
+            "runs": "2000..2300"
+          }
+        },
+        "skipped_files": [
+          "relative.wav",
+          "relative.wav"
+        ],
+        "tempo_map": null
+      },
+      "state_blake3": "96a04e387356d5d5324522484c7ab4e4781755ad6bac51f53eff687b71bc4062",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip#39 'pasted vox' track=group#13 start=10 length=1.5 takes=1 muted=false group=",
+          "clip#40 'stereo' track=group#14 start=10.5017 length=1 takes=1 muted=false group=",
+          "clip#41 'far' track=group#15 start=11 length=2 takes=1 muted=false group=",
+          "clip#42 'relative' track=group#15 start=11.5 length=1 takes=1 muted=false group="
+        ],
+        "project_sec": 32.0,
+        "roots": [
+          "group#13"
+        ],
+        "tracks": [
+          "group#13 'Track 4' parent=None vol=1 muted=false order=3",
+          "group#14 'Track 5' parent=None vol=1 muted=false order=4",
+          "group#15 'Track 6' parent=None vol=1 muted=false order=5"
+        ]
+      }
+    },
+    {
+      "result": {
+        "beats_per_bar": 4,
+        "pitch_offsets": {
+          "group#16": {
+            "blake3": "d3b72b53eefbc24c0a585961b4781c3036499531d1959103eacab942b4ebaf4b",
+            "len": 6400,
+            "runs": "2000..2300"
+          }
+        },
+        "skipped_files": [
+          "relative.wav",
+          "relative.wav"
+        ],
+        "tempo_map": null
+      },
+      "state_blake3": "92ed48d5c2049f097c430feaf0a46ec2b6e39677ff8321d062f9d25a9e979550",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip#43 'pasted vox' track=group#16 start=10 length=1.5 takes=1 muted=false group=",
+          "clip#44 'stereo' track=group#17 start=10.5017 length=1 takes=1 muted=false group=",
+          "clip#45 'far' track=group#18 start=11 length=2 takes=1 muted=false group=",
+          "clip#46 'relative' track=group#18 start=11.5 length=1 takes=1 muted=false group="
+        ],
+        "project_sec": 32.0,
+        "roots": [
+          "group#16"
+        ],
+        "tracks": [
+          "group#16 'Track 4' parent=None vol=1 muted=false order=3",
+          "group#17 'Track 5' parent=None vol=1 muted=false order=4",
+          "group#18 'Track 6' parent=None vol=1 muted=false order=5"
+        ]
+      }
+    },
+    {
+      "result": {
+        "beats_per_bar": 4,
+        "pitch_offsets": {},
+        "skipped_files": [],
+        "tempo_map": null
+      },
+      "state_blake3": "dfb25350a3c3aa707bd68ef255d73a055a54ba69ad0abe8c1c6333f2c1ee9b06",
+      "summary": {
+        "bpm": 90.0,
+        "clips": [
+          "clip#47 'stereo' track=group#19 start=1 length=1 takes=1 muted=false group=",
+          "clip#48 'MIDI #auto' track=group#19 start=2.5 length=1 takes=1 muted=false group="
+        ],
+        "project_sec": 32.0,
+        "roots": [
+          "group#19"
+        ],
+        "tracks": [
+          "group#19 'pasted track' parent=None vol=2 muted=false order=0",
+          "group#20 'child' parent=None vol=1 muted=false order=1"
+        ]
+      }
+    },
+    {
+      "result": {
+        "beats_per_bar": 4,
+        "pitch_offsets": {},
+        "skipped_files": [],
+        "tempo_map": null
+      },
+      "state_blake3": "eb41194ac989fc4976850c5b098ee87cc43b912ae86160779f84f35b05aca324",
+      "summary": {
+        "bpm": 0.0,
+        "clips": [
+          "clip#49 'stereo' track=group#21 start=1 length=1 takes=1 muted=false group=",
+          "clip#50 'MIDI #auto' track=group#21 start=2.5 length=1 takes=1 muted=false group="
+        ],
+        "project_sec": 32.0,
+        "roots": [
+          "group#21"
+        ],
+        "tracks": [
+          "group#21 'pasted track' parent=None vol=2 muted=false order=0",
+          "group#22 'child' parent=None vol=1 muted=false order=1"
+        ]
+      }
+    },
+    {
+      "result": {
+        "error": "Empty data"
+      },
+      "state_blake3": "eb41194ac989fc4976850c5b098ee87cc43b912ae86160779f84f35b05aca324",
+      "summary": null
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+{
+  "bpm": 140.0,
+  "clips": [
+    {
+      "active_take_id": "take_1",
+      "auto_fade_in_sec": 0.0,
+      "auto_fade_out_sec": 0.0,
+      "channel_mode": 0,
+      "clip_gain": 0.5,
+      "clip_playback_rate": 1.0,
+      "color": "blue",
+      "duration_frames": 288000,
+      "duration_sec": 6.0,
+      "fade_in_dir": 0.0,
+      "fade_in_sec": 0.1,
+      "fade_in_shape": 1.0,
+      "fade_out_dir": 0.0,
+      "fade_out_sec": 0.1,
+      "fade_out_shape": 1.0,
+      "gain": 0.800000011920929,
+      "id": "clip_1",
+      "length_sec": 4.0,
+      "loop_enabled": false,
+      "muted": false,
+      "name": "lead.wav",
+      "pitch_range": null,
+      "playback_rate": 1.0,
+      "reversed": false,
+      "snap_offset_sec": 0.0,
+      "source_channels": 1,
+      "source_end_sec": 5.0,
+      "source_path": "<fixtures>/projects/media/lead.wav",
+      "source_path_relative": "media/lead.wav",
+      "source_sample_rate": 48000,
+      "source_start_sec": 1.0,
+      "start_sec": 2.0,
+      "takes": [
+        {
+          "channel_mode": 0,
+          "duration_frames": 288000,
+          "duration_sec": 6.0,
+          "gain": 0.800000011920929,
+          "id": "take_1",
+          "loop_enabled": false,
+          "name": "lead.wav",
+          "playback_rate": 1.0,
+          "reversed": false,
+          "source_channels": 1,
+          "source_end_sec": 5.0,
+          "source_path": "<fixtures>/projects/media/lead.wav",
+          "source_path_relative": "media/lead.wav",
+          "source_sample_rate": 48000,
+          "source_start_sec": 1.0
+        }
+      ],
+      "track_id": "track_main",
+      "waveform_preview": null
+    }
+  ],
+  "ok": true,
+  "playhead_sec": 0.0,
+  "project_sec": 16.0,
+  "selected_clip_id": "clip_1",
+  "selected_track_id": "track_main",
+  "tempo_map": [
+    {
+      "bpm": 140.0,
+      "denominator": 4,
+      "id": "tempo_0",
+      "numerator": 4,
+      "positionSec": 0.0,
+      "scale": {
+        "key": "C",
+        "name": null,
+        "notes": null
+      }
+    },
+    {
+      "bpm": 90.0,
+      "denominator": 4,
+      "id": "tempo_1",
+      "numerator": 3,
+      "positionSec": 8.0,
+      "scale": null
+    }
+  ],
+  "tracks": [
+    {
+      "child_track_ids": [],
+      "color": "#74787e",
+      "compose_enabled": false,
+      "depth": 0,
+      "id": "track_main",
+      "muted": false,
+      "name": "Main",
+      "parent_id": null,
+      "pitch_analysis_algo": "nsf_hifigan_onnx",
+      "solo": false,
+      "volume": 1.0
+    }
+  ]
+}

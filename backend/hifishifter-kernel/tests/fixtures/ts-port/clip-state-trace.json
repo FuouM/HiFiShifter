@@ -1,0 +1,1760 @@
+{
+  "script": [
+    {
+      "clip": "clip_audio",
+      "op": "patch",
+      "patch": {
+        "lengthSec": 2.5,
+        "name": "vox moved",
+        "startSec": 2.0
+      },
+      "policy": {
+        "loopNewClips": true,
+        "syncEditsAcrossTakes": true
+      }
+    },
+    {
+      "clip": "clip_audio",
+      "op": "patch",
+      "patch": {
+        "sourceEndSec": 6.0,
+        "sourceStartSec": 2.5
+      },
+      "policy": {
+        "loopNewClips": true,
+        "syncEditsAcrossTakes": true
+      }
+    },
+    {
+      "clip": "clip_audio",
+      "op": "patch",
+      "patch": {
+        "reversed": false
+      },
+      "policy": {
+        "loopNewClips": true,
+        "syncEditsAcrossTakes": true
+      }
+    },
+    {
+      "clip": "clip_audio",
+      "op": "patch",
+      "patch": {
+        "playbackRate": 1.25,
+        "sourceStartSec": 3.0
+      },
+      "policy": {
+        "loopNewClips": true,
+        "syncEditsAcrossTakes": false
+      }
+    },
+    {
+      "clip": "clip_audio",
+      "op": "patch",
+      "patch": {
+        "clipPlaybackRate": 0.75,
+        "itemGain": 1.5,
+        "muted": true,
+        "takeGain": 0.8
+      },
+      "policy": {
+        "loopNewClips": true,
+        "syncEditsAcrossTakes": true
+      }
+    },
+    {
+      "clip": "clip_audio",
+      "op": "patch",
+      "patch": {
+        "channelMode": 2
+      },
+      "policy": {
+        "loopNewClips": true,
+        "syncEditsAcrossTakes": true
+      }
+    },
+    {
+      "clip": "clip_audio",
+      "op": "patch",
+      "patch": {
+        "playbackRate": 0.5,
+        "reversed": true
+      },
+      "policy": {
+        "loopNewClips": true,
+        "syncEditsAcrossTakes": true
+      }
+    },
+    {
+      "clip": "clip_loop",
+      "op": "patch",
+      "patch": {
+        "color": "#ff0000",
+        "fadeInS": 0.25,
+        "fadeInSec": 0.5,
+        "fadeInShape": 1.0,
+        "fadeOutDir": 0.5,
+        "fadeOutSec": 20.0,
+        "loopEnabled": false
+      },
+      "policy": {
+        "loopNewClips": true,
+        "syncEditsAcrossTakes": true
+      }
+    },
+    {
+      "clip": "clip_loop",
+      "op": "patch",
+      "patch": {
+        "lengthSec": -1.0
+      },
+      "policy": {
+        "loopNewClips": true,
+        "syncEditsAcrossTakes": true
+      }
+    },
+    {
+      "clip": "clip_loop",
+      "op": "patch",
+      "patch": {
+        "lengthSec": 7.5,
+        "loopEnabled": true
+      },
+      "policy": {
+        "loopNewClips": true,
+        "syncEditsAcrossTakes": true
+      }
+    },
+    {
+      "clip": "clip_collapsed",
+      "op": "patch",
+      "patch": {
+        "autoFadeInSec": 0.2,
+        "autoFadeOutSec": 0.1,
+        "snapOffsetSec": 0.3,
+        "sourceEndSec": 0.5,
+        "sourceStartSec": 1.0
+      },
+      "policy": {
+        "loopNewClips": true,
+        "syncEditsAcrossTakes": true
+      }
+    },
+    {
+      "clip": "clip_collapsed",
+      "op": "patch",
+      "patch": {
+        "clipPlaybackRate": 20.0,
+        "fadeInDir": -4.0,
+        "playbackRate": 0.05
+      },
+      "policy": {
+        "loopNewClips": true,
+        "syncEditsAcrossTakes": false
+      }
+    },
+    {
+      "clip": "missing",
+      "op": "patch",
+      "patch": {
+        "name": "x"
+      },
+      "policy": {
+        "loopNewClips": true,
+        "syncEditsAcrossTakes": true
+      }
+    },
+    {
+      "clip": "clip_ref",
+      "op": "patch",
+      "patch": {
+        "lengthSec": 6.0,
+        "sourceStartSec": 0.5,
+        "startSec": -2.0
+      },
+      "policy": {
+        "loopNewClips": true,
+        "syncEditsAcrossTakes": true
+      }
+    },
+    {
+      "clip": "clip_bend",
+      "op": "patch",
+      "patch": {
+        "formantMorph": {
+          "enabled": true,
+          "strength": 0.5,
+          "targetF1Hz": 700.0
+        },
+        "hostGroupId": 3
+      },
+      "policy": {
+        "loopNewClips": true,
+        "syncEditsAcrossTakes": true
+      }
+    },
+    {
+      "op": "patches",
+      "policy": {
+        "loopNewClips": true,
+        "syncEditsAcrossTakes": true
+      },
+      "updates": [
+        {
+          "clipId": "clip_follow",
+          "fadeInSec": 0.1,
+          "muted": true
+        },
+        {
+          "clipId": "clip_bend",
+          "gain": 0.5,
+          "startSec": 4.5
+        },
+        {
+          "clipId": "missing",
+          "muted": true
+        }
+      ]
+    },
+    {
+      "clip": "clip_audio",
+      "op": "can_split",
+      "sec": 2.0
+    },
+    {
+      "clip": "clip_audio",
+      "op": "can_split",
+      "sec": 3.1
+    },
+    {
+      "clip": "missing",
+      "op": "can_split",
+      "sec": 3.1
+    },
+    {
+      "clip": "clip_audio",
+      "op": "split",
+      "sec": 3.0,
+      "transition": null
+    },
+    {
+      "clip": "clip_loop",
+      "op": "split",
+      "sec": 3.3,
+      "transition": {
+        "autoCrossfade": true,
+        "curve": "keep",
+        "durationPercent": 1.0,
+        "durationSec": 0.05,
+        "durationUnit": "seconds",
+        "enabled": true,
+        "mode": "fade",
+        "overlapCrossfade": "auto"
+      }
+    },
+    {
+      "clip": "clip_ref",
+      "op": "split",
+      "sec": 1.5,
+      "transition": {
+        "autoCrossfade": true,
+        "curve": "keep",
+        "durationPercent": 1.0,
+        "durationSec": 0.01,
+        "durationUnit": "seconds",
+        "enabled": true,
+        "mode": "overlap",
+        "overlapCrossfade": "auto"
+      }
+    },
+    {
+      "clip": "clip_collapsed",
+      "op": "split",
+      "sec": 10.0,
+      "transition": {
+        "autoCrossfade": false,
+        "curve": "3",
+        "durationPercent": 5.0,
+        "durationSec": 0.01,
+        "durationUnit": "percent",
+        "enabled": true,
+        "mode": "overlap",
+        "overlapCrossfade": "always"
+      }
+    },
+    {
+      "clip": "clip_bend",
+      "op": "split",
+      "sec": 5.0,
+      "transition": {
+        "autoCrossfade": true,
+        "curve": "keep",
+        "durationPercent": 1.0,
+        "durationSec": 0.01,
+        "durationUnit": "seconds",
+        "enabled": false,
+        "mode": "overlap",
+        "overlapCrossfade": "auto"
+      }
+    },
+    {
+      "clip": "clip_bend",
+      "op": "split",
+      "sec": 5.0,
+      "transition": null
+    },
+    {
+      "clip": "clip#2",
+      "op": "split",
+      "sec": 3.5,
+      "transition": {
+        "autoCrossfade": true,
+        "curve": "1",
+        "durationPercent": 40.0,
+        "durationSec": 0.01,
+        "durationUnit": "percent",
+        "enabled": true,
+        "mode": "fade",
+        "overlapCrossfade": "auto"
+      }
+    },
+    {
+      "clips": [
+        "clip_loop",
+        "clip_follow",
+        "clip#1"
+      ],
+      "group": "g_a",
+      "op": "set_group"
+    },
+    {
+      "clips": [
+        "clip_audio"
+      ],
+      "group": "g_b",
+      "op": "set_group"
+    },
+    {
+      "clips": [
+        "clip_loop",
+        "clip_follow",
+        "missing",
+        "clip_audio"
+      ],
+      "op": "split_many",
+      "sec": 6.5,
+      "transition": {
+        "autoCrossfade": true,
+        "curve": "keep",
+        "durationPercent": 1.0,
+        "durationSec": 0.01,
+        "durationUnit": "seconds",
+        "enabled": true,
+        "mode": "overlap",
+        "overlapCrossfade": "auto"
+      }
+    },
+    {
+      "clips": [
+        "clip#2",
+        "clip_audio"
+      ],
+      "op": "split_many",
+      "sec": 3.25,
+      "transition": null
+    },
+    {
+      "clips": [
+        "clip_loop"
+      ],
+      "op": "split_many",
+      "sec": 100.0,
+      "transition": null
+    },
+    {
+      "first": 1180,
+      "key": "pitch_edit",
+      "op": "draw",
+      "root": "track_bus",
+      "values": [
+        55.0,
+        55.5,
+        56.0,
+        56.5,
+        57.0,
+        57.5,
+        58.0,
+        58.5,
+        59.0,
+        59.5,
+        60.0,
+        60.5,
+        61.0,
+        61.5,
+        62.0,
+        62.5,
+        63.0,
+        63.5,
+        64.0,
+        64.5,
+        65.0,
+        65.5,
+        66.0,
+        66.5,
+        67.0,
+        67.5,
+        68.0,
+        68.5,
+        69.0,
+        69.5,
+        70.0,
+        70.5,
+        71.0,
+        71.5,
+        72.0,
+        72.5,
+        73.0,
+        73.5,
+        74.0,
+        74.5,
+        75.0,
+        75.5,
+        76.0,
+        76.5,
+        77.0,
+        77.5,
+        78.0,
+        78.5,
+        79.0,
+        79.5,
+        80.0,
+        80.5,
+        81.0,
+        81.5,
+        82.0,
+        82.5,
+        83.0,
+        83.5,
+        84.0,
+        84.5
+      ]
+    },
+    {
+      "first": 1250,
+      "key": "extra:volume",
+      "op": "draw",
+      "root": "track_bus",
+      "values": [
+        1.5,
+        0.5
+      ]
+    },
+    {
+      "op": "dup",
+      "payload": {
+        "copyLinkedParams": true,
+        "deltaSec": 10.0,
+        "selectCreatedClips": true,
+        "sourceClipIds": [
+          "clip_follow",
+          "clip_follow",
+          "clip_audio",
+          "missing"
+        ],
+        "trackMode": {
+          "kind": "same_track"
+        }
+      }
+    },
+    {
+      "op": "dup",
+      "payload": {
+        "deltaSec": 0.5,
+        "renameCopies": false,
+        "sourceClipIds": [
+          "clip_audio",
+          "clip_ref"
+        ],
+        "trackMode": {
+          "kind": "offset_tracks",
+          "offset": 2
+        }
+      }
+    },
+    {
+      "op": "dup",
+      "payload": {
+        "deltaSec": -100.0,
+        "sourceClipIds": [
+          "clip_bend"
+        ],
+        "trackMode": {
+          "kind": "offset_tracks",
+          "offset": -5
+        }
+      }
+    },
+    {
+      "op": "dup",
+      "payload": {
+        "copyLinkedParams": true,
+        "deltaSec": 1.0,
+        "sourceClipIds": [
+          "clip_follow",
+          "clip_loop"
+        ],
+        "trackMode": {
+          "kind": "explicit_mapping",
+          "mapping": {
+            "track_vox": "track_ref",
+            "track_x": "track_vox"
+          }
+        }
+      }
+    },
+    {
+      "op": "dup",
+      "payload": {
+        "deltaSec": 0.0,
+        "selectCreatedClips": true,
+        "sourceClipIds": [
+          "clip_loop",
+          "clip_ref",
+          "clip_follow"
+        ],
+        "trackMode": {
+          "kind": "new_tracks"
+        }
+      }
+    },
+    {
+      "op": "select_track",
+      "track": "track_vox2"
+    },
+    {
+      "op": "dup",
+      "payload": {
+        "copyLinkedParams": true,
+        "deltaSec": 2.0,
+        "placeOnSelectedTrack": true,
+        "sourceClipIds": [
+          "clip_ref",
+          "clip_follow",
+          "clip_loop"
+        ],
+        "trackMode": {
+          "kind": "same_track"
+        }
+      }
+    },
+    {
+      "op": "dup",
+      "payload": {
+        "deltaSec": 1.0,
+        "selectCreatedClips": true,
+        "sourceClipIds": [
+          "missing"
+        ],
+        "trackMode": {
+          "kind": "same_track"
+        }
+      }
+    }
+  ],
+  "trace": [
+    {
+      "result": null,
+      "state_blake3": "ad88db055c891266d110b649f478dbfeb3cbc0e10b27506a1e3db3617d82c4f5",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=- fade=[0, 0] src=[0, 2] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=- fade=[0, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=2.5 group=- fade=[0, 0] src=[1.549999713897705, 6.5] rate=1.6500001 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=- fade=[0, 0] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[99.211, 103.211] rate=2 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "af2be4a8a0c40177f536dcff236956387463d60cf8d029d2757f7baf0f9d71e8",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=- fade=[0, 0] src=[0, 2] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=- fade=[0, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=2.5 group=- fade=[0, 0] src=[2.5, 6] rate=1.6500001 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=- fade=[0, 0] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[99.211, 103.211] rate=2 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "5075745df58464545a6583f8e8ba90a387598a30121f1d195287746cca142bd6",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=- fade=[0, 0] src=[0, 2] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=- fade=[0, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=2.5 group=- fade=[0, 0] src=[1.874999761581421, 6] rate=1.6500001 rev=false loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=- fade=[0, 0] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[99.211, 103.211] rate=2 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "1e75b65fea78946ff0e09e1ad055be306243204b659314da88375f9ecd663eb7",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=- fade=[0, 0] src=[0, 2] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=- fade=[0, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=2.5 group=- fade=[0, 0] src=[3, 6] rate=1.25 rev=false loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=- fade=[0, 0] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[99.211, 103.211] rate=2 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "f675a64b6b46e309d0efd95fda949848af23eb70e61c88b574b983b84fb0173d",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=- fade=[0, 0] src=[0, 2] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=- fade=[0, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=2.5 group=- fade=[0, 0] src=[3, 6] rate=0.625 rev=false loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=- fade=[0, 0] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[99.211, 103.211] rate=2 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "8220be8388469b69911ae3a63409db4f13e013bf059456f22b519cb3242dfcd2",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "848329a096139d526f2a63fcd11ca9bd01dc4167670839f3d666fd03e2a45b89",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=- fade=[0, 0] src=[0, 2] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=- fade=[0, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=2.5 group=- fade=[0, 0] src=[3, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=- fade=[0, 0] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[99.211, 103.211] rate=2 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "2c1a113faee286277f0fd9dd81d5e7a5e296fc079b8248839793e0c2c131dfbc",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=- fade=[0, 0] src=[0, 2] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=- fade=[0, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=2.5 group=- fade=[0, 0] src=[3, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=- fade=[0.5, 20] src=[3, 5] rate=1 rev=false loop=false takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[99.211, 103.211] rate=2 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "88bec14f706d0d666dc2e2c40ae1411564925b33ea329a41ae6213a0093eb084",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=- fade=[0, 0] src=[0, 2] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=- fade=[0, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=2.5 group=- fade=[0, 0] src=[3, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=0 group=- fade=[0.5, 20] src=[3, 5] rate=1 rev=false loop=false takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[99.211, 103.211] rate=2 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "a4f5d700210c6c1fcfa2e399d483838d7ab6ff55e1c0c1e734eddfc958471a22",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=- fade=[0, 0] src=[0, 2] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=- fade=[0, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=2.5 group=- fade=[0, 0] src=[3, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=7.5 group=- fade=[0.5, 20] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[99.211, 103.211] rate=2 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "6dc16b5f6b6466a882437b6bdb240e39ec4523687b0d6232a6690861983caf36",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=- fade=[0, 0] src=[0, 2] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=- fade=[0, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=2.5 group=- fade=[0, 0] src=[3, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=7.5 group=- fade=[0.5, 20] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[1, 0.5] rate=2 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "c5688d2efe8ea083d53a006d726a1f85898f3c8ee179a648e8ebd560471b424b",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=- fade=[0, 0] src=[0, 2] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=- fade=[0, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=2.5 group=- fade=[0, 0] src=[3, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=7.5 group=- fade=[0.5, 20] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[1, 0.5] rate=0.1 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "c5688d2efe8ea083d53a006d726a1f85898f3c8ee179a648e8ebd560471b424b",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "f1bfa39edcf16be9939ef7f82d4ef8550d4cd4a7079b6c9e6bbabbfc5a2e3403",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=6 group=- fade=[0.2, 0.4] src=[0.5, 4] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=- fade=[0, 0] src=[0, 2] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=- fade=[0, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=2.5 group=- fade=[0, 0] src=[3, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=7.5 group=- fade=[0.5, 20] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[1, 0.5] rate=0.1 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "83f0d93089e368cac0368966d1bd2cefc080318840a9b66f6453b5aabcdbb681",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "b9ea5f18d41510312ff05da6e863639f1bb3cf33e3409a459c24e7e90b6f71dc",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=6 group=- fade=[0.2, 0.4] src=[0.5, 4] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4.5 length=2 group=- fade=[0, 0] src=[0, 2] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=- fade=[0.1, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=2.5 group=- fade=[0, 0] src=[3, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=7.5 group=- fade=[0.5, 20] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[1, 0.5] rate=0.1 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": false,
+      "state_blake3": "b9ea5f18d41510312ff05da6e863639f1bb3cf33e3409a459c24e7e90b6f71dc",
+      "summary": null
+    },
+    {
+      "result": true,
+      "state_blake3": "b9ea5f18d41510312ff05da6e863639f1bb3cf33e3409a459c24e7e90b6f71dc",
+      "summary": null
+    },
+    {
+      "result": false,
+      "state_blake3": "b9ea5f18d41510312ff05da6e863639f1bb3cf33e3409a459c24e7e90b6f71dc",
+      "summary": null
+    },
+    {
+      "result": "clip#1",
+      "state_blake3": "d5195d45598788489580b0ab1b3a9760bdc081bb5d3d2a8e6ea6aa85aa2c5cbe",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=6 group=- fade=[0.2, 0.4] src=[0.5, 4] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4.5 length=2 group=- fade=[0, 0] src=[0, 2] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=- fade=[0.1, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=1 group=- fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=7.5 group=- fade=[0.5, 20] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[1, 0.5] rate=0.1 rev=false loop=false takes=1",
+          "clip#1 'vox moved' track=track_vox start=3 length=1.5 group=- fade=[0, 0] src=[2.999999962747097, 3.749999985098839] rate=0.5 rev=true loop=false takes=2"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": "clip#2",
+      "state_blake3": "46db49a34c1bef29c1a84b4bede02a4b755d0b745cb2d42902086f6de2c958cf",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=6 group=- fade=[0.2, 0.4] src=[0.5, 4] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4.5 length=2 group=- fade=[0, 0] src=[0, 2] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=- fade=[0.1, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=1 group=- fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=3.3 group=- fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[1, 0.5] rate=0.1 rev=false loop=false takes=1",
+          "clip#1 'vox moved' track=track_vox start=3 length=1.5 group=- fade=[0, 0] src=[2.999999962747097, 3.749999985098839] rate=0.5 rev=true loop=false takes=2",
+          "clip#2 'loop.wav' track=track_vox2 start=3.3 length=4.2 group=- fade=[0.05, 4.2] src=[0.2999999999999998, 5] rate=1 rev=false loop=true takes=1"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": "clip#3",
+      "state_blake3": "55ff1c8f471982aaf4e0a2f671e9bb86b09378b33c218a80e4ddb0dee7984a4c",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4.5 length=2 group=- fade=[0, 0] src=[0, 2] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=- fade=[0.1, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=1 group=- fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=3.3 group=- fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[1, 0.5] rate=0.1 rev=false loop=false takes=1",
+          "clip#1 'vox moved' track=track_vox start=3 length=1.5 group=- fade=[0, 0] src=[2.999999962747097, 3.749999985098839] rate=0.5 rev=true loop=false takes=2",
+          "clip#2 'loop.wav' track=track_vox2 start=3.3 length=4.2 group=- fade=[0.05, 4.2] src=[0.2999999999999998, 5] rate=1 rev=false loop=true takes=1",
+          "clip#3 'melody.mid' track=track_ref start=1.5 length=4.5 group=- fade=[0, 0.4] src=[2, 6.5] rate=1 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": "clip#4",
+      "state_blake3": "f00047858bd08f37dcf5546d0bf8336e94a26e0992f9dd119845b9ef2b2dbc19",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4.5 length=2 group=- fade=[0, 0] src=[0, 2] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=- fade=[0.1, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=1 group=- fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=3.3 group=- fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=1.1 group=- fade=[0, 0] src=[1, 1.1099999971687793] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#1 'vox moved' track=track_vox start=3 length=1.5 group=- fade=[0, 0] src=[2.999999962747097, 3.749999985098839] rate=0.5 rev=true loop=false takes=2",
+          "clip#2 'loop.wav' track=track_vox2 start=3.3 length=4.2 group=- fade=[0.05, 4.2] src=[0.2999999999999998, 5] rate=1 rev=false loop=true takes=1",
+          "clip#3 'melody.mid' track=track_ref start=1.5 length=4.5 group=- fade=[0, 0.4] src=[2, 6.5] rate=1 rev=false loop=false takes=1",
+          "clip#4 'c.wav' track=track_orphan start=9.9 length=1.1 group=- fade=[0, 0] src=[1.0899999983608724, 1.1999999918043613] rate=0.099999994 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": "clip#5",
+      "state_blake3": "6e41b5a4bfdcdb3b0da2196dda74394da093f79d4c6ce4d40074e114e163596d",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4.5 length=0.5 group=- fade=[0, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=- fade=[0.1, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=1 group=- fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=3.3 group=- fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=1.1 group=- fade=[0, 0] src=[1, 1.1099999971687793] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#1 'vox moved' track=track_vox start=3 length=1.5 group=- fade=[0, 0] src=[2.999999962747097, 3.749999985098839] rate=0.5 rev=true loop=false takes=2",
+          "clip#2 'loop.wav' track=track_vox2 start=3.3 length=4.2 group=- fade=[0.05, 4.2] src=[0.2999999999999998, 5] rate=1 rev=false loop=true takes=1",
+          "clip#3 'melody.mid' track=track_ref start=1.5 length=4.5 group=- fade=[0, 0.4] src=[2, 6.5] rate=1 rev=false loop=false takes=1",
+          "clip#4 'c.wav' track=track_orphan start=9.9 length=1.1 group=- fade=[0, 0] src=[1.0899999983608724, 1.1999999918043613] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#5 'bend' track=track_ref start=5 length=1.5 group=- fade=[0, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=2"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "6e41b5a4bfdcdb3b0da2196dda74394da093f79d4c6ce4d40074e114e163596d",
+      "summary": null
+    },
+    {
+      "result": "clip#6",
+      "state_blake3": "6f45574d0a77ccfae37c0c42942cca027b4d45e6e08f1dc81e781961b4f0151f",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4.5 length=0.5 group=- fade=[0, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=- fade=[0.1, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=1 group=- fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=3.3 group=- fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=1.1 group=- fade=[0, 0] src=[1, 1.1099999971687793] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#1 'vox moved' track=track_vox start=3 length=1.5 group=- fade=[0, 0] src=[2.999999962747097, 3.749999985098839] rate=0.5 rev=true loop=false takes=2",
+          "clip#2 'loop.wav' track=track_vox2 start=3.3 length=0.20000000000000018 group=- fade=[0.05, 0.20000000000000018] src=[0.2999999999999998, 5] rate=1 rev=false loop=true takes=1",
+          "clip#3 'melody.mid' track=track_ref start=1.5 length=4.5 group=- fade=[0, 0.4] src=[2, 6.5] rate=1 rev=false loop=false takes=1",
+          "clip#4 'c.wav' track=track_orphan start=9.9 length=1.1 group=- fade=[0, 0] src=[1.0899999983608724, 1.1999999918043613] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#5 'bend' track=track_ref start=5 length=1.5 group=- fade=[0, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=2",
+          "clip#6 'loop.wav' track=track_vox2 start=3.5 length=4 group=- fade=[1.68, 4] src=[0.5, 5] rate=1 rev=false loop=true takes=1"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "c53ac3439840029ce05a185d5a1690a5bf8c9befc180726b9280a1a7605a6c75",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4.5 length=0.5 group=- fade=[0, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=g_a fade=[0.1, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=1 group=- fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=3.3 group=g_a fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=1.1 group=- fade=[0, 0] src=[1, 1.1099999971687793] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#1 'vox moved' track=track_vox start=3 length=1.5 group=g_a fade=[0, 0] src=[2.999999962747097, 3.749999985098839] rate=0.5 rev=true loop=false takes=2",
+          "clip#2 'loop.wav' track=track_vox2 start=3.3 length=0.20000000000000018 group=- fade=[0.05, 0.20000000000000018] src=[0.2999999999999998, 5] rate=1 rev=false loop=true takes=1",
+          "clip#3 'melody.mid' track=track_ref start=1.5 length=4.5 group=- fade=[0, 0.4] src=[2, 6.5] rate=1 rev=false loop=false takes=1",
+          "clip#4 'c.wav' track=track_orphan start=9.9 length=1.1 group=- fade=[0, 0] src=[1.0899999983608724, 1.1999999918043613] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#5 'bend' track=track_ref start=5 length=1.5 group=- fade=[0, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=2",
+          "clip#6 'loop.wav' track=track_vox2 start=3.5 length=4 group=- fade=[1.68, 4] src=[0.5, 5] rate=1 rev=false loop=true takes=1"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "72eb0b01bd739f49fe0ca198873bc0c67e4e45436e41605198d4df857f23bf67",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4.5 length=0.5 group=- fade=[0, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=g_a fade=[0.1, 0] src=[0, 1] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=1 group=g_b fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=3.3 group=g_a fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=1.1 group=- fade=[0, 0] src=[1, 1.1099999971687793] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#1 'vox moved' track=track_vox start=3 length=1.5 group=g_a fade=[0, 0] src=[2.999999962747097, 3.749999985098839] rate=0.5 rev=true loop=false takes=2",
+          "clip#2 'loop.wav' track=track_vox2 start=3.3 length=0.20000000000000018 group=- fade=[0.05, 0.20000000000000018] src=[0.2999999999999998, 5] rate=1 rev=false loop=true takes=1",
+          "clip#3 'melody.mid' track=track_ref start=1.5 length=4.5 group=- fade=[0, 0.4] src=[2, 6.5] rate=1 rev=false loop=false takes=1",
+          "clip#4 'c.wav' track=track_orphan start=9.9 length=1.1 group=- fade=[0, 0] src=[1.0899999983608724, 1.1999999918043613] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#5 'bend' track=track_ref start=5 length=1.5 group=- fade=[0, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=2",
+          "clip#6 'loop.wav' track=track_vox2 start=3.5 length=4 group=- fade=[1.68, 4] src=[0.5, 5] rate=1 rev=false loop=true takes=1"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "58b05ee9144491d46646b44b0c5f3486e4552ae81e1b3df87f5ceb02ef06c5a6",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4.5 length=0.5 group=- fade=[0, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=0.5 group=g_a fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=1 group=g_b fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=3.3 group=g_a fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=1.1 group=- fade=[0, 0] src=[1, 1.1099999971687793] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#1 'vox moved' track=track_vox start=3 length=1.5 group=g_a fade=[0, 0] src=[2.999999962747097, 3.749999985098839] rate=0.5 rev=true loop=false takes=2",
+          "clip#2 'loop.wav' track=track_vox2 start=3.3 length=0.20000000000000018 group=- fade=[0.05, 0.20000000000000018] src=[0.2999999999999998, 5] rate=1 rev=false loop=true takes=1",
+          "clip#3 'melody.mid' track=track_ref start=1.5 length=4.5 group=- fade=[0, 0.4] src=[2, 6.5] rate=1 rev=false loop=false takes=1",
+          "clip#4 'c.wav' track=track_orphan start=9.9 length=1.1 group=- fade=[0, 0] src=[1.0899999983608724, 1.1999999918043613] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#5 'bend' track=track_ref start=5 length=1.5 group=- fade=[0, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=2",
+          "clip#6 'loop.wav' track=track_vox2 start=3.5 length=4 group=- fade=[1.68, 4] src=[0.5, 5] rate=1 rev=false loop=true takes=1",
+          "clip#7 'follow' track=track_vox start=6.5 length=0.5 group=- fade=[0, 0] src=[0.5, 1] rate=1 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[4]: volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "58b05ee9144491d46646b44b0c5f3486e4552ae81e1b3df87f5ceb02ef06c5a6",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "58b05ee9144491d46646b44b0c5f3486e4552ae81e1b3df87f5ceb02ef06c5a6",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "e45e5f7b2bfe1ec226a9a562482fc02b4afc0f44f8876ddae1d17ccd7ee9c997",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4.5 length=0.5 group=- fade=[0, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=0.5 group=g_a fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=1 group=g_b fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=3.3 group=g_a fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=1.1 group=- fade=[0, 0] src=[1, 1.1099999971687793] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#1 'vox moved' track=track_vox start=3 length=1.5 group=g_a fade=[0, 0] src=[2.999999962747097, 3.749999985098839] rate=0.5 rev=true loop=false takes=2",
+          "clip#2 'loop.wav' track=track_vox2 start=3.3 length=0.20000000000000018 group=- fade=[0.05, 0.20000000000000018] src=[0.2999999999999998, 5] rate=1 rev=false loop=true takes=1",
+          "clip#3 'melody.mid' track=track_ref start=1.5 length=4.5 group=- fade=[0, 0.4] src=[2, 6.5] rate=1 rev=false loop=false takes=1",
+          "clip#4 'c.wav' track=track_orphan start=9.9 length=1.1 group=- fade=[0, 0] src=[1.0899999983608724, 1.1999999918043613] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#5 'bend' track=track_ref start=5 length=1.5 group=- fade=[0, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=2",
+          "clip#6 'loop.wav' track=track_vox2 start=3.5 length=4 group=- fade=[1.68, 4] src=[0.5, 5] rate=1 rev=false loop=true takes=1",
+          "clip#7 'follow' track=track_vox start=6.5 length=0.5 group=- fade=[0, 0] src=[0.5, 1] rate=1 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[1240]:1180..1239 volume[1]:0..0",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "b5f501aa159ed2016ecd1a9074a34ba95a21750d101b78c37bba799c7d9d6004",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4.5 length=0.5 group=- fade=[0, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=0.5 group=g_a fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=1 group=g_b fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=3.3 group=g_a fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=1.1 group=- fade=[0, 0] src=[1, 1.1099999971687793] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#1 'vox moved' track=track_vox start=3 length=1.5 group=g_a fade=[0, 0] src=[2.999999962747097, 3.749999985098839] rate=0.5 rev=true loop=false takes=2",
+          "clip#2 'loop.wav' track=track_vox2 start=3.3 length=0.20000000000000018 group=- fade=[0.05, 0.20000000000000018] src=[0.2999999999999998, 5] rate=1 rev=false loop=true takes=1",
+          "clip#3 'melody.mid' track=track_ref start=1.5 length=4.5 group=- fade=[0, 0.4] src=[2, 6.5] rate=1 rev=false loop=false takes=1",
+          "clip#4 'c.wav' track=track_orphan start=9.9 length=1.1 group=- fade=[0, 0] src=[1.0899999983608724, 1.1999999918043613] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#5 'bend' track=track_ref start=5 length=1.5 group=- fade=[0, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=2",
+          "clip#6 'loop.wav' track=track_vox2 start=3.5 length=4 group=- fade=[1.68, 4] src=[0.5, 5] rate=1 rev=false loop=true takes=1",
+          "clip#7 'follow' track=track_vox start=6.5 length=0.5 group=- fade=[0, 0] src=[0.5, 1] rate=1 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[1240]:1180..1239 volume[1252]:0..1251",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 3.5,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip_audio"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": [
+        "clip#8",
+        "clip#9"
+      ],
+      "state_blake3": "d3524e4da70f6aa723090447af2c38bc847755af3175d35b1ff0e4c43ace8bb1",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4.5 length=0.5 group=- fade=[0, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=0.5 group=g_a fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=1 group=g_b fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=3.3 group=g_a fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=1.1 group=- fade=[0, 0] src=[1, 1.1099999971687793] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#1 'vox moved' track=track_vox start=3 length=1.5 group=g_a fade=[0, 0] src=[2.999999962747097, 3.749999985098839] rate=0.5 rev=true loop=false takes=2",
+          "clip#2 'loop.wav' track=track_vox2 start=3.3 length=0.20000000000000018 group=- fade=[0.05, 0.20000000000000018] src=[0.2999999999999998, 5] rate=1 rev=false loop=true takes=1",
+          "clip#3 'melody.mid' track=track_ref start=1.5 length=4.5 group=- fade=[0, 0.4] src=[2, 6.5] rate=1 rev=false loop=false takes=1",
+          "clip#4 'c.wav' track=track_orphan start=9.9 length=1.1 group=- fade=[0, 0] src=[1.0899999983608724, 1.1999999918043613] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#5 'bend' track=track_ref start=5 length=1.5 group=- fade=[0, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=2",
+          "clip#6 'loop.wav' track=track_vox2 start=3.5 length=4 group=- fade=[1.68, 4] src=[0.5, 5] rate=1 rev=false loop=true takes=1",
+          "clip#7 'follow' track=track_vox start=6.5 length=0.5 group=- fade=[0, 0] src=[0.5, 1] rate=1 rev=false loop=false takes=1",
+          "clip#8 'follow Copy' track=track_vox start=16 length=0.5 group=group#1 fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip#9 'vox moved Copy' track=track_vox start=12 length=1 group=group#2 fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2"
+        ],
+        "params": [
+          "track_bus pitch[12800]:1180..1239,3200..3239 volume[12800]:0..12799",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 16.0,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip#8"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": [
+        "clip#10",
+        "clip#11"
+      ],
+      "state_blake3": "7eab0a880222ffcdd8f67282373e07f11493de2cbcef62bc40f8107494e35e2b",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4.5 length=0.5 group=- fade=[0, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=0.5 group=g_a fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=1 group=g_b fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=3.3 group=g_a fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=1.1 group=- fade=[0, 0] src=[1, 1.1099999971687793] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#1 'vox moved' track=track_vox start=3 length=1.5 group=g_a fade=[0, 0] src=[2.999999962747097, 3.749999985098839] rate=0.5 rev=true loop=false takes=2",
+          "clip#2 'loop.wav' track=track_vox2 start=3.3 length=0.20000000000000018 group=- fade=[0.05, 0.20000000000000018] src=[0.2999999999999998, 5] rate=1 rev=false loop=true takes=1",
+          "clip#3 'melody.mid' track=track_ref start=1.5 length=4.5 group=- fade=[0, 0.4] src=[2, 6.5] rate=1 rev=false loop=false takes=1",
+          "clip#4 'c.wav' track=track_orphan start=9.9 length=1.1 group=- fade=[0, 0] src=[1.0899999983608724, 1.1999999918043613] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#5 'bend' track=track_ref start=5 length=1.5 group=- fade=[0, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=2",
+          "clip#6 'loop.wav' track=track_vox2 start=3.5 length=4 group=- fade=[1.68, 4] src=[0.5, 5] rate=1 rev=false loop=true takes=1",
+          "clip#7 'follow' track=track_vox start=6.5 length=0.5 group=- fade=[0, 0] src=[0.5, 1] rate=1 rev=false loop=false takes=1",
+          "clip#8 'follow Copy' track=track_vox start=16 length=0.5 group=group#1 fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip#9 'vox moved Copy' track=track_vox start=12 length=1 group=group#2 fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip#10 'vox moved' track=track_ref start=2.5 length=1 group=group#3 fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip#11 'melody.mid' track=track_ref start=0.5 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[12800]:1180..1239,3200..3239 volume[12800]:0..12799",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 16.0,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip#8"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": [
+        "clip#12"
+      ],
+      "state_blake3": "52934a1ddc4cfe35e14d1b44be0f7c28637c674fac7c3ab2862d10666663eab1",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4.5 length=0.5 group=- fade=[0, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=0.5 group=g_a fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=1 group=g_b fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=3.3 group=g_a fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=1.1 group=- fade=[0, 0] src=[1, 1.1099999971687793] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#1 'vox moved' track=track_vox start=3 length=1.5 group=g_a fade=[0, 0] src=[2.999999962747097, 3.749999985098839] rate=0.5 rev=true loop=false takes=2",
+          "clip#2 'loop.wav' track=track_vox2 start=3.3 length=0.20000000000000018 group=- fade=[0.05, 0.20000000000000018] src=[0.2999999999999998, 5] rate=1 rev=false loop=true takes=1",
+          "clip#3 'melody.mid' track=track_ref start=1.5 length=4.5 group=- fade=[0, 0.4] src=[2, 6.5] rate=1 rev=false loop=false takes=1",
+          "clip#4 'c.wav' track=track_orphan start=9.9 length=1.1 group=- fade=[0, 0] src=[1.0899999983608724, 1.1999999918043613] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#5 'bend' track=track_ref start=5 length=1.5 group=- fade=[0, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=2",
+          "clip#6 'loop.wav' track=track_vox2 start=3.5 length=4 group=- fade=[1.68, 4] src=[0.5, 5] rate=1 rev=false loop=true takes=1",
+          "clip#7 'follow' track=track_vox start=6.5 length=0.5 group=- fade=[0, 0] src=[0.5, 1] rate=1 rev=false loop=false takes=1",
+          "clip#8 'follow Copy' track=track_vox start=16 length=0.5 group=group#1 fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip#9 'vox moved Copy' track=track_vox start=12 length=1 group=group#2 fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip#10 'vox moved' track=track_ref start=2.5 length=1 group=group#3 fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip#11 'melody.mid' track=track_ref start=0.5 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip#12 'bend Copy' track=track_orphan start=0 length=0.5 group=- fade=[0, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=2"
+        ],
+        "params": [
+          "track_bus pitch[12800]:1180..1239,3200..3239 volume[12800]:0..12799",
+          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+        ],
+        "playhead_sec": 16.0,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip#8"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": [
+        "clip#13",
+        "clip#14"
+      ],
+      "state_blake3": "23b1e450f2a8c5594fb73768acdb24b5128760c0bd7e5c8f56b211ab63e1ccf0",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4.5 length=0.5 group=- fade=[0, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=0.5 group=g_a fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=1 group=g_b fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=3.3 group=g_a fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=1.1 group=- fade=[0, 0] src=[1, 1.1099999971687793] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#1 'vox moved' track=track_vox start=3 length=1.5 group=g_a fade=[0, 0] src=[2.999999962747097, 3.749999985098839] rate=0.5 rev=true loop=false takes=2",
+          "clip#2 'loop.wav' track=track_vox2 start=3.3 length=0.20000000000000018 group=- fade=[0.05, 0.20000000000000018] src=[0.2999999999999998, 5] rate=1 rev=false loop=true takes=1",
+          "clip#3 'melody.mid' track=track_ref start=1.5 length=4.5 group=- fade=[0, 0.4] src=[2, 6.5] rate=1 rev=false loop=false takes=1",
+          "clip#4 'c.wav' track=track_orphan start=9.9 length=1.1 group=- fade=[0, 0] src=[1.0899999983608724, 1.1999999918043613] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#5 'bend' track=track_ref start=5 length=1.5 group=- fade=[0, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=2",
+          "clip#6 'loop.wav' track=track_vox2 start=3.5 length=4 group=- fade=[1.68, 4] src=[0.5, 5] rate=1 rev=false loop=true takes=1",
+          "clip#7 'follow' track=track_vox start=6.5 length=0.5 group=- fade=[0, 0] src=[0.5, 1] rate=1 rev=false loop=false takes=1",
+          "clip#8 'follow Copy' track=track_vox start=16 length=0.5 group=group#1 fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip#9 'vox moved Copy' track=track_vox start=12 length=1 group=group#2 fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip#10 'vox moved' track=track_ref start=2.5 length=1 group=group#3 fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip#11 'melody.mid' track=track_ref start=0.5 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip#12 'bend Copy' track=track_orphan start=0 length=0.5 group=- fade=[0, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=2",
+          "clip#13 'follow Copy' track=track_ref start=7 length=0.5 group=group#4 fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip#14 'loop.wav Copy' track=track_vox2 start=1 length=3.3 group=group#4 fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1"
+        ],
+        "params": [
+          "track_bus pitch[12800]:1180..1239,3200..3239 volume[12800]:0..12799",
+          "track_ref pitch[12800]:0..1,1400..1439 hifigan_tension[12800]:1..1 volume[12800]:0..12799"
+        ],
+        "playhead_sec": 16.0,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox",
+          "clip#8"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref"
+        ]
+      }
+    },
+    {
+      "result": [
+        "clip#15",
+        "clip#16",
+        "clip#17"
+      ],
+      "state_blake3": "672facf806a18c3810a912a2d4ee38a4a1b9589dd714458f4783712f9900c5c6",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4.5 length=0.5 group=- fade=[0, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=0.5 group=g_a fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=1 group=g_b fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=3.3 group=g_a fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=1.1 group=- fade=[0, 0] src=[1, 1.1099999971687793] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#1 'vox moved' track=track_vox start=3 length=1.5 group=g_a fade=[0, 0] src=[2.999999962747097, 3.749999985098839] rate=0.5 rev=true loop=false takes=2",
+          "clip#2 'loop.wav' track=track_vox2 start=3.3 length=0.20000000000000018 group=- fade=[0.05, 0.20000000000000018] src=[0.2999999999999998, 5] rate=1 rev=false loop=true takes=1",
+          "clip#3 'melody.mid' track=track_ref start=1.5 length=4.5 group=- fade=[0, 0.4] src=[2, 6.5] rate=1 rev=false loop=false takes=1",
+          "clip#4 'c.wav' track=track_orphan start=9.9 length=1.1 group=- fade=[0, 0] src=[1.0899999983608724, 1.1999999918043613] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#5 'bend' track=track_ref start=5 length=1.5 group=- fade=[0, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=2",
+          "clip#6 'loop.wav' track=track_vox2 start=3.5 length=4 group=- fade=[1.68, 4] src=[0.5, 5] rate=1 rev=false loop=true takes=1",
+          "clip#7 'follow' track=track_vox start=6.5 length=0.5 group=- fade=[0, 0] src=[0.5, 1] rate=1 rev=false loop=false takes=1",
+          "clip#8 'follow Copy' track=track_vox start=16 length=0.5 group=group#1 fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip#9 'vox moved Copy' track=track_vox start=12 length=1 group=group#2 fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip#10 'vox moved' track=track_ref start=2.5 length=1 group=group#3 fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip#11 'melody.mid' track=track_ref start=0.5 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip#12 'bend Copy' track=track_orphan start=0 length=0.5 group=- fade=[0, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=2",
+          "clip#13 'follow Copy' track=track_ref start=7 length=0.5 group=group#4 fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip#14 'loop.wav Copy' track=track_vox2 start=1 length=3.3 group=group#4 fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip#15 'loop.wav Copy' track=track#2 start=0 length=3.3 group=group#5 fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip#16 'melody.mid Copy' track=track#3 start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip#17 'follow Copy' track=track#1 start=6 length=0.5 group=group#5 fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[12800]:1180..1239,3200..3239 volume[12800]:0..12799",
+          "track_ref pitch[12800]:0..1,1400..1439 hifigan_tension[12800]:1..1 volume[12800]:0..12799"
+        ],
+        "playhead_sec": 0.0,
+        "project_sec": 64.0,
+        "selected": [
+          "track#2",
+          "clip#15"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref",
+          "track#1",
+          "track#2",
+          "track#3"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "63276fb101a5b9838ffb358fc254d16e98c34837c2a063c652793f9489ef2945",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4.5 length=0.5 group=- fade=[0, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=0.5 group=g_a fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=1 group=g_b fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=3.3 group=g_a fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=1.1 group=- fade=[0, 0] src=[1, 1.1099999971687793] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#1 'vox moved' track=track_vox start=3 length=1.5 group=g_a fade=[0, 0] src=[2.999999962747097, 3.749999985098839] rate=0.5 rev=true loop=false takes=2",
+          "clip#2 'loop.wav' track=track_vox2 start=3.3 length=0.20000000000000018 group=- fade=[0.05, 0.20000000000000018] src=[0.2999999999999998, 5] rate=1 rev=false loop=true takes=1",
+          "clip#3 'melody.mid' track=track_ref start=1.5 length=4.5 group=- fade=[0, 0.4] src=[2, 6.5] rate=1 rev=false loop=false takes=1",
+          "clip#4 'c.wav' track=track_orphan start=9.9 length=1.1 group=- fade=[0, 0] src=[1.0899999983608724, 1.1999999918043613] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#5 'bend' track=track_ref start=5 length=1.5 group=- fade=[0, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=2",
+          "clip#6 'loop.wav' track=track_vox2 start=3.5 length=4 group=- fade=[1.68, 4] src=[0.5, 5] rate=1 rev=false loop=true takes=1",
+          "clip#7 'follow' track=track_vox start=6.5 length=0.5 group=- fade=[0, 0] src=[0.5, 1] rate=1 rev=false loop=false takes=1",
+          "clip#8 'follow Copy' track=track_vox start=16 length=0.5 group=group#1 fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip#9 'vox moved Copy' track=track_vox start=12 length=1 group=group#2 fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip#10 'vox moved' track=track_ref start=2.5 length=1 group=group#3 fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip#11 'melody.mid' track=track_ref start=0.5 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip#12 'bend Copy' track=track_orphan start=0 length=0.5 group=- fade=[0, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=2",
+          "clip#13 'follow Copy' track=track_ref start=7 length=0.5 group=group#4 fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip#14 'loop.wav Copy' track=track_vox2 start=1 length=3.3 group=group#4 fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip#15 'loop.wav Copy' track=track#2 start=0 length=3.3 group=group#5 fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip#16 'melody.mid Copy' track=track#3 start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip#17 'follow Copy' track=track#1 start=6 length=0.5 group=group#5 fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1"
+        ],
+        "params": [
+          "track_bus pitch[12800]:1180..1239,3200..3239 volume[12800]:0..12799",
+          "track_ref pitch[12800]:0..1,1400..1439 hifigan_tension[12800]:1..1 volume[12800]:0..12799"
+        ],
+        "playhead_sec": 0.0,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox2",
+          "clip#15"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref",
+          "track#1",
+          "track#2",
+          "track#3"
+        ]
+      }
+    },
+    {
+      "result": [
+        "clip#18",
+        "clip#19",
+        "clip#20"
+      ],
+      "state_blake3": "1f3b57a997ff0903e280dcb58bd9b1661e174e9bf0ce4d3a9734f5b520b41286",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip_bend 'bend' track=track_ref start=4.5 length=0.5 group=- fade=[0, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=2",
+          "clip_follow 'follow' track=track_vox start=6 length=0.5 group=g_a fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip_audio 'vox moved' track=track_vox start=2 length=1 group=g_b fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=3.3 group=g_a fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=1.1 group=- fade=[0, 0] src=[1, 1.1099999971687793] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#1 'vox moved' track=track_vox start=3 length=1.5 group=g_a fade=[0, 0] src=[2.999999962747097, 3.749999985098839] rate=0.5 rev=true loop=false takes=2",
+          "clip#2 'loop.wav' track=track_vox2 start=3.3 length=0.20000000000000018 group=- fade=[0.05, 0.20000000000000018] src=[0.2999999999999998, 5] rate=1 rev=false loop=true takes=1",
+          "clip#3 'melody.mid' track=track_ref start=1.5 length=4.5 group=- fade=[0, 0.4] src=[2, 6.5] rate=1 rev=false loop=false takes=1",
+          "clip#4 'c.wav' track=track_orphan start=9.9 length=1.1 group=- fade=[0, 0] src=[1.0899999983608724, 1.1999999918043613] rate=0.099999994 rev=false loop=false takes=1",
+          "clip#5 'bend' track=track_ref start=5 length=1.5 group=- fade=[0, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=2",
+          "clip#6 'loop.wav' track=track_vox2 start=3.5 length=4 group=- fade=[1.68, 4] src=[0.5, 5] rate=1 rev=false loop=true takes=1",
+          "clip#7 'follow' track=track_vox start=6.5 length=0.5 group=- fade=[0, 0] src=[0.5, 1] rate=1 rev=false loop=false takes=1",
+          "clip#8 'follow Copy' track=track_vox start=16 length=0.5 group=group#1 fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip#9 'vox moved Copy' track=track_vox start=12 length=1 group=group#2 fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip#10 'vox moved' track=track_ref start=2.5 length=1 group=group#3 fade=[0, 0] src=[3.749999985098839, 4.25] rate=0.5 rev=true loop=false takes=2",
+          "clip#11 'melody.mid' track=track_ref start=0.5 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip#12 'bend Copy' track=track_orphan start=0 length=0.5 group=- fade=[0, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=2",
+          "clip#13 'follow Copy' track=track_ref start=7 length=0.5 group=group#4 fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip#14 'loop.wav Copy' track=track_vox2 start=1 length=3.3 group=group#4 fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip#15 'loop.wav Copy' track=track#2 start=0 length=3.3 group=group#5 fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1",
+          "clip#16 'melody.mid Copy' track=track#3 start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip#17 'follow Copy' track=track#1 start=6 length=0.5 group=group#5 fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip#18 'melody.mid Copy' track=track#1 start=2 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
+          "clip#19 'follow Copy' track=track_vox2 start=8 length=0.5 group=group#6 fade=[0.1, 0] src=[0, 0.5] rate=1 rev=false loop=false takes=1",
+          "clip#20 'loop.wav Copy' track=track_ref start=2 length=3.3 group=group#6 fade=[0.5, 0.05] src=[3, 5] rate=1 rev=false loop=true takes=1"
+        ],
+        "params": [
+          "track#1 pitch[12800]:400..401 hifigan_tension[12800]:401..401 volume[12800]:0..12799",
+          "track_bus pitch[12800]:1180..1239,1600..1639,3200..3239 volume[12800]:0..12799",
+          "track_ref pitch[12800]:0..1,1400..1439 hifigan_tension[12800]:1..1 volume[12800]:0..12799"
+        ],
+        "playhead_sec": 0.0,
+        "project_sec": 64.0,
+        "selected": [
+          "track_vox2",
+          "clip#15"
+        ],
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref",
+          "track#1",
+          "track#2",
+          "track#3"
+        ]
+      }
+    },
+    {
+      "result": [],
+      "state_blake3": "1f3b57a997ff0903e280dcb58bd9b1661e174e9bf0ce4d3a9734f5b520b41286",
+      "summary": null
+    }
+  ]
+}

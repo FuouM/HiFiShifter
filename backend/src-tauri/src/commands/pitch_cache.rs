@@ -1,45 +1,38 @@
-// Pitch cache management commands
+//! Cleanup of the pitch-analysis caches.
+//!
+//! Only `clear_pitch_analysis_caches`, called on project switch, lives here. Real analysis
+//! results sit in the process-level global cache of `pitch_analysis::cache`.
 
-use crate::state::AppState;
-use serde::Serialize;
-use tauri::State;
+/// Clear all process-level caches derived from pitch analysis.
+///
+/// Called by `new_project` / `open_project` (a project switch must clear them, or the old
+/// project's curves stay resident). Each module clears its own state; this orchestrates, so
+/// a new cache **must** be registered here.
+pub(super) fn clear_pitch_analysis_caches() {
+    let before = hifishifter_kernel::pitch_analysis::cache::pitch_cache_memory_stats();
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PitchCacheStatsPayload {
-    pub cached_clips: usize,
-    pub total_capacity: usize,
-    pub cache_hit_rate: Option<f32>,
-}
+    let generation = hifishifter_kernel::pitch_analysis::clip_jobs::clear_pitch_analysis_state();
+    // Render-stage chunk inference cache: keyed only by (clip_id, mel_start), unbounded,
+    // invalidated by pitch/synthesis parameter changes. After a switch old clip_ids never send
+    // invalidation requests, so it must be cleared wholesale.
+    hifishifter_kernel::renderer::hifigan::clear_chunk_cache();
+    // The render-state table is indexed by clip_id and only grows.
+    hifishifter_kernel::clip_rendering_state::clear_all_clip_rendering_state();
+    // The formant rebuild-generation table is indexed by clip_id and only grows.
+    hifishifter_kernel::formant_cache::clear_formant_rebuild_generations();
 
-pub(super) fn clear_pitch_cache(state: State<'_, AppState>) -> serde_json::Value {
-    let mut result = serde_json::json!({ "ok": true });
-
-    if let Ok(mut cache_guard) = state.clip_pitch_cache.lock() {
-        cache_guard.clear();
-        result["message"] =
-            serde_json::Value::String("Pitch cache cleared successfully".to_string());
-    } else {
-        result["ok"] = serde_json::Value::Bool(false);
-        result["error"] = serde_json::Value::String("Failed to lock cache".to_string());
+    let after = hifishifter_kernel::pitch_analysis::cache::pitch_cache_memory_stats();
+    // Only report residency that really existed: no pointless log when the cache was empty.
+    if before.entries > 0 || before.inflight > 0 {
+        log::warn!(
+            "[pitch] cleared analysis state (generation {}): {} entries / {} bytes (largest {}), inflight {} -> {} entries / {} bytes",
+            generation,
+            before.entries,
+            before.total_bytes,
+            before.largest_entry_bytes,
+            before.inflight,
+            after.entries,
+            after.total_bytes,
+        );
     }
-
-    result
-}
-
-pub(super) fn get_pitch_cache_stats(state: State<'_, AppState>) -> PitchCacheStatsPayload {
-    let mut stats = PitchCacheStatsPayload {
-        cached_clips: 0,
-        total_capacity: 100, // Default LRU capacity
-        cache_hit_rate: None,
-    };
-
-    if let Ok(cache_guard) = state.clip_pitch_cache.lock() {
-        let cache_stats = cache_guard.stats();
-        stats.cached_clips = cache_stats.entries;
-        stats.total_capacity = cache_stats.capacity;
-        stats.cache_hit_rate = Some(cache_stats.hit_rate as f32);
-    }
-
-    stats
 }

@@ -1,0 +1,348 @@
+//! A C ABI over the kernel's DSP, for the TypeScript backend.
+//!
+//! # Calling convention
+//!
+//! The host (TS) owns no Rust memory directly. It asks for a buffer with [`hfs_alloc`],
+//! copies its input in, calls a DSP entry point and reads the result:
+//!
+//! - Entry points return a pointer to an `f32` array, or null on failure.
+//! - [`hfs_result_len`] gives the length (in `f32` elements) of the last result.
+//! - On failure, [`hfs_error_ptr`] / [`hfs_error_len`] give a UTF-8 message.
+//! - The host frees every buffer it allocated and every result with [`hfs_free_f32`].
+//!
+//! Why not wasm-bindgen: the module is built for `wasm32-wasip1` (the C++ parts of the
+//! kernel need a libc++), and a plain C ABI loads the same way under Node's `node:wasi`,
+//! a browser WASI shim and a webview.
+//!
+//! The module is single-threaded: results and errors live in one slot each, overwritten
+//! by the next call.
+//!
+//! The mixdown ([`hfs_mixdown`]) reads decoded audio that the host stored before with
+//! [`hfs_source_set`]: the module opens no files.
+
+mod mixdown;
+
+pub use mixdown::{mixdown, MixdownRequest, SourceStore};
+
+use hifishifter_kernel::renderer::world::WorldRenderer;
+use hifishifter_kernel::renderer::{RenderContext, Renderer};
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+thread_local! {
+    static LAST_LEN: RefCell<usize> = const { RefCell::new(0) };
+    static LAST_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
+    static LAST_UNPITCHED: RefCell<u32> = const { RefCell::new(0) };
+    static SOURCES: RefCell<SourceStore> = RefCell::new(SourceStore::default());
+}
+
+/// ABI version. Bump when an exported signature changes; the TS loader checks it.
+pub const ABI_VERSION: u32 = 1;
+
+#[no_mangle]
+pub extern "C" fn hfs_abi_version() -> u32 {
+    ABI_VERSION
+}
+
+/// Allocates `len` zeroed `f32` values and returns the pointer (never null for `len > 0`).
+#[no_mangle]
+pub extern "C" fn hfs_alloc_f32(len: usize) -> *mut f32 {
+    into_raw(vec![0.0f32; len])
+}
+
+/// Frees a buffer from [`hfs_alloc_f32`] or a result of an entry point.
+///
+/// # Safety
+/// `ptr` must come from this module with exactly `len` elements, and be freed once.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_free_f32(ptr: *mut f32, len: usize) {
+    if ptr.is_null() {
+        return;
+    }
+    // SAFETY: `into_raw` leaked a boxed slice of exactly `len` elements at `ptr`.
+    drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) });
+}
+
+/// Allocates `len` zeroed bytes (UTF-8 arguments) and returns the pointer.
+#[no_mangle]
+pub extern "C" fn hfs_alloc_u8(len: usize) -> *mut u8 {
+    Box::into_raw(vec![0u8; len].into_boxed_slice()) as *mut u8
+}
+
+/// Frees a buffer from [`hfs_alloc_u8`].
+///
+/// # Safety
+/// `ptr` must come from [`hfs_alloc_u8`] with exactly `len` bytes, and be freed once.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_free_u8(ptr: *mut u8, len: usize) {
+    if ptr.is_null() {
+        return;
+    }
+    // SAFETY: `hfs_alloc_u8` leaked a boxed slice of exactly `len` bytes at `ptr`.
+    drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) });
+}
+
+/// Length (in `f32` elements) of the last successful result.
+#[no_mangle]
+pub extern "C" fn hfs_result_len() -> usize {
+    LAST_LEN.with(|len| *len.borrow())
+}
+
+/// Pointer to the last error message (UTF-8, not NUL-terminated).
+#[no_mangle]
+pub extern "C" fn hfs_error_ptr() -> *const u8 {
+    LAST_ERROR.with(|e| e.borrow().as_ptr())
+}
+
+/// Byte length of the last error message.
+#[no_mangle]
+pub extern "C" fn hfs_error_len() -> usize {
+    LAST_ERROR.with(|e| e.borrow().len())
+}
+
+/// WORLD Harvest f0 in Hz per frame (0 = unvoiced), as the CLAP shell's ONNX-free path.
+///
+/// # Safety
+/// `samples` must point to `len` readable `f32` values.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_world_f0(
+    samples: *const f32,
+    len: usize,
+    sample_rate: u32,
+    frame_period_ms: f64,
+) -> *mut f32 {
+    // SAFETY: the caller guarantees `len` readable values at `samples`.
+    let input = unsafe { input_slice(samples, len) };
+    finish(Ok(world_f0(input, sample_rate, frame_period_ms)))
+}
+
+/// Offline Signalsmith time stretch of interleaved PCM (1 or 2 channels).
+///
+/// # Safety
+/// `samples` must point to `len` readable `f32` values.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_stretch_offline(
+    samples: *const f32,
+    len: usize,
+    channels: u32,
+    sample_rate: u32,
+    time_ratio: f64,
+) -> *mut f32 {
+    // SAFETY: the caller guarantees `len` readable values at `samples`.
+    let input = unsafe { input_slice(samples, len) };
+    finish(stretch_offline(
+        input,
+        channels as usize,
+        sample_rate,
+        time_ratio,
+    ))
+}
+
+/// WORLD pitch shift of one mono segment, as the WORLD renderer does it.
+///
+/// `source_midi` and `target_midi` hold `frames` absolute pitches, one every
+/// `frame_period_ms` from the first sample. A source of 0 marks an unpitched frame: its
+/// samples come back unchanged. A target of 0 keeps the source pitch. The renderer limits the
+/// shift to 24 semitones and the level to full scale. The result has `len` samples.
+///
+/// # Safety
+/// `samples` must point to `len` readable `f32` values, `source_midi` and `target_midi` to
+/// `frames` values each.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_world_shift(
+    samples: *const f32,
+    len: usize,
+    sample_rate: u32,
+    frame_period_ms: f64,
+    source_midi: *const f32,
+    target_midi: *const f32,
+    frames: usize,
+) -> *mut f32 {
+    // SAFETY: the caller guarantees the lengths of all three arrays.
+    let (input, source, target) = unsafe {
+        (
+            input_slice(samples, len),
+            input_slice(source_midi, frames),
+            input_slice(target_midi, frames),
+        )
+    };
+    finish(world_shift(
+        input,
+        sample_rate,
+        frame_period_ms,
+        source,
+        target,
+    ))
+}
+
+/// Stores the decoded audio of one source under `id` (a clip's `source_path`), replacing an
+/// earlier one. Returns 1, or 0 with an error message.
+///
+/// # Safety
+/// `id` must point to `id_len` readable bytes and `samples` to `len` readable `f32` values.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_source_set(
+    id: *const u8,
+    id_len: usize,
+    sample_rate: u32,
+    channels: u32,
+    samples: *const f32,
+    len: usize,
+) -> u32 {
+    // SAFETY: the caller guarantees both lengths.
+    let (id, input) = unsafe { (input_text(id, id_len), input_slice(samples, len)) };
+    let stored = id.and_then(|id| {
+        SOURCES.with(|store| {
+            store
+                .borrow_mut()
+                .set(id, sample_rate, channels, input.to_vec())
+        })
+    });
+    match stored {
+        Ok(()) => 1,
+        Err(message) => {
+            LAST_ERROR.with(|e| *e.borrow_mut() = message);
+            0
+        }
+    }
+}
+
+/// Drops the audio stored under `id`. Returns 1 when there was one.
+///
+/// # Safety
+/// `id` must point to `id_len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_source_remove(id: *const u8, id_len: usize) -> u32 {
+    // SAFETY: the caller guarantees `id_len` readable bytes at `id`.
+    let id = unsafe { input_text(id, id_len) };
+    id.map_or(0, |id| {
+        SOURCES.with(|store| u32::from(store.borrow_mut().remove(id)))
+    })
+}
+
+/// Offline mix of a timeline: interleaved stereo. `request` is a [`MixdownRequest`] as JSON;
+/// every audible clip's source must be stored ([`hfs_source_set`]).
+///
+/// # Safety
+/// `request` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_mixdown(request: *const u8, len: usize) -> *mut f32 {
+    // SAFETY: the caller guarantees `len` readable bytes at `request`.
+    let text = unsafe { input_text(request, len) };
+    let mixed = text.and_then(|text| {
+        let request = MixdownRequest::from_json(text)?;
+        SOURCES.with(|store| mixdown(request, &store.borrow()))
+    });
+    let unpitched = mixed.as_ref().map_or(0, |m| m.unpitched_clips);
+    LAST_UNPITCHED.with(|count| *count.borrow_mut() = unpitched);
+    finish(mixed.map(|m| m.samples))
+}
+
+/// How many clips of the last [`hfs_mixdown`] have a pitch edit that could not sound, because
+/// their source pitch is not analysed yet. They are in the mix without the edit.
+#[no_mangle]
+pub extern "C" fn hfs_mixdown_unpitched_clips() -> u32 {
+    LAST_UNPITCHED.with(|count| *count.borrow())
+}
+
+/// Safe core of [`hfs_world_f0`] (shared with the native reference tests).
+pub fn world_f0(samples: &[f32], sample_rate: u32, frame_period_ms: f64) -> Vec<f32> {
+    hifishifter_kernel::world_vocoder::estimate_f0_hz(samples, sample_rate, frame_period_ms)
+}
+
+/// Safe core of [`hfs_world_shift`]. Goes through [`WorldRenderer`], so the module and the
+/// native hosts interpolate the pitch curves and join chunks in the same way.
+pub fn world_shift(
+    samples: &[f32],
+    sample_rate: u32,
+    frame_period_ms: f64,
+    source_midi: &[f32],
+    target_midi: &[f32],
+) -> Result<Vec<f32>, String> {
+    if sample_rate == 0 {
+        return Err("WORLD: sample rate is zero".to_string());
+    }
+    if !(frame_period_ms.is_finite() && frame_period_ms > 0.1) {
+        return Err("WORLD: invalid frame period".to_string());
+    }
+    WorldRenderer.render(&RenderContext {
+        mono_pcm: samples,
+        channel_index: 0,
+        sample_rate,
+        seg_start_sec: 0.0,
+        seg_end_sec: samples.len() as f64 / f64::from(sample_rate),
+        clip_start_sec: 0.0,
+        frame_period_ms,
+        pitch_edit: target_midi,
+        clip_midi: source_midi,
+        clip_id: "",
+        extra_params: &HashMap::new(),
+    })
+}
+
+/// Safe core of [`hfs_stretch_offline`].
+pub fn stretch_offline(
+    samples: &[f32],
+    channels: usize,
+    sample_rate: u32,
+    time_ratio: f64,
+) -> Result<Vec<f32>, String> {
+    hifishifter_kernel::sstretch::try_time_stretch_interleaved_offline(
+        samples,
+        channels,
+        sample_rate,
+        time_ratio,
+        0,
+    )
+}
+
+unsafe fn input_slice<'a>(ptr: *const f32, len: usize) -> &'a [f32] {
+    if ptr.is_null() || len == 0 {
+        return &[];
+    }
+    // SAFETY: forwarded from the entry point's contract.
+    unsafe { std::slice::from_raw_parts(ptr, len) }
+}
+
+unsafe fn input_text<'a>(ptr: *const u8, len: usize) -> Result<&'a str, String> {
+    if ptr.is_null() || len == 0 {
+        return Ok("");
+    }
+    // SAFETY: forwarded from the entry point's contract.
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    std::str::from_utf8(bytes).map_err(|e| format!("argument is not UTF-8: {e}"))
+}
+
+fn finish(result: Result<Vec<f32>, String>) -> *mut f32 {
+    match result {
+        Ok(values) => {
+            LAST_LEN.with(|len| *len.borrow_mut() = values.len());
+            into_raw(values)
+        }
+        Err(message) => {
+            LAST_LEN.with(|len| *len.borrow_mut() = 0);
+            LAST_ERROR.with(|e| *e.borrow_mut() = message);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+fn into_raw(values: Vec<f32>) -> *mut f32 {
+    Box::into_raw(values.into_boxed_slice()) as *mut f32
+}
+
+/// The WASI libc++ is built with exceptions, the kernel's C++ never throws on valid input,
+/// and the module is built without wasm exception handling. A throw aborts, which is what
+/// a wasm build without exception support would do anyway.
+#[cfg(target_family = "wasm")]
+mod cxx_exception_stubs {
+    #[no_mangle]
+    pub extern "C" fn __cxa_allocate_exception(_size: usize) -> *mut u8 {
+        std::process::abort()
+    }
+
+    #[no_mangle]
+    pub extern "C" fn __cxa_throw(_exception: *mut u8, _type_info: *mut u8, _dtor: *mut u8) -> ! {
+        std::process::abort()
+    }
+}

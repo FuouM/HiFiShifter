@@ -1,0 +1,308 @@
+/*
+ * Radix control fonts, form controls, app select and the unified tooltip.
+ * Partial of `src/index.css`: imported there in a fixed order; that order is the cascade order.
+ */
+/* Ensure Radix controls follow custom font everywhere */
+.rt-Theme,
+.rt-BaseButton,
+.rt-SelectTrigger,
+.rt-TextFieldInput,
+.rt-TextArea,
+.rt-DialogContent,
+.rt-SelectContent,
+.rt-SelectItem,
+.rt-PopoverContent,
+.rt-TooltipContent {
+    font-family: var(--qt-font-family) !important;
+}
+
+/*
+ * 工具栏/开关图标按钮尺寸稳定：
+ * Radix 的「ghost」变体会改用 content-box 尺寸并用 padding + 负 margin 做补偿，
+ * 导致其占用的盒子与固定尺寸的 solid/soft 变体不一致。这样在启用/禁用（solid ↔ ghost）
+ * 切换时，按钮会产生约 1px 的尺寸/位置抖动。这里把 ghost 图标按钮统一为与其他变体
+ * 相同的固定尺寸（border-box + 无内边距 + 无负 margin），保证开关切换时布局零位移。
+ * 用户通过 margin 属性（如 ml="2"）设置的外边距仍然生效。
+ */
+.rt-IconButton.rt-variant-ghost {
+    box-sizing: border-box;
+    width: var(--base-button-height);
+    height: var(--base-button-height);
+    padding: 0;
+    --margin-top-override: var(--margin-top);
+    --margin-right-override: var(--margin-right);
+    --margin-bottom-override: var(--margin-bottom);
+    --margin-left-override: var(--margin-left);
+}
+
+/*
+ * 传输栏按钮的盒模型**对所有变体**生效。
+ *
+ * 【为什么不能只归一化 ghost】上面那条规则让"ghost ↔ solid 切换"不再抖，却留下
+ * "soft vs solid 的填充边界不一致"：同一行里的 Stop（soft）比 Play（solid）宽一圈，
+ * 而 Record 在 soft / solid 之间切换 —— 用户看到的就是"录音键的红色填充与播放键
+ * 不齐"。填充色不同是**语义**（危险/强调），盒子不同是**缺陷**：因此这里治的是盒子，
+ * 不是把 Record 的变体固定下来（它按语义该在待机 soft / 录制中 solid 之间切）。
+ *
+ * 因此这条规则按属性选择，覆盖 ghost / soft / solid 三种变体：宽度、高度、内边距、
+ * 负 margin 全部取同一个值。新加的传输按钮只要带 data-hs-transport-button 就自动
+ * 继承，不需要再记一遍。
+ */
+/*
+ * 【SoulWindow 迁移】传输按钮现在由 AppIconButton 渲染成 `.win-button.ds-btn-icon`，
+ * 不再带 `.rt-IconButton`；边长取 SoulWindow 的 `--sw-icon-btn`（随密度变化），
+ * 三种填充仍共用同一个盒子。
+ */
+[data-hs-transport-button].app-icon-button {
+    box-sizing: border-box;
+    width: var(--sw-icon-btn);
+    height: var(--sw-icon-btn);
+    min-width: var(--sw-icon-btn);
+    min-height: var(--sw-icon-btn);
+    padding: 0;
+}
+
+/*
+ * 参数编辑器工具栏的“参数分组药丸”：
+ * 把「眼睛 + 参数名 + 子参数下拉」三个片段整合成一个连续背景的整体，
+ * 让用户自然看出眼睛/下拉菜单都属于该参数；激活参数的强调色整体铺满，
+ * 各片段仍保留独立的悬停高亮以提示可点击。
+ */
+.param-pill {
+    display: inline-flex;
+    align-items: stretch;
+    height: var(--space-5); /* 与 size-1 按钮一致：24px */
+    border: 1px solid var(--qt-border);
+    /* 药丸型控件：与 `AppSegmentedControl` / Radix 分段控件同一公式 —— 中档是
+       小圆角，"全圆"档才真的变胶囊（见 --qt-radius-pill 的说明）。 */
+    border-radius: var(--qt-radius-pill);
+    background: var(--qt-panel);
+    overflow: hidden;
+    white-space: nowrap;
+}
+.param-pill[data-active] {
+    border-color: transparent;
+    background: var(--accent-9);
+}
+.param-pill__seg {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 3px;
+    border: 0;
+    background: transparent;
+    color: var(--qt-text);
+    font: inherit;
+    text-align: center;
+    cursor: pointer;
+}
+.param-pill[data-active] .param-pill__seg {
+    color: var(--accent-contrast, #ffffff);
+}
+/* 片段之间的细分隔线，取代各自独立的背景 */
+.param-pill__seg + .param-pill__seg {
+    box-shadow: inset 1px 0 0 0 var(--qt-divider);
+}
+.param-pill[data-active] .param-pill__seg + .param-pill__seg {
+    box-shadow: inset 1px 0 0 0 rgba(255, 255, 255, 0.22);
+}
+/* 悬停：仅高亮当前片段 */
+.param-pill__seg:not(.param-pill__seg--inert):hover {
+    background: color-mix(in oklab, var(--accent-9) 16%, transparent);
+}
+.param-pill[data-active] .param-pill__seg:not(.param-pill__seg--inert):hover {
+    background: rgba(255, 255, 255, 0.18);
+}
+/* 主参数的眼睛只展示“睁开”状态、不响应点击：不高亮、指针 default */
+.param-pill__seg--inert {
+    cursor: default;
+}
+/*
+ * 被门禁的参数（气声分离开关闭时的「气声音量」与「张力」）：置灰且不可选中。
+ *
+ * 半透明 + not-allowed 指针，与 `--inert`（光标 default）区分开：
+ * `--inert` 是"本来就不可点"，这里是"暂时不可用，开启开关后即可"。
+ * 注意只作用于标签片段 —— 眼睛（曲线显隐）仍可点击，因为曲线要保持可见。
+ */
+.param-pill__seg--disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+/* 置灰后不得再有悬停高亮（否则看起来仍可点） */
+.param-pill__seg--disabled:hover,
+.param-pill[data-active] .param-pill__seg--disabled:hover {
+    background: transparent;
+}
+.param-pill__seg--eye {
+    min-width: 24px;
+    padding-inline: 4px;
+}
+.param-pill__seg--label {
+    padding-inline: 5px;
+    font-size: var(--font-size-1);
+    line-height: 16px;
+}
+.param-pill__seg--chev {
+    min-width: 20px;
+    padding-inline: 2px 4px;
+}
+/*
+ * 下拉角标点击后的默认焦点框：Radix 菜单关闭时会把焦点程序化还给触发按钮，
+ * 浏览器据此画出默认 outline（角标图标外一圈黑框，观感像"选中态"）。角标
+ * tabIndex=-1 不参与键盘导航（键盘焦点只会落在药丸的其他片段上），药丸的
+ * 选中态也已由 .param-pill[data-active] 表达 —— 这个焦点框纯属视觉噪音，
+ * 连 :focus 与 :focus-visible 一并移除。
+ */
+.param-pill__seg--chev:focus,
+.param-pill__seg--chev:focus-visible {
+    outline: none;
+}
+.param-pill__seg--breath {
+    min-width: 22px;
+    padding-inline: 3px;
+}
+/* 参数整体不可见（眼睛关闭）时，参数名降为弱化色：
+   与「禁用」的浅灰斜眼、激活态的实底拉开三个层次 */
+.param-pill[data-eye-off] .param-pill__seg--label {
+    color: var(--qt-text-muted);
+}
+
+/*
+ * 原生 range 滑杆（参数编辑器「平滑度」等）：
+ * 未填充的轨道槽用 --qt-border，保证在浅色工具栏上可见；
+ * 滑块用全局强调色 --accent-9（跟随 Radix accent 设置）。
+ */
+.qt-range {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 14px;
+    background: transparent;
+    cursor: pointer;
+}
+.qt-range::-webkit-slider-runnable-track {
+    height: 4px;
+    /* 4px 高的轨道 + 药丸圆角 = 两端半圆；"无圆角"档下按设置变成方头。 */
+    border-radius: var(--qt-radius-pill);
+    background: var(--qt-border);
+}
+.qt-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    margin-top: -4px; /* 4px 槽 + 12px 滑块 → 垂直居中 */
+    width: 12px;
+    height: 12px;
+    border: none;
+    border-radius: 50%;
+    background: var(--qt-accent, var(--qt-highlight));
+}
+.qt-range::-moz-range-track {
+    height: 4px;
+    /* 4px 高的轨道 + 药丸圆角 = 两端半圆；"无圆角"档下按设置变成方头。 */
+    border-radius: var(--qt-radius-pill);
+    background: var(--qt-border);
+}
+.qt-range::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border: none;
+    border-radius: 50%;
+    background: var(--qt-accent, var(--qt-highlight));
+}
+
+/*
+ * Select 的条目与分隔线仍然需要跟随「圆角风格」与主题分隔色 —— 它是表单控件
+ * （role="listbox"），不参与菜单表面统一。菜单条目的同款取值由 .hs-menu__item /
+ * .hs-menu__separator 自己持有（见上方的「上下文菜单样式模型」块）。
+ */
+.rt-SelectItem {
+    border-radius: var(--qt-radius-md) !important;
+}
+
+.rt-SelectItem[data-highlighted] {
+    background: color-mix(in oklab, var(--qt-highlight) 24%, transparent) !important;
+    color: var(--qt-text) !important;
+}
+
+.rt-SelectSeparator {
+    background: var(--qt-divider) !important;
+}
+
+/* SoulWindow 下拉（`AppSelect`）：触发器是 WinForms 输入框外观，弹层是 `.daw-menu-pop`
+ * 的菜单外观（方角、1px 边框、22px 条目、系统高亮色）。行为仍是 Radix Select。
+ * 不放进 `@layer app`：上面几条 `.rt-Select*` 规则是**未分层**的 `!important`，
+ * 分层规则压不过它们，所以这里同样未分层、用更高的选择器特异性（类名组合）覆盖。 */
+.rt-SelectTrigger.app-select {
+    height: var(--sw-control-h, 24px);
+    padding: 0 4px 0 6px;
+    background: var(--sys-window-bg);
+    color: var(--sys-window-text);
+    border: 1px solid var(--sys-button-border);
+    border-radius: var(--sw-radius-1, 2px);
+    box-shadow: none;
+    font-size: var(--font-md);
+}
+
+.rt-SelectTrigger.app-select:where(:hover):not([data-disabled]) {
+    border-color: var(--sys-border-focus);
+}
+
+.rt-SelectTrigger.app-select[data-disabled] {
+    background: var(--sys-control-bg);
+    color: var(--sys-button-disabled-text);
+}
+
+.rt-SelectContent.app-select-content {
+    background: var(--sys-menu-bg) !important;
+    border: 1px solid var(--sys-menu-border) !important;
+    border-radius: 0 !important;
+    box-shadow: var(--sw-menu-shadow) !important;
+}
+
+.app-select-content .rt-SelectViewport {
+    padding: 2px;
+}
+
+.app-select-content .rt-SelectItem {
+    height: var(--sw-menu-item-h, 22px);
+    border-radius: 0 !important;
+    color: var(--sys-control-text);
+    font-size: var(--font-md);
+}
+
+.app-select-content .rt-SelectItem[data-highlighted] {
+    background: var(--sys-highlight-bg) !important;
+    color: var(--sys-highlight-text) !important;
+}
+
+.app-select-content .rt-SelectSeparator {
+    background: var(--sys-menu-border) !important;
+}
+
+/* Unified app tooltip (shared by gain knobs and all data-tooltip elements) */
+.app-tooltip {
+    position: fixed;
+    z-index: 2147483647;
+    pointer-events: none;
+    background: var(--qt-panel);
+    color: var(--qt-text);
+    padding: 4px 8px;
+    border-radius: var(--qt-radius-md);
+    font-size: var(--qt-fs-sm);
+    line-height: 16px;
+    border: 1px solid var(--qt-border);
+    box-shadow: 0 2px 10px var(--qt-overlay);
+    /*
+     * 【为什么不再限制 400px、也不自动折行】曾经是 `pre-line` + `max-width: 400px`：
+     * 内容一超过 400px 就被**压缩并折行**，而定位逻辑随后拿到的 `offsetWidth`
+     * 已经是折行后的宽度 —— 于是"夹紧"退化成"停在原地 + 已折行"。这不是提示气泡的
+     * 常规行为：常规行为是**整体左移**（`clampTooltipPosition` 本来就会向左收），
+     * 内容保持原样。
+     *
+     * 现在只在**超过视口**这一种退化情形下才允许折行（`pre-wrap` 保留显式换行与
+     * 空格，仅在放不下时才在空白处折），上限取视口宽减两侧留白；其余情况气泡按内容
+     * 的自然宽度渲染，定位函数据此把它整体挪进视口。
+     */
+    white-space: pre-wrap;
+    max-width: calc(100vw - 16px);
+    tab-size: 4;
+}

@@ -1,0 +1,178 @@
+{
+  "fields": [
+    [
+      "boom\n[frontend] forged entry\r\nnext\u0007",
+      512,
+      "boom\\n[frontend] forged entry\\r\\nnext"
+    ],
+    [
+      "tab\there\u001b[31m red  nel",
+      512,
+      "tab\\there[31m red  nel"
+    ],
+    [
+      "安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安",
+      512,
+      "安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安安…(truncated)"
+    ],
+    [
+      "exactly",
+      7,
+      "exactly"
+    ],
+    [
+      "exactly!",
+      7,
+      "exactly…(truncated)"
+    ],
+    [
+      "emoji 🎵🎵🎵",
+      8,
+      "emoji 🎵🎵…(truncated)"
+    ],
+    [
+      "",
+      0,
+      ""
+    ],
+    [
+      "x",
+      0,
+      "…(truncated)"
+    ]
+  ],
+  "parse": [
+    [
+      "off",
+      "off"
+    ],
+    [
+      "LOW",
+      "low"
+    ],
+    [
+      " Medium ",
+      "medium"
+    ],
+    [
+      "high\n",
+      "high"
+    ],
+    [
+      "loud",
+      null
+    ],
+    [
+      "",
+      null
+    ],
+    [
+      "hígh",
+      null
+    ],
+    [
+      "Off ",
+      "off"
+    ]
+  ],
+  "policies": [
+    {
+      "detailCapChars": 0,
+      "fileEnabled": false,
+      "frontendAccept": {
+        "debug": false,
+        "error": false,
+        "info": false,
+        "warn": false
+      },
+      "maxFileBytes": 0,
+      "maxFiles": 0,
+      "maxSingleLineChars": 0,
+      "verbosity": "off"
+    },
+    {
+      "detailCapChars": 1000,
+      "fileEnabled": true,
+      "frontendAccept": {
+        "debug": false,
+        "error": true,
+        "info": false,
+        "warn": false
+      },
+      "maxFileBytes": 8388608,
+      "maxFiles": 3,
+      "maxSingleLineChars": 4096,
+      "verbosity": "low"
+    },
+    {
+      "detailCapChars": 2000,
+      "fileEnabled": true,
+      "frontendAccept": {
+        "debug": false,
+        "error": true,
+        "info": true,
+        "warn": true
+      },
+      "maxFileBytes": 8388608,
+      "maxFiles": 3,
+      "maxSingleLineChars": 4096,
+      "verbosity": "medium"
+    },
+    {
+      "detailCapChars": 4000,
+      "fileEnabled": true,
+      "frontendAccept": {
+        "debug": true,
+        "error": true,
+        "info": true,
+        "warn": true
+      },
+      "maxFileBytes": 8388608,
+      "maxFiles": 5,
+      "maxSingleLineChars": 4096,
+      "verbosity": "high"
+    }
+  ],
+  "strip": [
+    [
+      "[2026-12-21 10:11:12.345] [ERROR] hifishifter::ui: boom",
+      "boom"
+    ],
+    [
+      "  [2026-12-21 10:11:12.345] [WARN ] app: text: with colon",
+      "text: with colon"
+    ],
+    [
+      "[2026-12-21 10:11:12] [INFO] target with space: kept",
+      "target with space: kept"
+    ],
+    [
+      "[2026-12-21 10:11:12.3] [NOTE] app: kept level",
+      "[NOTE] app: kept level"
+    ],
+    [
+      "[not a stamp] [ERROR] app: kept",
+      "[not a stamp] [ERROR] app: kept"
+    ],
+    [
+      "[2026-12-21 10:11:12.345] plain message",
+      "plain message"
+    ],
+    [
+      "[2026-12-21 10:11:12.345] [DEBUG] a::b-c.d: ok",
+      "ok"
+    ],
+    [
+      "no prefix at all",
+      "no prefix at all"
+    ],
+    [
+      "[unterminated",
+      "[unterminated"
+    ],
+    [
+      "[2026-12-21 10:11:12.345] [ERROR]",
+      ""
+    ]
+  ]
+}

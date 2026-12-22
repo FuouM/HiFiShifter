@@ -1,54 +1,152 @@
 /**
- * Timeline 视口事件总线
- *
- * 解决 WaveformTrackCanvas 在滚动/缩放时的渲染延迟问题。
- *
- * 注意：
- * 新的 timeline canvas runtime 不应依赖这个总线作为主视口状态来源。
- * 这个总线现在主要保留给 legacy waveform fallback 路径。
- *
- * 问题背景：
- *   PianoRoll 是单一组件，syncScrollLeft() 可以直接调 invalidate() 触发 Canvas 重绘（~16ms）。
- *   WaveformTrackCanvas 是子组件，滚动信息必须经过 React state → props 链路传递：
- *     syncScrollLeft → setTimeout 50ms → setScrollLeft(state) → re-render → useEffect → invalidate
- *   这导致 Canvas 重绘延迟 ~80ms+，加上 N 条轨道全部 re-render，造成明显卡顿。
- *
- * 解决方案：
- *   用一个全局事件总线，让 syncScrollLeft 直接通知所有 WaveformTrackCanvas 实例 invalidate。
- *   Canvas 绘制完全绕过 React props 链路，与 PianoRoll 完全一致。
- *
- * 数据流（优化后）：
- *   滚动 → syncScrollLeft()
- *     → scrollLeftRef/pxPerSecRef 立即更新
- *     → timelineViewportBus.emit(scrollLeft, pxPerSec, viewportWidth) ← 新增
- *       → WaveformTrackCanvas 从自身 ref 读取最新值 → invalidate() → rAF → draw()
- *     → setTimeout 50ms → setScrollLeft(state)（仅更新 React UI）
+ * Timeline viewport event bus: synchronous dispatch so sticky layers commit in the same frame as native content.
+ * Layers register with `register(layer, order)`; `subscribe()` / `getSnapshot()` are a legacy compatibility layer.
+ * Design notes: docs/frontend/utils/timelineViewportBus.md
  */
 
-type ViewportListener = (scrollLeft: number, pxPerSec: number, viewportWidth: number) => void;
+import {
+    LAYER_ORDER,
+    type TimelineLayer,
+} from "../components/layout/timeline/runtime/timelineFrameCommitter.js";
+import {
+    createTimelineAxis,
+    type TimelineAxis,
+} from "../components/layout/renderKernel/timelineAxis.js";
+import { createViewportBus } from "../components/layout/timeline/runtime/viewportBus.js";
 
-const _listeners = new Set<ViewportListener>();
+/** 旧式监听器的参数签名（尚未迁移到 TimelineAxis 的订阅方使用）。 */
+type ViewportListener = (
+    scrollLeft: number,
+    pxPerSec: number,
+    viewportWidth: number,
+    scrollTopPx: number,
+    rowHeight: number,
+) => void;
+
+const bus = createViewportBus(createTimelineAxis({ pxPerSec: 150, viewportWidthPx: 1 }));
+
+/** 不属于投影、但仍需透传给旧订阅方的上下文。 */
+let rowHeight = 80;
+let revision = 0;
+
+function advance(next: {
+    scrollLeft: number;
+    pxPerSec: number;
+    viewportWidth: number;
+    scrollTopPx?: number;
+    rowHeight?: number;
+}): void {
+    /*
+     * 【rowHeight 必须**先**写】bus.patch() 是**同步**派发的：监听器在 patch
+     * 返回之前就已经收到这一帧的全部参数。把赋值放在 patch 之后，监听器读到的
+     * 就是**上一次**的行高 —— 一次 emit 里"行高变了"的那一帧会用旧行高绘制。
+     * 默认顺序下模块初值恰好是 80，所以这个错误在单独跑本文件时看不见；
+     * 一旦前面的用例把行高改成别的值（shuffle 换种子就会），它就立刻显形。
+     */
+    if (next.rowHeight != null) rowHeight = next.rowHeight;
+    bus.patch({
+        scrollLeftPx: next.scrollLeft,
+        pxPerSec: next.pxPerSec,
+        viewportWidthPx: next.viewportWidth,
+        scrollTopPx: next.scrollTopPx,
+    });
+    revision += 1;
+}
 
 export const timelineViewportBus = {
     /**
-     * 发送视口更新事件
-     * 由 TimelinePanel.syncScrollLeft() 在每次滚动/缩放时调用
+     * 提交视口更新（同步派发，见文件头注释）。
+     * 由 useTimelineState.syncScrollLeft() / syncScrollTop() 在每次滚动/缩放时调用。
+     * scrollTopPx / rowHeight 可省略：沿用上一个值，便于只更新单一轴。
      */
-    emit(scrollLeft: number, pxPerSec: number, viewportWidth: number): void {
-        for (const fn of _listeners) {
-            fn(scrollLeft, pxPerSec, viewportWidth);
-        }
+
+    /**
+     * 强制所有已注册图层按**当前投影**重绘一次（投影不变也重画）。
+     *
+     * 【跨工程契约的强制点】总线投影**跨工程保留**（见下方契约说明）：面板不随
+     * 工程切换卸载，DOM 滚动容器才是权威，新工程内容变化引发的浏览器钳制滚动
+     * 会自然触发 emit。本方法供"工程会话切换"时机调用（面板 keyed on
+     * project.path）：晚挂载/带几何缓存的图层据此被显式要求"按当前工程内容 +
+     * 当前投影重画一次"，杜绝任何按上个工程内容缓存的画面残留。
+     */
+    invalidate(): void {
+        bus.invalidate();
+    },
+
+    emit(
+        scrollLeft: number,
+        pxPerSec: number,
+        viewportWidth: number,
+        scrollTopPx?: number,
+        rowHeight?: number,
+    ): void {
+        advance({ scrollLeft, pxPerSec, viewportWidth, scrollTopPx, rowHeight });
+    },
+
+    /** 当前投影。新挂载的图层应优先用它做首次对齐。 */
+    getAxis(): TimelineAxis {
+        return bus.getAxis();
+    },
+
+    /** 当前快照（旧字段形态，仅供未迁移的调用方使用）。 */
+    getSnapshot(): {
+        scrollLeft: number;
+        pxPerSec: number;
+        viewportWidth: number;
+        scrollTopPx: number;
+        rowHeight: number;
+        revision: number;
+    } {
+        const axis = bus.getAxis();
+        return {
+            scrollLeft: axis.scrollLeftPx,
+            pxPerSec: axis.pxPerSec,
+            viewportWidth: axis.viewportWidthPx,
+            scrollTopPx: axis.scrollTopPx,
+            rowHeight,
+            revision,
+        };
     },
 
     /**
-     * 订阅视口更新事件
-     * 由 WaveformTrackCanvas 在挂载时调用
+     * 注册一个参与统一帧提交的图层（推荐的新接入方式）。
+     *
+     * @param layer 图层实现，`paint(axis)` 必须同步完成。
+     * @param order 绘制顺序，取 `LAYER_ORDER` 中的值。
+     * @returns 注销函数。
+     */
+    register(layer: TimelineLayer, order: number): () => void {
+        return bus.register(layer, order);
+    },
+
+    /** 直接提交一份完整投影（绕过逐字段 patch）。 */
+    commit(axis: TimelineAxis): void {
+        revision += 1;
+        bus.commit(axis);
+    },
+
+    /**
+     * 订阅视口更新（兼容层，新代码请用 `register`）。
+     *
+     * 说明：旧式监听器统一排在 LAYER_ORDER.legacy，即在所有已迁移图层之后
+     * 执行，以保证主图层（网格/clip/波形）的顺序稳定。
+     *
      * @returns 取消订阅函数
      */
-    subscribe(fn: ViewportListener): () => void {
-        _listeners.add(fn);
-        return () => {
-            _listeners.delete(fn);
-        };
+    subscribe(fn: ViewportListener, order: number = LAYER_ORDER.legacy): () => void {
+        return bus.register(
+            {
+                name: "legacy-listener",
+                paint: (axis) =>
+                    fn(
+                        axis.scrollLeftPx,
+                        axis.pxPerSec,
+                        axis.viewportWidthPx,
+                        axis.scrollTopPx,
+                        rowHeight,
+                    ),
+            },
+            order,
+        );
     },
 };

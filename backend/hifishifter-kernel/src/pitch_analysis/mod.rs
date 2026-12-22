@@ -1,0 +1,362 @@
+//! Pitch analysis: helpers, types and the public API.
+//!
+//! Job decisions live in analysis.rs and scheduling in schedule.rs.
+//! Design notes: docs/backend/hifishifter-kernel/pitch_analysis/mod.md
+
+use crate::state::{Clip, PitchAnalysisAlgo, TimelineState};
+use crate::util::numeric::{quantize_i64, quantize_u32};
+use serde::Serialize;
+use std::path::Path;
+
+pub mod analysis;
+pub mod batch_progress;
+pub mod cache;
+pub mod clip_analysis;
+pub mod clip_jobs;
+pub mod curve;
+pub mod dyn_analysis;
+pub mod schedule;
+pub mod syllable;
+
+// Public API for other modules in this crate.
+pub use schedule::maybe_schedule_pitch_orig;
+
+// Assembly entries of the DYN (dynamics) original-level baseline.
+pub use dyn_analysis::{assemble_dyn_orig_for_engine, maybe_schedule_dyn_orig};
+pub use syllable::{
+    analysis_window_status, cancel_syllable_analysis, estimate_syllable_spans,
+    fill_spans_without_merging, normalize_source_spans, resume_syllable_analysis, source_event_id,
+    syllable_analysis_cancelled, SyllableConfig, SyllableSpan, TakeSyllableAnalysis,
+    SYLLABLE_ALGORITHM, SYLLABLE_ALGORITHM_VERSION,
+};
+
+pub fn hz_to_midi(hz: f64) -> f32 {
+    if !(hz.is_finite() && hz > 1e-6) {
+        return 0.0;
+    }
+    // Use the log formula to avoid a floating-point division.
+    // 69.0 - 12.0 * log2(440.0) ≈ -36.3763165622959
+    let midi = 12.0 * hz.log2() - 36.3763165622959;
+    if midi.is_finite() {
+        midi as f32
+    } else {
+        0.0
+    }
+}
+
+pub fn file_sig(path: &Path) -> (u64, u64) {
+    // (len_bytes, modified_ms_since_epoch)
+    let meta = match std::fs::metadata(path) {
+        Ok(m) => m,
+        Err(_) => return (0, 0),
+    };
+    let len = meta.len();
+    let mtime_ms = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    (len, mtime_ms)
+}
+
+/// Layout identity of a clip id: strips the host/namespace prefix and keeps only the part
+/// after the ARA tag, so the document and editor timelines yield the same layout key.
+fn clip_layout_identity(clip_id: &str) -> &str {
+    for tag in ["ara-item-", "ara-region-", "ara-clip-"] {
+        if let Some(index) = clip_id.rfind(tag) {
+            return &clip_id[index + tag.len()..];
+        }
+    }
+    clip_id
+}
+
+/// The clips that take part in original-line / level analysis: the single membership
+/// predicate of the whole repo.
+///
+/// A clip is a member when it is unmuted, belongs to this root (sub-tracks included) and has
+/// analyzable content (a source, or a MIDI pitch reference). Cache keys and assembly must
+/// consume this same set; see the design notes page.
+pub fn pitch_source_projection<'a>(
+    tl: &'a TimelineState,
+    root_track_id: &'a str,
+) -> impl Iterator<Item = &'a Clip> + 'a {
+    tl.clips.iter().filter(move |clip| {
+        !clip.muted
+            && tl.resolve_root_track_id(&clip.track_id).as_deref() == Some(root_track_id)
+            && (clip.source_path.is_some() || clip.has_pitch_source())
+    })
+}
+
+/// The members of [pitch_source_projection] that **have audio**; the DYN baseline only
+/// accepts these (it reads PCM, so MIDI-only clips must be absent). Derived from the pitch
+/// projection so the root/mute criteria stay shared.
+pub fn audible_source_projection<'a>(
+    tl: &'a TimelineState,
+    root_track_id: &'a str,
+) -> impl Iterator<Item = &'a Clip> + 'a {
+    pitch_source_projection(tl, root_track_id).filter(|clip| clip.source_path.is_some())
+}
+
+/// Projection fingerprint: **diagnostics only** ("are the two projections the same set?").
+///
+/// Hashes only the identities (namespace prefix stripped) of clips that take part in
+/// assembly, so "52 vs 50" is visible in the log at a glance.
+pub fn projection_fingerprint(tl: &TimelineState, root_track_id: &str) -> u64 {
+    let mut hasher = blake3::Hasher::new();
+    let mut ids: Vec<&str> = pitch_source_projection(tl, root_track_id)
+        .map(|clip| clip_layout_identity(&clip.id))
+        .collect();
+    ids.sort_unstable();
+    for id in ids {
+        hasher.update(id.as_bytes());
+        hasher.update(&[0]);
+    }
+    let digest = hasher.finalize();
+    let mut head = [0_u8; 8];
+    head.copy_from_slice(&digest.as_bytes()[..8]);
+    u64::from_le_bytes(head)
+}
+
+/// Layout key: decides whether the root array must be reassembled from the content cache;
+/// never used to decide whether audio analysis must re-run.
+pub fn build_root_pitch_layout_key(tl: &TimelineState, root_track_id: &str) -> String {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"pitch_root_layout_v1");
+    hasher.update(&quantize_u32(tl.frame_period_ms(), 1000.0).to_le_bytes());
+    // Membership matches assembly ([pitch_source_projection]): placeholders must not enter the
+    // layout key, or they would rebuild the root array every round.
+    let mut clips: Vec<&Clip> = pitch_source_projection(tl, root_track_id).collect();
+    clips.sort_by(|a, b| {
+        a.start_sec
+            .total_cmp(&b.start_sec)
+            .then_with(|| clip_layout_identity(&a.id).cmp(clip_layout_identity(&b.id)))
+    });
+    for clip in clips {
+        hasher.update(clip_layout_identity(&clip.id).as_bytes());
+        hasher.update(&quantize_u32(clip.start_sec, 1000.0).to_le_bytes());
+        hasher.update(&quantize_u32(clip.length_sec, 1000.0).to_le_bytes());
+        hasher.update(&quantize_u32(clip.playback_rate as f64, 10000.0).to_le_bytes());
+        hasher.update(&quantize_i64(clip.source_start_sec, 1000.0).to_le_bytes());
+        hasher.update(&quantize_u32(clip.source_end_sec, 1000.0).to_le_bytes());
+        hasher.update(&[u8::from(clip.muted)]);
+        hasher.update(&[u8::from(clip.loop_enabled)]);
+        hasher.update(&[u8::from(clip.reversed)]);
+    }
+    hasher.finalize().to_hex().to_string()
+}
+
+pub fn build_root_pitch_key(tl: &TimelineState, root_track_id: &str) -> String {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"pitch_orig_v3_content");
+    hasher.update(&quantize_u32(tl.frame_period_ms(), 1000.0).to_le_bytes());
+
+    let (compose, algo) = tl
+        .tracks
+        .iter()
+        .find(|t| t.id == root_track_id)
+        .map(|t| (t.compose_enabled, t.pitch_analysis_algo.clone()))
+        .unwrap_or((false, PitchAnalysisAlgo::default()));
+    hasher.update(&[u8::from(compose)]);
+    hasher.update(algo.effective().id().as_bytes());
+    if matches!(
+        algo.effective(),
+        PitchAnalysisAlgo::WorldDll | PitchAnalysisAlgo::NsfHifiganOnnx
+    ) {
+        hasher.update(&[u8::from(crate::fcpe_onnx::is_available())]);
+    }
+
+    // Sort the content set by (project start, source path, source window) but do not write the
+    // project position into the key: move/split/trim must not invalidate the analysis cache
+    // (the layout key reassembles). Membership matches assembly ([pitch_source_projection]).
+    let mut clips: Vec<&Clip> = pitch_source_projection(tl, root_track_id).collect();
+    // The sort key must be a content identity too: `source_path` is view-dependent (ARA
+    // persistentID vs materialized copy path), so two views could order differently.
+    let sort_token = |clip: &Clip| -> String {
+        clip.resolved_content_identity()
+            .map(|identity| identity.token().to_owned())
+            .or_else(|| clip.source_path.clone())
+            .unwrap_or_default()
+    };
+    clips.sort_by(|a, b| {
+        sort_token(a)
+            .cmp(&sort_token(b))
+            .then_with(|| a.source_start_sec.total_cmp(&b.source_start_sec))
+            .then_with(|| a.source_end_sec.total_cmp(&b.source_end_sec))
+            .then_with(|| clip_layout_identity(&a.id).cmp(clip_layout_identity(&b.id)))
+    });
+    for clip in clips {
+        hasher.update(&quantize_i64(clip.source_start_sec, 1000.0).to_le_bytes());
+        hasher.update(&quantize_u32(clip.source_end_sec, 1000.0).to_le_bytes());
+        hasher.update(&[u8::from(clip.loop_enabled)]);
+        hasher.update(&[u8::from(clip.reversed)]);
+        if let Some(notes) = clip.pitch_source_notes() {
+            for note in &notes {
+                hasher.update(&quantize_u32(note.start_sec, 1000.0).to_le_bytes());
+                hasher.update(&quantize_u32(note.end_sec, 1000.0).to_le_bytes());
+                hasher.update(&quantize_i64(note.note as f64, 10000.0).to_le_bytes());
+                hasher.update(&[note.velocity, note.channel]);
+            }
+        }
+        // Content identity first ([`crate::state::ClipContentIdentity`], view-independent).
+        // Fall back to path + file signature only for legacy projects and external drops.
+        if let Some(identity) = clip.resolved_content_identity() {
+            hasher.update(b"(identity)");
+            hasher.update(identity.token().as_bytes());
+            // Generation comes from the registry: `cache::content_generation`.
+            hasher.update(&cache::content_generation(identity.token()).to_le_bytes());
+        } else if let Some(content_id) = clip.content_id.as_deref() {
+            hasher.update(b"(content)");
+            hasher.update(content_id.as_bytes());
+        } else if let Some(sp) = clip.source_path.as_deref() {
+            hasher.update(sp.as_bytes());
+            let (len, mtime) = file_sig(Path::new(sp));
+            hasher.update(&len.to_le_bytes());
+            hasher.update(&mtime.to_le_bytes());
+            hasher.update(&clip.source_file_fingerprint.unwrap_or(0).to_le_bytes());
+        } else {
+            hasher.update(b"(no_source)");
+        }
+    }
+    hasher.finalize().to_hex().to_string()
+}
+
+/// Minimal description of one `pitch_orig` assembly job: the target root track and the cache
+/// key of this assembly.
+#[derive(Debug, Clone)]
+pub struct PitchJob {
+    pub root_track_id: String,
+    pub key: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PitchOrigUpdatedEvent {
+    pub root_track_id: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PitchOrigAnalysisStartedEvent {
+    pub root_track_id: String,
+    pub key: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PitchOrigAnalysisProgressEvent {
+    pub root_track_id: String,
+    pub progress: f32,
+    /// Name of the clip being analyzed (None when unknown or finished).
+    pub current_clip_name: Option<String>,
+    /// Number of clips completed.
+    pub completed_clips: u32,
+    /// Total number of clips to analyze.
+    pub total_clips: u32,
+}
+
+/// Progress of syllable / note chunk analysis (independent of the pitch original-line batch).
+///
+/// The frontend status bar shows only this snapshot; `algorithm` tells whether the GAME model
+/// or the VAD fallback produced the result.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyllableAnalysisProgress {
+    pub active: bool,
+    pub clip_id: String,
+    pub clip_name: String,
+    pub progress: f32,
+    pub stage: String,
+    pub algorithm: String,
+    pub message: Option<String>,
+    /// Clips completed in a batch analysis; None for a single analysis.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub completed_clips: Option<u32>,
+    /// Clips requested in a batch analysis; None for a single analysis.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_clips: Option<u32>,
+}
+
+fn syllable_progress_slot() -> &'static std::sync::Mutex<Option<SyllableAnalysisProgress>> {
+    static SLOT: std::sync::OnceLock<std::sync::Mutex<Option<SyllableAnalysisProgress>>> =
+        std::sync::OnceLock::new();
+    SLOT.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+pub fn set_syllable_analysis_progress(progress: Option<SyllableAnalysisProgress>) {
+    if let Ok(mut slot) = syllable_progress_slot().lock() {
+        *slot = progress;
+    }
+}
+
+pub fn syllable_analysis_progress() -> Option<SyllableAnalysisProgress> {
+    syllable_progress_slot()
+        .lock()
+        .ok()
+        .and_then(|slot| slot.clone())
+}
+
+pub fn resample_curve_linear(values: &[f32], out_len: usize) -> Vec<f32> {
+    if out_len == 0 {
+        return vec![];
+    }
+    if values.is_empty() {
+        return vec![0.0; out_len];
+    }
+    if values.len() == out_len {
+        return values.to_vec();
+    }
+    if values.len() == 1 {
+        return vec![values[0]; out_len];
+    }
+    if out_len == 1 {
+        return vec![values[0]];
+    }
+
+    let in_len = values.len();
+    let scale = (in_len - 1) as f64 / (out_len - 1) as f64;
+
+    // Allocate and fill via an iterator, avoiding the extra memset of vec![0.0].
+    (0..out_len)
+        .map(|of| {
+            let t_in = (of as f64) * scale;
+            let i0 = t_in.floor() as usize;
+            let i1 = (i0 + 1).min(in_len - 1);
+            let frac = (t_in - (i0 as f64)) as f32;
+            let a = values[i0];
+            let b = values[i1];
+            a + (b - a) * frac
+        })
+        .collect()
+}
+
+// Task 3.6: PitchProgressPayload for frontend API
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PitchProgressPayload {
+    pub root_track_id: String,
+    pub progress: f32,
+    pub eta_seconds: Option<f64>,
+    /// Name of the clip being analyzed.
+    pub current_clip_name: Option<String>,
+    /// Number of clips completed.
+    pub completed_clips: u32,
+    /// Total number of clips to analyze.
+    pub total_clips: u32,
+}
+
+impl From<&PitchOrigAnalysisProgressEvent> for PitchProgressPayload {
+    fn from(event: &PitchOrigAnalysisProgressEvent) -> Self {
+        Self {
+            root_track_id: event.root_track_id.clone(),
+            progress: event.progress,
+            eta_seconds: None,
+            current_clip_name: event.current_clip_name.clone(),
+            completed_clips: event.completed_clips,
+            total_clips: event.total_clips,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

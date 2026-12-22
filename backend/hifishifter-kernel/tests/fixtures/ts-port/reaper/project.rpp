@@ -1,0 +1,244 @@
+<REAPER_PROJECT 0.1 "7.0/linux64" 1700000000
+  TEMPO 100 3 4 0
+  <TEMPOENVEX
+    ACT 1 -1
+    PT 0 100 1 196611
+    PT 2 100 0
+    PT 6 150 1
+    PT 9 75 1 262148
+  >
+  <TRACK {11111111-2222-3333-4444-555555555555}
+    NAME "Lead"
+    VOLPAN 0.7 -0.4 -1 -1 1
+    MUTESOLO 0 0 0
+    ISBUS 1 1
+    <VOLENV2
+      ACT 1 -1
+      PT 0 1 0
+      PT 3 0.25 0
+      PT 5 1.5 1
+    >
+    <PANENV2
+      ACT 1 -1
+      PT 1 -0.5 0
+      PT 4 0.5 0
+    >
+    <MUTEENV2
+      ACT 1 -1
+      PT 0 1 1
+      PT 7 0 1
+      PT 7.5 1 1
+    >
+    <ITEM
+      POSITION 0.5
+      SNAPOFFS 0.25
+      LENGTH 4.0013
+      FADEIN 1 0 0 1 0 0 0
+      FADEOUT 1 0.3 0 2 0 0.5 0
+      GROUP 2
+      NAME "vox take"
+      VOLPAN 0.9 0 1 -1
+      SOFFS 0.5
+      PLAYRATE 1.5 1 2 -1 0 0.0025
+      CHANMODE 0
+      <SOURCE WAVE
+        FILE "./media/vox.wav"
+      >
+      <VOLENV
+        ACT 1 -1
+        PT 0 1 0
+        PT 2 0.5 0
+      >
+      <PITCHENV
+        ACT 1 -1
+        PT 0 0 0
+        PT 1.5 2 0
+        PT 3 -1 0
+      >
+      <PANENV
+        ACT 1 -1
+        PT 0 0.75 0
+        PT 2.5 -0.25 0
+      >
+      <MUTEENV
+        ACT 1 -1
+        PT 0 1 1
+        PT 1.25 0 1
+        PT 1.75 1 1
+      >
+    >
+    <ITEM
+      POSITION 6
+      LENGTH 2
+      LOOP 1
+      MUTE 1 0
+      GROUP 2
+      TAKE
+      NAME "first"
+      <SOURCE WAVE
+        FILE "media/stereo.wav"
+      >
+      TAKE SEL
+      NAME "section"
+      SOFFS 0.25
+      CHANMODE 67
+      <SOURCE SECTION
+        LENGTH 2.5
+        STARTPOS 0.5
+        <SOURCE WAVE
+          FILE "media/stereo.wav"
+        >
+      >
+      TAKE
+      NAME "left"
+      CHANMODE 3
+      <SOURCE WAVE
+        FILE "media/vox.wav"
+      >
+    >
+    <ITEM
+      POSITION 9.0023
+      LENGTH 2.9971
+      LOOP 0
+      SM 0 0 + 1 1.5 + 2.5 3.2 + 3 4
+      NAME "stretched"
+      <SOURCE WAVE
+        FILE "media/vox.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME ""
+    VOLPAN 0 0.3 -1 -1 1
+    ISBUS 2 -1
+    <ITEM
+      POSITION 1
+      LENGTH 3
+      NAME "reversed stretch"
+      SM 0 0.2 + 2 1.6
+      <SOURCE SECTION
+        LENGTH 4
+        MODE 1
+        <SOURCE WAVE
+          FILE "media/stereo.wav"
+        >
+      >
+    >
+    <ITEM
+      POSITION 5
+      LENGTH 1
+      NAME "gone"
+      <SOURCE SECTION
+        MODE 3
+        <SOURCE WAVE
+          FILE "media/missing.wav"
+        >
+      >
+    >
+    <ITEM
+      POSITION 7
+      LENGTH 1
+      <SOURCE WAVE
+        FILE "C:\x\y.wav"
+      >
+    >
+  >
+  <TRACK
+    NAME "Keys"
+    <ITEM
+      POSITION 0
+      LENGTH 4
+      MUTE 1 0
+      NAME ""
+      PLAYRATE 1 1 3 -1 0 0.0025
+      <SOURCE MIDI
+        HASDATA 1 960 QN
+        E 0 90 3c 64
+        E 480 b0 07 50
+        E 240 80 3c 00
+        E 0 90 40 70
+        E 240 e0 00 50
+        E 720 80 40 00
+        E 0 90 43 60
+        E 960 80 43 00
+        E 240 b0 01 20
+      >
+      <VOLENV
+        ACT 1 -1
+        PT 0 0.5 0
+      >
+    >
+    <ITEM
+      POSITION 5
+      LENGTH 2
+      NAME "rev midi"
+      <SOURCE SECTION
+        MODE 1
+        LENGTH 2
+        <SOURCE MIDI
+          HASDATA 1 480 QN
+          E 0 90 48 64
+          E 480 80 48 00
+          E 0 90 4a 64
+          E 240 80 4a 00
+        >
+      >
+    >
+  >
+  <TRACK
+    NAME "Odd sources"
+    <ITEM
+      POSITION 0
+      LENGTH 1
+      NAME "text"
+      <SOURCE WAVE
+        FILE "media/notes.txt"
+      >
+    >
+    <ITEM
+      POSITION 1
+      LENGTH 1
+      NAME "broken"
+      <SOURCE WAVE
+        FILE "media/broken.wav"
+      >
+    >
+    <ITEM
+      POSITION 2
+      LENGTH 1
+      NAME "mp3"
+      <SOURCE MP3
+        FILE "media/song.mp3"
+      >
+    >
+    <ITEM
+      POSITION 3
+      LENGTH 1
+      NAME "missing"
+      <SOURCE WAVE
+        FILE "media/nope.wav"
+      >
+    >
+    <ITEM
+      POSITION 3.5
+      LENGTH 0.5
+      NAME "dotted"
+      <SOURCE WAVE
+        FILE "./sub/../media/absent.wav"
+      >
+    >
+    <ITEM
+      POSITION 4
+      LENGTH 1
+      NAME "empty"
+      <SOURCE WAVE
+        FILE ""
+      >
+    >
+    <ITEM
+      POSITION 5
+      LENGTH 1
+      NAME "no source"
+    >
+  >
+>

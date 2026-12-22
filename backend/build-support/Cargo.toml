@@ -1,0 +1,15 @@
+# 构建脚本共用的辅助函数（git 构建身份 / 产品版本 / cdylib 运行时搜索路径）。
+#
+# 【为什么是一个 crate 而不是 `#[path]` 源码包含】各 build.rs 以 `[build-dependencies]`
+# 引用它：一份编译产物、一套测试（`build_git` 的纯函数测试住在这里），没有"同一份源码
+# 在五个编译单元里各编一次"。它只依赖标准库 —— build script 先于所属 crate 编译，
+# 依赖 kernel 等成员会形成环，所以这里永远不加 workspace 成员依赖。
+[package]
+name = "hifishifter-build-support"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Build-script helpers shared by the HiFiShifter crates"
+
+[lints]
+workspace = true

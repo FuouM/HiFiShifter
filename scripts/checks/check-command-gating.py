@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+"""Verify the frontend invoke surface matches a real backend command.
+
+The frontend reaches the backend through the command registry in
+`frontend/src/services/ipc/registry.ts`, which maps a method name to its named
+arguments. A method that no backend
+dispatches is a *silent* dead control: the UI renders, the click produces a
+promise rejection nobody surfaces. This check makes that class of drift fail in
+CI instead of in a user's session.
+
+Four surfaces exist, and all are legitimate:
+
+  * the standalone app registers its commands in `backend/src-tauri/src/lib.rs`
+    (`tauri::generate_handler![...]`);
+  * the ARA plugin dispatches its own in `editor/commands.rs` (actor thread),
+    `editor/gui/client.rs` (the embedded editor's policy table, shared by all
+    platforms since the editor became a platform port - the former
+    `editor/webview.rs` UI-thread surface lives there now), and
+    `capture/commands.rs` (forwarded from the editor page via
+    `is_capture_command()`).
+
+A frontend method must appear in at least one of them. The reverse direction is
+deliberately *not* checked: a backend command with no frontend caller is normal
+(plugin-only control paths, diagnostic entry points).
+
+The full app and plugin command-name sets are also pinned in
+`scripts/checks/command-names.txt`. Splitting `generate_handler!` or the
+plugin's `dispatch` match must not lose a command silently; an intended add,
+rename or removal updates the snapshot in the same change:
+
+  python scripts/checks/check-command-gating.py --update
+
+MAINTENANCE RULE: a new dispatch surface (a module with its own
+`"command" => ...` match) MUST be registered in the constants below — the same
+obligation `check-ffi-guards.py` documents for its SCAN_ROOTS. An unregistered
+surface makes this gate report live commands as dead ones, which trains people
+to ignore the gate.
+
+Exit code 0 when every method is accounted for, 1 otherwise.
+"""
+
+from __future__ import annotations
+
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from _command_registry import REGISTRY, registry_entries  # noqa: E402
+
+# On Windows, stdout follows the ANSI code page (cp1252 on English systems, GBK
+# on Chinese ones); printing characters outside it raises UnicodeEncodeError and
+# kills the process -- not a single real finding reaches the log, and what shows
+# red is the encoding, not the rule.
+if hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+APP_LIB = ROOT / "backend" / "src-tauri" / "src" / "lib.rs"
+PLUGIN_ACTOR = ROOT / "backend" / "hifishifter-plugin" / "src" / "editor" / "commands.rs"
+PLUGIN_EDITOR_UI = ROOT / "backend" / "hifishifter-plugin" / "src" / "editor" / "gui" / "client.rs"
+PLUGIN_CAPTURE = ROOT / "backend" / "hifishifter-plugin" / "src" / "capture" / "commands.rs"
+# Comparisons in client.rs such as `request["command"] == protocol::PAGE_READY`
+# use constants; the constant values are declared in protocol.rs (plugin_ready
+# is the page's first sentence, plugin_heap its self-reported memory info).
+PLUGIN_PROTOCOL = ROOT / "backend" / "hifishifter-plugin" / "src" / "editor" / "gui" / "protocol.rs"
+SNAPSHOT = ROOT / "scripts" / "checks" / "command-names.txt"
+
+# Commands that exist on only one of the two backends.
+#
+# [Why an explicit list] The frontend calls the same method name from both the
+# standalone app and the ARA plugin. Before this list, the gate checked only
+# "method is in app ∪ plugin": one side could be missing and still pass -- that
+# is exactly how `history_step` / `history_seek` went missing in the app.
+# New drift is now a failure: every method name that is present on only one side
+# must be deliberately recorded here (and the list is checked both ways, so a
+# stale entry cannot silently keep an old hole open).
+APP_ONLY_COMMANDS = frozenset({
+    "acknowledge_mcp_view",
+    "add_clip",
+    "add_clip_take_from_media",
+    "add_track",
+    "add_track_tree",
+    "analyze_clip_silence",
+    "attach_midi_pitch_source",
+    "cancel_background_render",
+    "check_source_files_changed",
+    "clear_gain_preview",
+    "clear_render_cache",
+    "close_track_gaps",
+    "close_window",
+    "collect_folder_media",
+    "convert_clips_to_pitch_reference",
+    "copy_timeline_tracks",
+    "create_clips_bulk",
+    "create_directory",
+    "create_midi_clip",
+    "cycle_clip_takes",
+    "delete_paths",
+    "duplicate_clip_take",
+    "duplicate_track",
+    "explode_clip_takes",
+    "get_audio_file_info",
+    "get_auto_backup_settings",
+    "get_media_audio_streams",
+    "get_mcp_status",
+    "get_mcp_view",
+    "get_onnx_diagnostic",
+    "get_recording_apps",
+    "get_recording_devices",
+    "get_recording_settings",
+    "get_recording_state",
+    "get_render_cache_stats",
+    "get_root_mix_waveform_peaks_segment",
+    "glue_clips",
+    "has_reaper_clipboard",
+    "host_link_list",
+    "host_link_open",
+    "host_link_refresh",
+    "host_link_submit",
+    "import_audio_bytes",
+    "import_media_files_as_takes",
+    "import_midi_as_clip",
+    "import_midi_as_take",
+    "import_project",
+    "import_project_dialog",
+    "import_reaper_project",
+    "import_vocalshifter_project",
+    "list_directory",
+    "list_projects",
+    "load_default_model",
+    "load_model",
+    "mark_frontend_ready",
+    "move_clip",
+    "move_clips",
+    "new_project",
+    "open_audio_dialog_for_source",
+    "open_project",
+    "open_project_dialog",
+    "open_reaper_dialog",
+    "open_render_cache_dir",
+    "open_vocalshifter_dialog",
+    "pack_clips_into_takes",
+    "paste_reaper_clipboard",
+    "pick_files_bytes",
+    "pick_output_path",
+    "pick_project_save_path",
+    "process_audio",
+    "read_audio_preview",
+    "record_param_selection_step",
+    "reply_mcp_view",
+    "remove_clip_silence",
+    "remove_clip_take",
+    "remove_track",
+    "rename_clip_take",
+    "rename_path",
+    "replace_clip_source",
+    "replace_midi_clip_data",
+    "replace_midi_take",
+    "reveal_export_paths",
+    "reveal_paths_in_file_manager",
+    "run_timed_auto_backup",
+    "save_auto_backup_settings",
+    "save_output_to_location",
+    "save_project",
+    "save_project_as",
+    "save_project_to_path",
+    "save_recording_settings",
+    "save_separated",
+    "scan_and_convert_fake_stereo",
+    "search_files_recursive",
+    "search_source_file_replacements",
+    "select_track",
+    "set_clip_active_take",
+    "set_clip_state",
+    "set_clips_state_bulk",
+    "set_gain_preview",
+    "set_mcp_enabled",
+    "set_metronome",
+    "set_pitch_shift",
+    "set_project_length",
+    "set_project_save_undo_history",
+    "set_system_bars",
+    "start_background_render",
+    "start_recording",
+    "stat_paths",
+    "stop_recording",
+    "synthesize",
+    "toggle_group_disabled",
+    "voicebank_audio",
+    "voicebank_import",
+    "voicebank_save",
+    "voicebank_scan",
+})
+
+PLUGIN_ONLY_COMMANDS = frozenset({
+    "capture_cancel",
+    "capture_clear",
+    "capture_delete_take",
+    "capture_set_options",
+    "capture_start",
+    "capture_status",
+    "capture_stop",
+    "create_host_track",
+    "create_midi_item",
+    "emit_ui_event",
+    "export_host_take_pitch",
+    "host_key_focus",
+    "host_key_owned_set",
+    "host_key_relay",
+    "host_link_export",
+    "host_link_status",
+    "import_host_take_pitch",
+    "import_midi_as_host_take",
+    "import_native_audio_file",
+    "open_host_midi_editor",
+    "plugin_get_apply_state",
+    "plugin_health",
+    "plugin_heap",
+    "plugin_ready",
+    "plugin_refresh",
+    "plugin_ui_ready",
+    "replace_midi_host_take",
+})
+
+
+def read(path: pathlib.Path) -> str:
+    if not path.is_file():
+        raise SystemExit(f"check-command-gating: missing {path}")
+    return path.read_text(encoding="utf-8")
+
+
+def frontend_methods(source: str) -> set[str]:
+    """Method names the frontend can ask for: every registry entry."""
+    return set(registry_entries(source))
+
+
+def app_commands(source: str) -> set[str]:
+    """Commands registered with Tauri's `generate_handler!` macro."""
+    block = re.search(r"generate_handler!\[(.*?)\]", source, re.DOTALL)
+    if not block:
+        return set()
+    # Entries look like `commands::name` or `commands::sub::name`.
+    return {entry.rsplit("::", 1)[-1] for entry in re.findall(r"([A-Za-z0-9_:]+)\s*,", block.group(1))}
+
+
+def plugin_commands(*sources: str) -> set[str]:
+    """Commands the plugin dispatches on either thread."""
+    commands: set[str] = set()
+    for source in sources:
+        commands |= set(re.findall(r'"([A-Za-z0-9_]+)"\s*=>', source))
+        commands |= set(re.findall(r'Some\("([A-Za-z0-9_]+)"\)', source))
+        # Multi-name arms: collect the quoted names inside every
+        # `Some(command @ (...))` group.
+        for group in re.findall(r"Some\((?:command @ )?\(([^)]*)\)\)", source):
+            commands |= set(re.findall(r'"([A-Za-z0-9_]+)"', group))
+        commands |= set(re.findall(r'Some\("([A-Za-z0-9_]+)"\)\s*\|', source))
+        # `request["command"] == protocol::NAME` constant comparison: use the
+        # `const NAME: &str = "value"` declarations in protocol.rs to resolve
+        # the constant name to a command name. The literal regexes above cannot
+        # catch this form; without it, plugin_ready / plugin_heap would be
+        # misreported as "not dispatched by any backend".
+        for const_name in re.findall(r'request\["command"\]\s*==\s*protocol::([A-Za-z0-9_]+)', source):
+            commands |= set(
+                re.findall(
+                    rf'const\s+{re.escape(const_name)}\s*:\s*&str\s*=\s*"([A-Za-z0-9_]+)"',
+                    read(PLUGIN_PROTOCOL),
+                )
+            )
+    return commands
+
+
+def snapshot_lines(app: set[str], plugin: set[str]) -> list[str]:
+    return [f"app {name}" for name in sorted(app)] + [
+        f"plugin {name}" for name in sorted(plugin)
+    ]
+
+
+def write_snapshot(app: set[str], plugin: set[str]) -> None:
+    header = [
+        "# Registered command names: the IPC contract of the app and the plugin.",
+        "# Written by: python scripts/checks/check-command-gating.py --update",
+        "# Plugin names come from every string match arm in its dispatch files, so a",
+        "# few arms that are not commands (log levels, waveform names) appear too.",
+    ]
+    SNAPSHOT.write_text(
+        "\n".join(header + snapshot_lines(app, plugin)) + "\n", encoding="utf-8"
+    )
+
+
+def snapshot_drift(app: set[str], plugin: set[str]) -> tuple[list[str], list[str]]:
+    """(registered but not in the snapshot, in the snapshot but no longer registered)."""
+    pinned = {
+        line.strip()
+        for line in read(SNAPSHOT).splitlines()
+        if line.strip() and not line.startswith("#")
+    }
+    current = set(snapshot_lines(app, plugin))
+    return sorted(current - pinned), sorted(pinned - current)
+
+
+def main() -> int:
+    methods = frontend_methods(read(REGISTRY))
+    app = app_commands(read(APP_LIB))
+    plugin = plugin_commands(
+        read(PLUGIN_ACTOR), read(PLUGIN_EDITOR_UI), read(PLUGIN_CAPTURE)
+    )
+    if "--update" in sys.argv[1:]:
+        write_snapshot(app, plugin)
+        print(f"check-command-gating: wrote {len(app)} app and {len(plugin)} plugin names")
+        return 0
+    added, removed = snapshot_drift(app, plugin)
+    if added or removed:
+        print("check-command-gating: registered commands differ from command-names.txt")
+        for line in removed:
+            print(f"  - lost: {line}")
+        for line in added:
+            print(f"  + new:  {line}")
+        print(
+            "\nA lost command breaks every caller at runtime. If the change is "
+            "intended, run `python scripts/checks/check-command-gating.py --update`."
+        )
+        return 1
+    known = app | plugin
+
+    missing = sorted(methods - known)
+    print(
+        f"check-command-gating: {len(methods)} frontend method(s); "
+        f"app={len(app)} plugin={len(plugin)}"
+    )
+    if missing:
+        print("\nfrontend invokes commands no backend dispatches:")
+        for name in missing:
+            print(f"  - {name}")
+        print(
+            "\nEither wire the command into the plugin/app, or stop invoking it. "
+            "A control that only rejects at runtime is worse than a disabled one."
+        )
+        return 1
+
+    # Per-surface coverage: a method that only one backend answers is a silent
+    # dead control on the other host. Every such method must be listed above.
+    app_only = sorted((methods & app) - plugin)
+    plugin_only = sorted((methods & plugin) - app)
+    unexplained = sorted(set(app_only) - APP_ONLY_COMMANDS) + sorted(
+        set(plugin_only) - PLUGIN_ONLY_COMMANDS
+    )
+    stale = sorted(APP_ONLY_COMMANDS - set(app_only)) + sorted(
+        PLUGIN_ONLY_COMMANDS - set(plugin_only)
+    )
+    if unexplained:
+        print("\ncommands present on only one backend, not in the explicit allowlist:")
+        for name in unexplained:
+            print(f"  - {name}")
+        print(
+            "\nAdd the missing backend command, or record why it is one-sided in "
+            "APP_ONLY_COMMANDS / PLUGIN_ONLY_COMMANDS."
+        )
+        return 1
+    if stale:
+        print("\nallowlist entries that no longer describe a one-sided command:")
+        for name in stale:
+            print(f"  - {name}")
+        print("\nRemove stale entries from APP_ONLY_COMMANDS / PLUGIN_ONLY_COMMANDS.")
+        return 1
+    # "Copy path / copy link" does not need transient user activation; the
+    # WebView clipboard loses its gesture after a menu action goes through a
+    # dynamic import plus several IPC hops. Both hosts must keep the native
+    # plain-text channel, otherwise these two copy actions silently degrade
+    # into guaranteed failures.
+    clip = read(ROOT / "backend" / "hifishifter-clipboard" / "src" / "system_clipboard.rs")
+    native = [
+        "pub fn write_text(text: &str) -> Result<(), String>",
+        "pub fn validate_clipboard_text(text: &str) -> Result<(), &'static str>",
+    ]
+    for declaration in native:
+        if declaration not in clip:
+            print(f"check-command-gating: native clipboard API missing: {declaration}")
+            return 1
+    for host, source in (("app", read(APP_LIB)), ("plugin", read(PLUGIN_ACTOR))):
+        if "write_clipboard_text" not in source:
+            print(f"check-command-gating: {host} has no write_clipboard_text command")
+            return 1
+    print("every frontend command is dispatched by the app or the plugin")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

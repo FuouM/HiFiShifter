@@ -1,0 +1,224 @@
+{
+  "script": [
+    {
+      "file": "ts-port/vocalshifter/main.vshp",
+      "op": "vsp"
+    },
+    {
+      "op": "loop",
+      "value": false
+    },
+    {
+      "file": "ts-port/vocalshifter/main.vshp",
+      "op": "vsp"
+    },
+    {
+      "op": "loop",
+      "value": true
+    },
+    {
+      "file": "ts-port/vocalshifter/minimal.vshp",
+      "op": "vsp"
+    },
+    {
+      "file": "ts-port/vocalshifter/stretch.vshp",
+      "op": "vsp"
+    },
+    {
+      "file": "ts-port/vocalshifter/zero_rate.vshp",
+      "op": "vsp"
+    },
+    {
+      "file": "ts-port/vocalshifter/no_project.vshp",
+      "op": "vsp"
+    },
+    {
+      "file": "ts-port/vocalshifter/bad_magic.vshp",
+      "op": "vsp"
+    },
+    {
+      "file": "ts-port/vocalshifter/short.vshp",
+      "op": "vsp"
+    }
+  ],
+  "trace": [
+    {
+      "result": {
+        "beats_per_bar": 3,
+        "skipped_files": [
+          "media/missing.wav",
+          "media/notes.txt",
+          "media/gone.mid",
+          "media/clip.mp4"
+        ]
+      },
+      "state_blake3": "1c7d567b402afd05cb44370367b746e87bc4120206b549faa771fa98efca5a30",
+      "summary": {
+        "bpm": 100.0,
+        "clips": [
+          "clip#1 'vox16' track=group#1 start=0.1 length=1.25 rate=0.8 src=0..1 fades=0/0",
+          "clip#2 'st24 (1)' track=group#3 start=0.2 length=0.3 rate=0.8 src=0..0.24000000059604645 fades=0/0.09999999999999998",
+          "clip#3 'st24 (2)' track=group#3 start=0.4 length=0.19999999999999998 rate=1 src=0.15000000000000002..0.35 fades=0.09999999999999998/0.09999999999999999",
+          "clip#4 'st24 (3)' track=group#3 start=0.5 length=0.2 rate=2 src=0.19999999999999998..0.6 fades=0.09999999999999999/0",
+          "clip#5 'f32' track=group#4 start=0.5 length=0.4 rate=1 src=0..0.4 fades=0/0",
+          "clip#6 'melody' track=group#2 start=1.5 length=2.5 rate=0.5 src=0..1.25 fades=0/0",
+          "clip#7 'i32' track=group#8 start=2 length=0.3 rate=1 src=0..0.3 fades=0/0",
+          "clip#8 'vox16' track=group#6 start=3 length=1 rate=1 src=0..1 fades=0/0"
+        ],
+        "project_sec": 32.0,
+        "roots": [
+          "group#1",
+          "group#3",
+          "group#4",
+          "group#8"
+        ],
+        "tracks": [
+          "group#1 'ボーカル' vol=0.8 muted=false solo=false order=0 algo=VocalShifterVslib compose=true",
+          "group#2 'ボーカル' vol=0.8 muted=false solo=false order=1 algo=VocalShifterVslib compose=false",
+          "group#3 'Mixed' vol=1 muted=true solo=false order=2 algo=VocalShifterVslib compose=true",
+          "group#4 'Mixed' vol=1 muted=true solo=false order=3 algo=WorldDll compose=true",
+          "group#5 'Lead' vol=1 muted=false solo=true order=4 algo=VocalShifterVslib compose=false",
+          "group#6 'Lead' vol=1 muted=false solo=true order=5 algo=VocalShifterVslib compose=false",
+          "group#7 'Empty' vol=1 muted=false solo=false order=6 algo=VocalShifterVslib compose=false",
+          "group#8 'Track 6' vol=1 muted=false solo=false order=7 algo=NsfHifiganOnnx compose=true",
+          "group#9 'Track 0' vol=1 muted=false solo=false order=8 algo=NsfHifiganOnnx compose=false"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "1c7d567b402afd05cb44370367b746e87bc4120206b549faa771fa98efca5a30",
+      "summary": null
+    },
+    {
+      "result": {
+        "beats_per_bar": 3,
+        "skipped_files": [
+          "media/missing.wav",
+          "media/notes.txt",
+          "media/gone.mid",
+          "media/clip.mp4"
+        ]
+      },
+      "state_blake3": "1fbf03c59a715a3777538584f9035d65b0d5ae67f1e5c84ea584cb71413f954d",
+      "summary": {
+        "bpm": 100.0,
+        "clips": [
+          "clip#9 'vox16' track=group#10 start=0.1 length=1.25 rate=0.8 src=0..1 fades=0/0",
+          "clip#10 'st24 (1)' track=group#12 start=0.2 length=0.3 rate=0.8 src=0..0.24000000059604645 fades=0/0.09999999999999998",
+          "clip#11 'st24 (2)' track=group#12 start=0.4 length=0.19999999999999998 rate=1 src=0.15000000000000002..0.35 fades=0.09999999999999998/0.09999999999999999",
+          "clip#12 'st24 (3)' track=group#12 start=0.5 length=0.2 rate=2 src=0.19999999999999998..0.6 fades=0.09999999999999999/0",
+          "clip#13 'f32' track=group#13 start=0.5 length=0.4 rate=1 src=0..0.4 fades=0/0",
+          "clip#14 'melody' track=group#11 start=1.5 length=2.5 rate=0.5 src=0..1.25 fades=0/0",
+          "clip#15 'i32' track=group#17 start=2 length=0.3 rate=1 src=0..0.3 fades=0/0",
+          "clip#16 'vox16' track=group#15 start=3 length=1 rate=1 src=0..1 fades=0/0"
+        ],
+        "project_sec": 32.0,
+        "roots": [
+          "group#10",
+          "group#12",
+          "group#13",
+          "group#17"
+        ],
+        "tracks": [
+          "group#10 'ボーカル' vol=0.8 muted=false solo=false order=0 algo=VocalShifterVslib compose=true",
+          "group#11 'ボーカル' vol=0.8 muted=false solo=false order=1 algo=VocalShifterVslib compose=false",
+          "group#12 'Mixed' vol=1 muted=true solo=false order=2 algo=VocalShifterVslib compose=true",
+          "group#13 'Mixed' vol=1 muted=true solo=false order=3 algo=WorldDll compose=true",
+          "group#14 'Lead' vol=1 muted=false solo=true order=4 algo=VocalShifterVslib compose=false",
+          "group#15 'Lead' vol=1 muted=false solo=true order=5 algo=VocalShifterVslib compose=false",
+          "group#16 'Empty' vol=1 muted=false solo=false order=6 algo=VocalShifterVslib compose=false",
+          "group#17 'Track 6' vol=1 muted=false solo=false order=7 algo=NsfHifiganOnnx compose=true",
+          "group#18 'Track 0' vol=1 muted=false solo=false order=8 algo=NsfHifiganOnnx compose=false"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "1fbf03c59a715a3777538584f9035d65b0d5ae67f1e5c84ea584cb71413f954d",
+      "summary": null
+    },
+    {
+      "result": {
+        "beats_per_bar": 32,
+        "skipped_files": []
+      },
+      "state_blake3": "390cf300dffeaddaf9bfbd743b090c125c76bf06b5603d3ad89abf59c18a8ae5",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [],
+        "project_sec": 32.0,
+        "roots": [],
+        "tracks": [
+          "group#19 'Solo track' vol=1 muted=false solo=false order=0 algo=VocalShifterVslib compose=false"
+        ]
+      }
+    },
+    {
+      "result": {
+        "beats_per_bar": 4,
+        "skipped_files": []
+      },
+      "state_blake3": "0bcd0f7eecc5f34af31ae7fb9f15304a42e3895927ba83a65a5f04bb55452cac",
+      "summary": {
+        "bpm": 90.0,
+        "clips": [
+          "clip#17 'st24 (1)' track=group#20 start=0 length=0.6 rate=1 src=0..0.6 fades=0/0.06250000000000001",
+          "clip#18 'st24 (2)' track=group#20 start=0.5375 length=0.21250000000000008 rate=0.3846154 src=0.5682692304253578..0.65 fades=0.06250000000000001/0",
+          "clip#19 'i32' track=group#21 start=0.25 length=0.3 rate=1 src=0..0.3 fades=0/0",
+          "clip#20 'f32' track=group#21 start=0.5 length=0.4 rate=1 src=0..0.4 fades=0/0"
+        ],
+        "project_sec": 32.0,
+        "roots": [
+          "group#20",
+          "group#21"
+        ],
+        "tracks": [
+          "group#20 'Stretch' vol=1 muted=false solo=false order=0 algo=VocalShifterVslib compose=true",
+          "group#21 'Track 10' vol=1 muted=false solo=false order=1 algo=NsfHifiganOnnx compose=true"
+        ]
+      }
+    },
+    {
+      "result": {
+        "beats_per_bar": 1,
+        "skipped_files": []
+      },
+      "state_blake3": "4eef765f9ccead9ece4fe45d434f342644229ebe055847e016bdd802d950afcf",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip#21 'i32' track=group#22 start=2 length=0.3 rate=1 src=0..0.3 fades=0/0"
+        ],
+        "project_sec": 32.0,
+        "roots": [
+          "group#22"
+        ],
+        "tracks": [
+          "group#22 'z' vol=1 muted=false solo=false order=0 algo=VocalShifterVslib compose=true"
+        ]
+      }
+    },
+    {
+      "result": {
+        "error": "Missing PRJP block: no project information found"
+      },
+      "state_blake3": "4eef765f9ccead9ece4fe45d434f342644229ebe055847e016bdd802d950afcf",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "Invalid file header: expected VSPD magic bytes"
+      },
+      "state_blake3": "4eef765f9ccead9ece4fe45d434f342644229ebe055847e016bdd802d950afcf",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "File too small to be a valid VocalShifter project"
+      },
+      "state_blake3": "4eef765f9ccead9ece4fe45d434f342644229ebe055847e016bdd802d950afcf",
+      "summary": null
+    }
+  ]
+}

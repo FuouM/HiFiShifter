@@ -1,0 +1,305 @@
+//! Import another HiFiShifter project into the currently open project.
+//!
+//! Unlike `open_project` this never replaces the current timeline.  Imported
+//! tracks are appended (or aligned to the playhead), all IDs are remapped and
+//! source paths are resolved relative to the imported project file first.
+
+use crate::project_fragment::{
+    build_project_fragment, merge_project_fragment, FragmentMergeOptions, FragmentTrackPlacement,
+};
+use crate::state::AppState;
+use hifishifter_kernel::error_code::ErrorCode;
+use hifishifter_kernel::project::{
+    load_project_file, project_name_from_path, resolve_source_paths_on_open,
+};
+use hifishifter_kernel::sync::MutexExt;
+use std::fs;
+use std::path::PathBuf;
+use tauri::{State, Window};
+
+use super::core::get_timeline_state_from_ref;
+use super::naming::update_window_title;
+
+pub(super) fn import_project_dialog(app: &tauri::AppHandle) -> serde_json::Value {
+    let picked = crate::platform::dialog::FileDialog::new()
+        .add_filter("HiFiShifter Project", &["hshp", "hsp"])
+        .add_filter("HiFiShifter Backup Project", &["hshp-bak", "hsp-bak"])
+        .add_filter("JSON Project", &["json"])
+        .set_import_target(crate::platform::paths::ImportTarget::Document)
+        .pick_file(app);
+    match picked {
+        None => serde_json::json!({"ok": true, "canceled": true}),
+        Some(path) => {
+            serde_json::json!({"ok": true, "canceled": false, "path": path.display().to_string()})
+        }
+    }
+}
+
+pub(super) fn import_project(
+    state: State<'_, AppState>,
+    window: Window,
+    project_path: String,
+    place_at_playhead: Option<bool>,
+    import_tempo_map: Option<bool>,
+) -> serde_json::Value {
+    import_project_inner(
+        state.inner(),
+        project_path,
+        place_at_playhead,
+        import_tempo_map,
+        &|name, dirty| update_window_title(&window, name, dirty),
+    )
+}
+
+/// The body of `import_project`, with the window title as a callback (the TS port's trace
+/// test runs it without a window).
+#[allow(clippy::too_many_lines)]
+pub(crate) fn import_project_inner(
+    state: &AppState,
+    project_path: String,
+    place_at_playhead: Option<bool>,
+    import_tempo_map: Option<bool>,
+    set_title: &dyn Fn(&str, bool),
+) -> serde_json::Value {
+    let path = PathBuf::from(&project_path);
+    let bytes = fs::read(&path).unwrap_or_default();
+    let parsed = load_project_file(&bytes);
+    let Ok(mut pf) = parsed else {
+        return serde_json::json!({"ok": false, "error": ErrorCode::ImportProjectParseFailed.code()});
+    };
+
+    let (resolved_timeline, missing_files) = resolve_source_paths_on_open(pf.timeline, &path);
+    let mut timeline = resolved_timeline;
+    // Legacy migration (v3 and earlier only, as in open_project): expand the se==0 sentinel.
+    if pf.version < 4 {
+        for clip in &mut timeline.clips {
+            if clip.source_end_sec() == 0.0 {
+                clip.set_source_end_sec(clip.duration_sec().unwrap_or(clip.length_sec));
+            }
+        }
+    }
+    // v4 migration: old Clips carry no loop_enabled; fill it from the "loop new audio clips"
+    // setting, only for audio Clips with source media (MIDI-only clips stay off, as in the
+    // importer and open_project).
+    if pf.version < 4 {
+        let default_loop = hifishifter_kernel::config::loop_new_clips_default();
+        for clip in &mut timeline.clips {
+            if clip.source_path().is_some() {
+                clip.set_loop_enabled(default_loop);
+            }
+        }
+    }
+    // Normalize non-loop storage windows (as in open_project): heal the Clip projection AND
+    // every Take's window, or an inactive take's old window flows back on switch.
+    for clip in &mut timeline.clips {
+        crate::state::normalize_nonloop_source_window(clip);
+        crate::state::normalize_nonloop_all_take_windows(clip);
+    }
+    timeline.sync_clip_takes_from_flat();
+
+    // Clear historically mass-forged "user seals" (as in open_project): records marked as a
+    // user decision without saying what was chosen make a Take permanently immune to folding.
+    // Reset to "undecided" so the post-merge background scan re-decides by current policy.
+    let cleared = timeline.clear_untrusted_channel_seals();
+    if cleared > 0 {
+        log::info!("[import_project] cleared {cleared} fabricated channel seal(s)");
+    }
+
+    let imported_notes = std::mem::take(&mut pf.notes_markdown);
+    let imported_tempo_map = timeline.tempo_map.take();
+    let imported_project_name = pf.name.clone();
+    let source_name = if imported_project_name.trim().is_empty() {
+        project_name_from_path(&path)
+    } else {
+        imported_project_name
+    };
+
+    let mut fragment = build_project_fragment(timeline, source_name.clone());
+    if fragment.timeline.tracks.is_empty() && fragment.timeline.clips.is_empty() {
+        if !imported_notes.trim().is_empty() {
+            let mut project = state.project.lock_or_recover();
+            project.notes_markdown = if project.notes_markdown.trim().is_empty() {
+                imported_notes
+            } else {
+                format!(
+                    "{}
+
+## {} — {}
+
+{}",
+                    project.notes_markdown, "Imported", source_name, imported_notes
+                )
+            };
+            project.dirty = true;
+            set_title(&project.name, project.dirty);
+        }
+        let mut json = serde_json::to_value(get_timeline_state_from_ref(state)).unwrap_or_default();
+        json["ok"] = serde_json::json!(true);
+        json["empty"] = serde_json::json!(true);
+        json["sourceProject"] = serde_json::json!(source_name);
+        if !missing_files.is_empty() {
+            json["missing_files"] = serde_json::json!(missing_files);
+        }
+        return json;
+    }
+
+    // Fill file metadata OUTSIDE the timeline lock: populate_clip_file_metadata does disk IO
+    // per take (exists/metadata/fingerprint/header probe), slow on network drives. Every
+    // fragment clip becomes a new clip via `source_clip.clone()` in merge_project_fragment,
+    // so filling the fragment before the merge gives the same result.
+    for clip in &mut fragment.timeline.clips {
+        crate::state::TimelineState::populate_clip_file_metadata(clip);
+    }
+
+    let (merge_result, scale_signature_before, tempo_map_imported, tempo_map_skipped) = {
+        let mut tl = state.timeline.lock_or_recover();
+        state.checkpoint_timeline(&tl, crate::state::HistoryOp::ImportProject);
+
+        let scale_signature_before = tl.render_scale_signature();
+        let anchor_sec = if place_at_playhead.unwrap_or(false) {
+            Some(tl.playhead_sec.max(0.0))
+        } else {
+            None
+        };
+
+        let merge = match merge_project_fragment(
+            &mut tl,
+            &fragment,
+            FragmentMergeOptions {
+                anchor_sec,
+                track_placement: FragmentTrackPlacement::AppendAtEnd,
+            },
+        ) {
+            Ok(merge) => merge,
+            Err(error) => return serde_json::json!({"ok": false, "error": error}),
+        };
+
+        // File metadata was already filled outside the lock (above); do not look it up per id
+        // here, that would put slow disk IO under the global lock.
+
+        let affected_roots: std::collections::HashSet<String> = merge
+            .created_clip_ids
+            .iter()
+            .filter_map(|clip_id| tl.clips.iter().find(|clip| clip.id == *clip_id))
+            .filter_map(|clip| tl.resolve_root_track_id(&clip.track_id))
+            .collect();
+        for clip in &tl.clips {
+            if tl
+                .resolve_root_track_id(&clip.track_id)
+                .as_ref()
+                .map(|root| affected_roots.contains(root))
+                .unwrap_or(false)
+            {
+                hifishifter_kernel::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
+                hifishifter_kernel::formant_cache::invalidate_formant_cache_for_clip(&clip.id);
+            }
+        }
+
+        let mut map_imported = false;
+        let mut skipped = false;
+        if let Some(mut points) = imported_tempo_map {
+            // Skip reasons: pasting at the playhead, the project already has a tempo map, or the
+            // user turned the import switch off.
+            if place_at_playhead.unwrap_or(false) || tl.tempo_map.is_some() {
+                skipped = true;
+            } else if import_tempo_map.unwrap_or(true) {
+                for point in &mut points {
+                    point.id = crate::state::new_id("tp");
+                }
+                tl.tempo_map = Some(points);
+                tl.normalize_tempo_map();
+                map_imported = true;
+            } else {
+                skipped = true;
+            }
+        }
+
+        if map_imported {
+            let mut project = state.project.lock_or_recover();
+            state.sync_project_record_from_tempo_map(&mut tl, &mut project);
+            drop(project);
+        }
+
+        state.audio_engine.update_timeline(tl.clone());
+        let scale_signature_after = tl.render_scale_signature();
+
+        let mut payload = state.timeline_payload(&tl);
+        payload.created_clip_ids = Some(merge.created_clip_ids.clone());
+        payload.created_track_ids = Some(merge.created_track_ids.clone());
+        payload.project = Some(state.project_meta_payload());
+        payload.missing_files = if missing_files.is_empty() {
+            None
+        } else {
+            Some(missing_files.clone())
+        };
+
+        let midi_root_tracks: Vec<String> = merge
+            .created_clip_ids
+            .iter()
+            .filter_map(|clip_id| tl.clips.iter().find(|clip| clip.id == *clip_id))
+            .filter(|clip| clip.has_pitch_source())
+            .filter_map(|clip| tl.resolve_root_track_id(&clip.track_id))
+            .collect::<std::collections::HashSet<_>>()
+            .into_iter()
+            .collect();
+
+        drop(tl);
+
+        for root_id in &midi_root_tracks {
+            hifishifter_kernel::pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, root_id);
+        }
+        if let Some(handle) = state.app_handle.get() {
+            // Takes of v4-and-earlier imports have no verdict record (v5+ were sealed as "user
+            // decision" above): leave them to the resumable scan, which re-decides with the full
+            // container budget and only then releases the background pre-render.
+            crate::commands::channel_scan::request_channel_scan(handle);
+        }
+
+        let mut json = serde_json::to_value(&payload).unwrap_or_default();
+        json["sourceProject"] = serde_json::json!(source_name);
+        json["importedTrackCount"] = serde_json::json!(merge.imported_track_count);
+        json["importedClipCount"] = serde_json::json!(merge.imported_clip_count);
+        json["tempoMapImported"] = serde_json::json!(map_imported);
+        json["tempoMapSkipped"] = serde_json::json!(skipped);
+
+        if scale_signature_before != scale_signature_after {
+            for clip in &payload.clips {
+                hifishifter_kernel::synth_clip_cache::invalidate_clip_all_caches(&clip.id);
+            }
+            if let Some(handle) = state.app_handle.get() {
+                crate::render_scheduler::request_render(handle);
+            }
+        }
+
+        (merge, scale_signature_before, map_imported, skipped)
+    };
+
+    // Append imported notebook notes (if any) without replacing the current
+    // notebook. This is deliberately done outside the timeline undo scope.
+    if !imported_notes.trim().is_empty() {
+        let mut project = state.project.lock_or_recover();
+        let separator = format!("\n\n## {} — {}\n\n", "Imported", source_name);
+        project.notes_markdown = if project.notes_markdown.trim().is_empty() {
+            imported_notes
+        } else {
+            format!("{}{}{}", project.notes_markdown, separator, imported_notes)
+        };
+        project.dirty = true;
+        set_title(&project.name, project.dirty);
+    }
+
+    let mut json = serde_json::to_value(get_timeline_state_from_ref(state)).unwrap_or_default();
+    json["sourceProject"] = serde_json::json!(source_name);
+    json["importedTrackCount"] = serde_json::json!(merge_result.imported_track_count);
+    json["importedClipCount"] = serde_json::json!(merge_result.imported_clip_count);
+    json["tempoMapImported"] = serde_json::json!(tempo_map_imported);
+    json["tempoMapSkipped"] = serde_json::json!(tempo_map_skipped);
+    if !missing_files.is_empty() {
+        json["missing_files"] = serde_json::json!(missing_files);
+    }
+    let _ = scale_signature_before;
+    json
+}
+
+#[cfg(test)]
+mod ts_port;

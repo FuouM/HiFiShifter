@@ -1,225 +1,277 @@
+/**
+ * Main menu bar: assembles the menu definitions from `menuBar/` (plain data
+ * built from session state), renders them through one generic renderer, and
+ * hosts the dialogs its menus open. Items that have an app command run it
+ * through the command table, the same path as their shortcut.
+ */
 import React, { useCallback, useEffect, useState } from "react";
-import { Flex, DropdownMenu } from "@radix-ui/themes";
+import { isPluginMode, canImportAsTakes } from "../../services/hostCapabilities";
+import { Flex } from "@radix-ui/themes";
 import { useI18n } from "../../i18n/I18nProvider";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
-import type { RootState } from "../../app/store";
+import { shallowEqual } from "react-redux";
+import { store, type RootState } from "../../app/store";
 import {
-    openReaperFromDialog,
-    openVocalShifterFromDialog,
-    addTrackRemote,
-    removeTrackRemote,
-    refreshRuntime,
-    clearWaveformCacheRemote,
-    persistUiSettings,
-    undoRemote,
-    redoRemote,
-    saveProjectRemote,
-    saveProjectAsRemote,
-    setDefaultHifiganMelStretch,
-    setDefaultStretchAlgorithm,
-    setProjectStretchSettingsRemote,
-} from "../../features/session/sessionSlice";
-import {
+    importAudioAtPosition,
     importAudioFromDialog,
     importMultipleAudioAtPosition,
 } from "../../features/session/thunks/importThunks";
+import type { MediaAudioStream } from "../../services/api/fileBrowser";
 import { useAppTheme } from "../../theme/AppThemeProvider";
 import { GlobeIcon } from "@radix-ui/react-icons";
 import {
     selectMergedKeybindings,
-    formatKeybinding,
-    isNoneBinding,
+    formatKeybindingList,
 } from "../../features/keybindings/keybindingsSlice";
 import type { ActionId } from "../../features/keybindings/types";
-import { KeybindingsDialog } from "./KeybindingsDialog";
-import { AppearanceSettingsDialog } from "./AppearanceSettingsDialog";
 import {
-    TransposeCentsDialog,
-    TransposeDegreesDialog,
-    SetPitchDialog,
-    AverageDialog,
-    SmoothDialog,
-    VibratoDialog,
-    QuantizeDialog,
-    MeanQuantizeDialog,
-} from "../editDialogs/EditDialogs";
-import { SCALE_LABELS } from "../../utils/musicalScales";
-import { ExportAudioDialog } from "./ExportAudioDialog";
-import { AutoBackupDialog } from "./AutoBackupDialog";
-import {
-    isChildPitchOffsetCentsParam,
-    isChildPitchOffsetDegreesParam,
-} from "./pianoRoll/childPitchOffsetParams";
+    resolveCopyCutRoute,
+    resolveEditOpRoute,
+    resolvePasteRoute,
+} from "../../features/keybindings/focusRouting";
+import { getActiveSurface } from "../../features/uiFocus/focusSurface";
+import { webApi } from "../../services/webviewApi";
+import { emitWindowEvent } from "../../features/dock/windowEventBridge";
+import { useRunAppCommand } from "../../features/commands/AppCommandRunner";
+import { useDockLayoutMenuItems } from "../dock/useDockLayoutMenuItems";
+import { useLogVerbosityMenu } from "./useLogVerbosityMenu";
+import { isMobileForm } from "../../services/hostDetect";
 import type { AutoBackupSettings } from "../../services/api/project";
-// import type { VibratoParams } from "../editDialogs/EditDialogs"; // 已移除无效导入
+import { AppDialog } from "../../ui/Dialog";
+import { AppChoiceList } from "../../ui/ChoiceList";
+import { AppBusy, AppNoticeDialog } from "../../ui";
+import { copyTextToClipboard } from "../../utils/copyText";
+import { logFolderNotice } from "./logFolderNotice";
+import { buildEditMenu, buildTrackMenu } from "./menuBar/editTrackMenus";
+import { EditOpDialogs } from "./menuBar/EditOpDialogs";
+import { buildFileMenu } from "./menuBar/fileMenu";
+import { buildHelpMenu, buildLanguageMenu } from "./menuBar/helpLanguageMenus";
+import { MenuBarDialogs } from "./menuBar/MenuBarDialogs";
+import { useMenuBarDialogState } from "./menuBar/useMenuBarDialogState";
+import { MenuBarMenus } from "./menuBar/MenuBarMenus";
+import type { MenuBuildContext } from "./menuBar/menuContext";
+import { selectMenuBarSession, withCheck } from "./menuBar/menuModel";
+import { buildOptionsMenu, type DmlAdapterEntry } from "./menuBar/optionsMenu";
+import { buildViewMenu } from "./menuBar/viewMenu";
+import { selectPlayheadSec, selectRuntime } from "../../features/session/selectors/transport";
 
 interface MenuBarProps {
     onNewProject: () => void;
     onOpenProject: () => void;
     onOpenRecentProject: (projectPath: string) => void;
+    onRecaptureMissingMedia: () => void;
     onExit: () => void;
     onImportMidiFromMenu: () => void;
+    /** 从 MIDI 导入**速度映射**（工程级，不建片段）。 */
+    onImportMidiTempoMapFromMenu: () => void;
+    onImportProject: () => void;
     autoBackupSettings: AutoBackupSettings;
     onAutoBackupSettingsSaved: (settings: AutoBackupSettings) => void;
+    autoReloadModifiedMedia: boolean;
+    onAutoReloadModifiedMediaChange: (value: boolean) => void;
+    /** 为新的音频块启用循环（Loop / 循环源，默认开启）。 */
+    loopNewClips: boolean;
+    onLoopNewClipsChange: (value: boolean) => void;
 }
 
 export const MenuBar: React.FC<MenuBarProps> = ({
     onNewProject,
     onOpenProject,
     onOpenRecentProject,
+    onRecaptureMissingMedia,
     onExit,
     onImportMidiFromMenu,
+    onImportMidiTempoMapFromMenu,
+    onImportProject,
     autoBackupSettings,
     onAutoBackupSettingsSaved,
+    autoReloadModifiedMedia,
+    onAutoReloadModifiedMediaChange,
+    loopNewClips,
+    onLoopNewClipsChange,
 }) => {
-    const { t, setLocale } = useI18n();
-    const tAny = t as (key: string) => string;
+    const { t, tf, setLocale, plural, locale } = useI18n();
     const dispatch = useAppDispatch();
-    const s = useAppSelector((state: RootState) => state.session);
+    const runCommand = useRunAppCommand();
+    // 只选取本组件实际消费的字段子集并以 shallowEqual 比较：播放期间
+    // runtime.playbackPositionSec 每 ~33ms 变一次，整片 session 的对象引用
+    // 随之失效，若直接订阅整片会话状态，全部菜单定义会以 ≥30Hz 重建。
+    const s = useAppSelector(selectMenuBarSession, shallowEqual);
+    const gpuBackend = useAppSelector((state: RootState) => selectRuntime(state).gpuBackend);
     const theme = useAppTheme();
     const keybindings = useAppSelector(selectMergedKeybindings);
-    const [kbDialogOpen, setKbDialogOpen] = useState(false);
-    const [appearanceDialogOpen, setAppearanceDialogOpen] = useState(false);
-    const [exportDialogOpen, setExportDialogOpen] = useState(false);
-    const [autoBackupDialogOpen, setAutoBackupDialogOpen] = useState(false);
+    const dialogs = useMenuBarDialogState();
+    const { setOpen: setDialogOpen } = dialogs;
+    // 导出诊断信息（含基准测试，耗时较长）进行中：菜单项禁用 + 模态提示，
+    // 避免用户以为点击没生效而反复触发。
+    const [diagnosticsExporting, setDiagnosticsExporting] = useState(false);
+    // 纯通知对话框（取代此前的 window.alert）：错误报告用标题 + 正文两段。
+    const [notice, setNotice] = useState<{
+        title: React.ReactNode;
+        message: React.ReactNode;
+        /**
+         * 设置后对话框多出一个「复制」动作。
+         *
+         * 【为什么正文是 ReactNode 而不是 string】插件里"打开日志文件夹"失败时
+         * 要展示的是一段路径，它必须**可选中**（`data-hs-selectable`）—— 全站默认
+         * `user-select: none`，纯字符串传不进去这个属性。
+         */
+        copyText?: string;
+    } | null>(null);
+    // `vendorId` / `deviceIdPci` 是持久化用的稳定标识（`vendor:device`）；
+    // `deviceId` 只用于显示与本次进程内的对照，**不能**存盘（见 `UiSettings::ort_device_key`）。
+    const [dmlAdapters, setDmlAdapters] = useState<DmlAdapterEntry[]>([]);
 
-    // Edit dialog states
-    const [transposeCentsOpen, setTransposeCentsOpen] = useState(false);
-    const [transposeDegreesOpen, setTransposeDegreesOpen] = useState(false);
-    const [setPitchOpen, setSetPitchOpen] = useState(false);
-    const [averageOpen, setAverageOpen] = useState(false);
-    const [smoothOpen, setSmoothOpen] = useState(false);
-    const [vibratoOpen, setVibratoOpen] = useState(false);
-    const [vibratoParamRange, setVibratoParamRange] = useState<
-        { min: number; max: number } | undefined
-    >(undefined);
-    const [quantizeOpen, setQuantizeOpen] = useState(false);
-    const [meanQuantizeOpen, setMeanQuantizeOpen] = useState(false);
+    // Fetch DML adapters on mount for GPU device selector.
+    //
+    // 【为什么插件里也要取】插件的推理设备子菜单现在可用（插件与独立 App 共用同一份
+    // 设置与同一个内核，见 `editor/commands.rs` 的 `get_dml_adapters`）。此前这里
+    // 直接早退，插件里 GPU 设备清单恒空 —— 子菜单即使打开也选不到具体显卡。
+    useEffect(() => {
+        import("../../services/api/core")
+            .then(({ coreApi }) => coreApi.getDmlAdapters())
+            .then((result) => {
+                if (result.adapters && result.adapters.length > 0) {
+                    setDmlAdapters(
+                        result.adapters.map((a) => ({
+                            deviceId: a.deviceId,
+                            name: a.name,
+                            memoryMb: a.dedicatedVideoMemoryMb,
+                            vendorId: a.vendorId,
+                            deviceIdPci: a.deviceIdPci,
+                        })),
+                    );
+                }
+            })
+            .catch(() => {
+                // DML adapters unavailable — device selector won't show
+            });
+    }, []);
+
     const [menuImportMode, setMenuImportMode] = useState<{
         audioPaths: string[];
         trackId: string | null;
         startSec: number;
     } | null>(null);
+    const [mediaStreamImport, setMediaStreamImport] = useState<{
+        path: string;
+        streams: MediaAudioStream[];
+        trackId: string | null;
+        startSec: number;
+    } | null>(null);
 
-    const isPitchParam = s.editParam === "pitch";
-    const isChildCentsParam = isChildPitchOffsetCentsParam(s.editParam);
-    const isChildDegreesParam = isChildPitchOffsetDegreesParam(s.editParam);
-    const setToDefaultValue =
-        s.editParam === "pitch"
-            ? 60
-            : isChildCentsParam || isChildDegreesParam
-              ? 0
-              : s.editParam === "volume" || s.editParam === "dyn_edit"
-                ? 1
-                : 0;
-    const setToValueLabel = s.editParam === "pitch" ? tAny("dlg_midi_note") : tAny("dlg_value");
-    const quantizeDefaultUnit = (() => {
-        if (isChildCentsParam) return 100;
-        if (isChildDegreesParam) return 1;
-        switch (s.editParam) {
-            case "volume":
-            case "dyn_edit":
-                return 0.05;
-            case "formant_shift_cents":
-                return 100;
-            case "breath_gain":
-            case "hifigan_tension":
-                return 0.05;
-            case "pan":
-                return 0.1;
-            case "breathiness":
-                return 250;
-            default:
-                return 1;
-        }
-    })();
-    const projectScaleLabel =
-        s.project.useCustomScale && s.project.customScale
-            ? `${tAny("project_scale_prefix")} (${tAny("custom_scale_short")})`
-            : `${tAny("project_scale_prefix")} (${SCALE_LABELS[s.project.baseScale]})`;
-    const effectiveProjectStretchAlgorithm =
-        s.project.stretchAlgorithmOverride ?? s.defaultStretchAlgorithm;
-    const effectiveProjectHifiganMelStretch =
-        s.project.hifiganMelStretchOverride ?? s.defaultHifiganMelStretch;
+    /** 「视图」里的两个停靠二级菜单（停靠状态的订阅收在 DockLayoutMenu 模块内部）。 */
+    const dockLayoutItems = useDockLayoutMenuItems({ withCheck });
 
-    const stretchAlgorithmLabel = (value: "linear" | "signalsmith" | "soundtouch") => {
-        switch (value) {
-            case "linear":
-                return tAny("stretch_option_linear");
-            case "signalsmith":
-                return tAny("stretch_option_signalsmith");
-            case "soundtouch":
-            default:
-                return tAny("stretch_option_soundtouch");
-        }
-    };
+    /** 「帮助」里的日志详细程度子菜单（含它自己的一份设置订阅）。 */
+    const logVerbosity = useLogVerbosityMenu({
+        onSaveFailed: (message) => setNotice({ title: tf("status_error_prefix"), message }),
+    });
 
-    const withCheck = (active: boolean, label: string) => `${active ? "●" : "○"} ${label}`;
-
-    const resolveScaleToken = (scaleValue: string) =>
-        scaleValue === "__project__" ? "__project__" : scaleValue;
-
-    // Listen for context menu → open dialog requests
+    // Context menu → export dialog (the edit-op dialogs listen in `EditOpDialogs`).
     useEffect(() => {
         const handler = (e: Event) => {
-            const dialog = (e as CustomEvent).detail?.dialog as string;
-            switch (dialog) {
-                case "transposeCents":
-                    setTransposeCentsOpen(true);
-                    break;
-                case "transposeDegrees":
-                    setTransposeDegreesOpen(true);
-                    break;
-                case "setPitch":
-                    setSetPitchOpen(true);
-                    break;
-                case "average":
-                    setAverageOpen(true);
-                    break;
-                case "smooth":
-                    setSmoothOpen(true);
-                    break;
-                case "addVibrato":
-                    setVibratoParamRange((e as CustomEvent).detail?.paramRange);
-                    setVibratoOpen(true);
-                    break;
-                case "quantize":
-                    setQuantizeOpen(true);
-                    break;
-                case "meanQuantize":
-                    setMeanQuantizeOpen(true);
-                    break;
-                case "exportAudio":
-                    setExportDialogOpen(true);
-                    break;
+            if ((e as CustomEvent).detail?.dialog === "exportAudio") {
+                setDialogOpen("exportAudio", true);
             }
         };
         window.addEventListener("hifi:openEditDialog", handler);
         return () => window.removeEventListener("hifi:openEditDialog", handler);
-    }, []);
+    }, [setDialogOpen]);
 
-    /** 获取某个操作的快捷键显示文本（"None" 绑定时返回空字符串，不显示） */
+    /**
+     * 获取某个操作的快捷键显示文本（未绑定 / 无绑定时返回空字符串，不显示）。
+     *
+     * 【绑了多个键就显示多个】用户既然绑了 `Ctrl+Shift+Z` 与 `Ctrl+Y` 两个，
+     * 菜单里就必须让他看见两个 —— 只显示主绑定会让他以为备用键没生效。
+     * 多个文本用 `;` 连接（与右键菜单、tooltip 走同一个 `formatKeybindingList`）。
+     */
     function shortcutLabel(actionId: ActionId): string {
-        const kb = keybindings[actionId];
-        if (!kb || isNoneBinding(kb)) return "";
-        return formatKeybinding(kb, "");
+        return formatKeybindingList(keybindings[actionId], "");
     }
 
-    /** 派发编辑操作事件给 PianoRollPanel */
-    const dispatchEditOp = useCallback((op: string, data?: Record<string, unknown>) => {
-        window.dispatchEvent(new CustomEvent("hifi:editOp", { detail: { op, ...data } }));
-    }, []);
+    /**
+     * 派发编辑操作事件：与键盘快捷键共用同一裁决（focusRouting）。
+     * copy/cut 按"当前选中了什么"路由（resolveCopyCutRoute，双选区并存时
+     * 按 selectionContext 仲裁）；paste 按剪贴板载荷类型路由
+     * （last-copy-wins，resolvePasteRoute），槽位为空/外来数据时才退回活动
+     * 表面兜底。未收录的操作（参数编辑器专有：对话框确认、pasteVocalShifter
+     * 等）落回参数编辑器通道，与既有行为一致。
+     */
+    const dispatchEditOp = useCallback(
+        (op: string, data?: Record<string, unknown>) => {
+            if (op === "copy" || op === "cut") {
+                const channel = resolveCopyCutRoute({
+                    surface: getActiveSurface(),
+                    clipSelectionActive: s.multiSelectedClipIds.length > 0 || !!s.selectedClipId,
+                    paramSelectionActive: s.paramSelectionActive,
+                    selectionContext: s.selectionContext,
+                });
+                if (channel) {
+                    emitWindowEvent(
+                        channel === "hifi:timelineEditOp" ? "main" : "activeEditor",
+                        channel,
+                        { op, ...data },
+                    );
+                }
+                return;
+            }
+            if (op === "paste") {
+                void (async () => {
+                    let kind: string | null = null;
+                    try {
+                        kind = (await webApi.clipboardKind()).kind ?? null;
+                    } catch {
+                        // 探测失败不阻塞粘贴。
+                    }
+                    const channel = resolvePasteRoute(kind, getActiveSurface());
+                    if (channel) {
+                        emitWindowEvent(
+                            channel === "hifi:timelineEditOp" ? "main" : "activeEditor",
+                            channel,
+                            { op, ...data },
+                        );
+                    }
+                })();
+                return;
+            }
+            const channel = resolveEditOpRoute(getActiveSurface(), op, s.toolMode) ?? "hifi:editOp";
+            emitWindowEvent(channel === "hifi:timelineEditOp" ? "main" : "activeEditor", channel, {
+                op,
+                ...data,
+            });
+        },
+        [s],
+    );
 
     const handleImportAudioFromMenu = useCallback(async () => {
         try {
             const res = (await dispatch(importAudioFromDialog()).unwrap()) as {
                 canceled?: boolean;
                 requiresModeChoice?: boolean;
+                requiresStreamChoice?: boolean;
                 audioPaths?: string[];
+                mediaAudioStreams?: MediaAudioStream[];
+                path?: string;
                 trackId?: string | null;
                 startSec?: number;
             };
-            if (res?.canceled || !res?.requiresModeChoice) {
+            if (res?.canceled) {
+                return;
+            }
+            if (res?.requiresStreamChoice && res.path) {
+                setMediaStreamImport({
+                    path: res.path,
+                    streams: res.mediaAudioStreams ?? [],
+                    trackId: res.trackId ?? s.selectedTrackId ?? null,
+                    startSec:
+                        typeof res.startSec === "number"
+                            ? res.startSec
+                            : (selectPlayheadSec(store.getState()) ?? 0),
+                });
+                return;
+            }
+            if (!res?.requiresModeChoice) {
                 return;
             }
             if (!Array.isArray(res.audioPaths) || res.audioPaths.length <= 1) {
@@ -228,724 +280,384 @@ export const MenuBar: React.FC<MenuBarProps> = ({
             setMenuImportMode({
                 audioPaths: res.audioPaths,
                 trackId: res.trackId ?? s.selectedTrackId ?? null,
-                startSec: typeof res.startSec === "number" ? res.startSec : (s.playheadSec ?? 0),
+                startSec:
+                    typeof res.startSec === "number"
+                        ? res.startSec
+                        : (selectPlayheadSec(store.getState()) ?? 0),
             });
         } catch {
             // Error state is already handled by session thunk reducers.
         }
-    }, [dispatch, s.playheadSec, s.selectedTrackId]);
+    }, [dispatch, s.selectedTrackId]);
 
-    const handleImportMidiFromMenu = useCallback(() => {
-        onImportMidiFromMenu();
-    }, [onImportMidiFromMenu]);
+    /**
+     * 导出诊断信息：先弹原生保存对话框选路径，再在后台打包并跑基准测试（较慢，
+     * 约 20–60 秒）。期间用模态提示「仍在进行」并禁用菜单项，避免用户误以为点击
+     * 没有反应而反复触发。
+     */
+    const handleExportDiagnostics = useCallback(async () => {
+        const { pickDiagnosticsOutputPath, exportDiagnostics } =
+            await import("../../services/api/diagnostics");
+        try {
+            // 对话框标题按当前语言传入：原生保存对话框的标题栏是用户可见 UI，
+            // 不能在后端硬编码英文。
+            const pick = await pickDiagnosticsOutputPath(tf("export_diagnostics_dialog_title"));
+            if (!pick?.ok || !pick.path) return; // 用户取消
+            setDiagnosticsExporting(true);
+            const res = await exportDiagnostics(pick.path);
+            if (!res.ok) {
+                setNotice({
+                    title: tf("status_error_prefix"),
+                    message: res.error || tf("menu_export_diagnostics_failed"),
+                });
+                return;
+            }
+            /*
+             * 移动端：把落点**直接说出来**。
+             *
+             * 桌面导出成功后由后端在资源管理器里定位文件，用户看得见；移动端没有
+             * 这个动作（见 `platform::share`），而导出物落在
+             * `Android/media/<pkg>/HiFiShifter` —— 那是文件管理器与 USB 都可见的
+             * 位置，但用户不会知道。只报"成功"等于让他自己去找。
+             */
+            if (isMobileForm() && res.path) {
+                setNotice({
+                    title: tf("menu_export_diagnostics"),
+                    message: <span data-hs-selectable="true">{res.path}</span>,
+                    copyText: res.path,
+                });
+            }
+        } catch (e) {
+            setNotice({ title: tf("status_error_prefix"), message: String(e) });
+        } finally {
+            setDiagnosticsExporting(false);
+        }
+    }, [tf]);
+
+    const handleOpenLogFolder = useCallback(async () => {
+        const { openLogFolder } = await import("../../services/api/diagnostics");
+        try {
+            const res = await openLogFolder();
+            // 判定收在纯函数里（logFolderNotice）—— 这段逻辑恰恰是用户抱怨过
+            // 的地方，抽出来才有回归测试。
+            const outcome = logFolderNotice(res, isPluginMode());
+            if (outcome.kind === "none") return;
+            if (outcome.kind === "error") {
+                setNotice({
+                    title: tf("status_error_prefix"),
+                    message: outcome.detail || tf("menu_open_log_folder_failed"),
+                });
+                return;
+            }
+            /*
+             * 日志没在写：**先说原因，再给路径**。用户点这个菜单时默认假设
+             * 「那里有我刚才那次崩溃的记录」。档位是「无」时目录是空的 ——
+             * 只显示路径等于让他去找一个永远不会出现的文件。
+             */
+            if (outcome.kind === "disabled") {
+                setNotice({
+                    title: tf("menu_open_log_folder"),
+                    message: (
+                        <>
+                            <div>{tf("log_file_disabled_hint")}</div>
+                            <span data-hs-selectable="true">{outcome.path}</span>
+                        </>
+                    ),
+                    copyText: outcome.path,
+                });
+                return;
+            }
+            // 打不开时把路径摆出来，并且**必须能复制**：路径最容易手抄错，
+            // 而「打不开」正是用户最需要把它交给我们的时候。
+            setNotice({
+                title: tf("menu_open_log_folder"),
+                message: <span data-hs-selectable="true">{outcome.path}</span>,
+                copyText: outcome.path,
+            });
+        } catch (e) {
+            setNotice({
+                title: tf("status_error_prefix"),
+                message: String(e),
+            });
+        }
+    }, [tf]);
+
+    // 快捷键「导入媒体文件」→ 复用文件菜单的导入流程（多文件/多音轨选择）。
+    useEffect(() => {
+        const handler = () => {
+            void handleImportAudioFromMenu();
+        };
+        window.addEventListener("hifi:importMediaFromMenu", handler);
+        return () => window.removeEventListener("hifi:importMediaFromMenu", handler);
+    }, [handleImportAudioFromMenu]);
+
+    /*
+     * ── 菜单条目（数据） ────────────────────────────────────────────────────
+     *
+     * 【为什么是数组而不是 JSX】全仓只有一套菜单表面（hs-menu）与一条条目渲染
+     * 路径。写成 <DropdownMenu.Item> 时「视图」这张菜单里会混着两种条目来源，
+     * 于是键盘、滚动、勾选、禁用态都要各写一遍 —— 而这正是本次要消除的分叉。
+     *
+     * 【条件项怎么表达】一律用条件展开（...(cond ? [x] : [])）。**分隔线必须跟着
+     * 条件走**：写成「下一条带 separatorBefore」时，条件一旦为假就会留下一条孤立的
+     * 分隔线（本仓在「粘贴 VocalShifter 剪贴板」那里踩过这个坑）。
+     *
+     * 【快捷键列】shortcutLabel() 与快捷键设置面板同源：绑了多个键就显示多个。
+     *
+     * The definitions live in `menuBar/` as plain functions of this context.
+     */
+    const ctx: MenuBuildContext = {
+        t,
+        tf,
+        s,
+        dispatch,
+        shortcut: shortcutLabel,
+        runCommand,
+        openDialog: (dialog) => setDialogOpen(dialog, true),
+        dispatchEditOp,
+    };
+    const menus = [
+        {
+            id: "file",
+            label: t("menu_file"),
+            items: buildFileMenu(ctx, {
+                onNewProject,
+                onOpenProject,
+                onOpenRecentProject,
+                onRecaptureMissingMedia,
+                onExit,
+                onImportMidiFromMenu,
+                onImportMidiTempoMapFromMenu,
+                onImportProject,
+                importMedia: () => void handleImportAudioFromMenu(),
+            }),
+        },
+        { id: "edit", label: t("menu_edit"), items: buildEditMenu(ctx) },
+        { id: "track", label: t("menu_track"), items: buildTrackMenu(ctx) },
+        {
+            id: "view",
+            label: t("menu_view"),
+            items: buildViewMenu(ctx, { dockLayoutItems, theme }),
+        },
+        {
+            id: "options",
+            label: t("menu_options"),
+            items: buildOptionsMenu(ctx, {
+                gpuBackend,
+                dmlAdapters,
+                autoReloadModifiedMedia,
+                onAutoReloadModifiedMediaChange,
+                loopNewClips,
+                onLoopNewClipsChange,
+            }),
+        },
+        {
+            id: "help",
+            label: t("menu_help"),
+            items: buildHelpMenu(ctx, {
+                logVerbosity,
+                onOpenLogFolder: handleOpenLogFolder,
+                onExportDiagnostics: () => void handleExportDiagnostics(),
+                diagnosticsExporting,
+            }),
+        },
+    ];
+    const languageMenu = {
+        id: "language",
+        label: t("common_language"),
+        items: buildLanguageMenu(ctx, locale, setLocale),
+        trigger: (
+            <Flex align="center" gap="1">
+                <GlobeIcon width={14} height={14} />
+                <span>{t("common_language")}</span>
+            </Flex>
+        ),
+    };
 
     return (
         <Flex
             align="center"
-            className="h-8 bg-qt-panel border-b border-qt-border px-1 select-none z-50 flex-nowrap gap-1 overflow-x-auto overflow-y-hidden min-w-0 custom-scrollbar"
+            /* 【为什么也换行】菜单栏此前是 flex-nowrap + overflow-x-auto，与主工具栏
+               同一形态：窄窗口下出现横向滚动条，而 ui/Toolbar 已经把「滚动条吃高度、
+               并把容器变成裁剪上下文」写成已知问题。菜单项都是唯一入口，不能像参数
+               工具栏那样分级隐藏，因此同样按「行」降级：min-h- 让条形自然长高。
+               下拉弹层由原语 portal 到 body，不受 overflow-hidden 影响。 */
+            className="min-h-qt-bar-main bg-qt-panel border-b border-qt-border px-1 py-1 select-none z-50 flex-wrap items-center gap-x-1 gap-y-0.5 overflow-hidden min-w-0"
         >
-            {/**
-             * Note: @radix-ui/themes DropdownMenu.Trigger does not support asChild.
-             * Use Trigger as the actual button element to avoid nesting <button>.
+            {/* 文件 / 编辑 / 轨道 / 视图 / 选项 / 帮助；语言在最右端 */}
+            <MenuBarMenus menus={menus} endMenus={[languageMenu]} />
+
+            <MenuBarDialogs
+                dialogs={dialogs}
+                autoBackupSettings={autoBackupSettings}
+                onAutoBackupSettingsSaved={onAutoBackupSettingsSaved}
+                searchSettingsDialogOpen={s.searchSettingsDialogOpen}
+                editParam={s.editParam}
+            />
+
+            {/* 导出诊断信息进行中：含基准测试（约 20–60 秒），给出明确的进行中提示。
+                不可中断（后端没有取消通道），因此屏蔽 Esc / 点击遮罩关闭
+                —— 这一条现在由 `dismissible={false}` 表达，不再靠
+                `onOpenChange={() => {}}` 把回调整个废掉。 */}
+            <AppDialog
+                open={diagnosticsExporting}
+                onOpenChange={setDiagnosticsExporting}
+                title={tf("menu_export_diagnostics")}
+                size="sm"
+                dismissible={false}
+            >
+                <Flex align="center" gap="3">
+                    <AppBusy size="md" label={tf("menu_export_diagnostics_running")} />
+                </Flex>
+            </AppDialog>
+
+            {/* 错误报告：取代此前的 window.alert（原生弹窗在 Tauri 里不可主题化、
+                按钮不可本地化）。标题与正文分开，便于放系统错误原文。 */}
+            <AppNoticeDialog
+                open={notice !== null}
+                onOpenChange={(open) => {
+                    if (!open) setNotice(null);
+                }}
+                title={notice?.title ?? ""}
+                message={notice?.message ?? ""}
+                closeLabel={t("ok")}
+                extraActions={
+                    notice?.copyText
+                        ? [
+                              {
+                                  id: "copy",
+                                  label: tf("menu_open_log_folder_copy_path"),
+                                  onClick: () => {
+                                      void copyTextToClipboard(notice.copyText ?? "").then((ok) => {
+                                          if (ok) {
+                                              setNotice((current) =>
+                                                  current
+                                                      ? {
+                                                            ...current,
+                                                            title: tf(
+                                                                "menu_open_log_folder_copied",
+                                                            ),
+                                                        }
+                                                      : current,
+                                              );
+                                          }
+                                      });
+                                  },
+                              },
+                          ]
+                        : undefined
+                }
+            />
+
+            {/*
+              菜单导入模式选择（多文件）。
+
+              此前是手写模态：缺 Esc、无焦点管理、不抑制全局快捷键（框内按空格会触发
+              播放）、无 Enter 默认动作，标题 13px（其余对话框是 20px），宽度写死
+              380px（四档是 400/520/640/800）。改走 `AppDialog` 后这些一次对齐。
              */}
-            {/* File Menu */}
-            <DropdownMenu.Root>
-                <DropdownMenu.Trigger className="shrink-0 rounded px-2 py-1 text-xs text-qt-text hover:bg-qt-highlight hover:text-white">
-                    <span>{t("menu_file")}</span>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Content variant="soft" color="gray">
-                    <DropdownMenu.Item onSelect={onNewProject}>
-                        {t("menu_new_project")}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("project.new")}
-                        </div>
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item onSelect={onOpenProject}>
-                        {t("menu_open_project")}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("project.open")}
-                        </div>
-                    </DropdownMenu.Item>
+            <AppDialog
+                open={menuImportMode !== null}
+                onOpenChange={(open) => {
+                    if (!open) setMenuImportMode(null);
+                }}
+                title={tf("import_dialog_title")}
+                message={
+                    menuImportMode
+                        ? plural("import_files_selected", menuImportMode.audioPaths.length)
+                        : null
+                }
+                size="sm"
+                actions={[
+                    {
+                        id: "cancel",
+                        label: tf("cancel"),
+                        onClick: () => setMenuImportMode(null),
+                    },
+                ]}
+            >
+                <AppChoiceList
+                    options={[
+                        { id: "across-time", label: t("import_across_time") },
+                        { id: "across-tracks", label: t("import_across_tracks") },
+                        // 【插件里为什么整项不出现】多 take 的**新建**没有宿主对应
+                        // （ARA 侧只能读宿主已有的 take）。一项永远选不动的选项只会
+                        // 让用户先选错再被打回，所以整项隐藏。
+                        ...(canImportAsTakes()
+                            ? [{ id: "as-takes", label: t("import_as_takes") }]
+                            : []),
+                    ]}
+                    onSelect={(id) => {
+                        const mode = menuImportMode;
+                        if (!mode) return;
+                        setMenuImportMode(null);
+                        void dispatch(
+                            importMultipleAudioAtPosition({
+                                audioPaths: mode.audioPaths,
+                                mode: id as "across-time" | "across-tracks" | "as-takes",
+                                trackId: mode.trackId,
+                                startSec: mode.startSec,
+                            }),
+                        );
+                    }}
+                />
+            </AppDialog>
 
-                    <DropdownMenu.Sub>
-                        <DropdownMenu.SubTrigger>
-                            {t("menu_recent_projects")}
-                        </DropdownMenu.SubTrigger>
-                        <DropdownMenu.SubContent>
-                            {s.project.recent.length ? (
-                                s.project.recent.slice(0, 12).map((p) => (
-                                    <DropdownMenu.Item
-                                        key={p}
-                                        onSelect={() => onOpenRecentProject(p)}
-                                    >
-                                        {p}
-                                    </DropdownMenu.Item>
-                                ))
-                            ) : (
-                                <DropdownMenu.Item disabled>
-                                    {t("menu_recent_empty")}
-                                </DropdownMenu.Item>
-                            )}
-                        </DropdownMenu.SubContent>
-                    </DropdownMenu.Sub>
-
-                    <DropdownMenu.Separator />
-
-                    <DropdownMenu.Item onSelect={() => void dispatch(saveProjectRemote())}>
-                        {t("menu_save_project")}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("project.save")}
-                        </div>
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item onSelect={() => void dispatch(saveProjectAsRemote())}>
-                        {t("menu_save_project_as")}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("project.saveAs")}
-                        </div>
-                    </DropdownMenu.Item>
-
-                    <DropdownMenu.Separator />
-
-                    <DropdownMenu.Item
-                        onSelect={() => {
-                            void handleImportAudioFromMenu();
-                        }}
-                    >
-                        {t("menu_import_audio")}{" "}
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                        onSelect={() => {
-                            void handleImportMidiFromMenu();
-                        }}
-                    >
-                        {t("menu_import_midi")}{" "}
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item onSelect={() => void dispatch(openReaperFromDialog())}>
-                        {t("menu_import_reaper")}
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item onSelect={() => void dispatch(openVocalShifterFromDialog())}>
-                        {t("menu_import_vocalshifter")}
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item onSelect={() => setExportDialogOpen(true)}>
-                        {t("menu_export_audio")}{" "}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("project.export")}
-                        </div>
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Separator />
-                    <DropdownMenu.Item onSelect={() => setAutoBackupDialogOpen(true)}>
-                        {tAny("menu_auto_backup")}
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Separator />
-                    <DropdownMenu.Item onSelect={onExit} color="red">
-                        {t("menu_exit")}
-                    </DropdownMenu.Item>
-                </DropdownMenu.Content>
-            </DropdownMenu.Root>
-
-            {/* Edit Menu */}
-            <DropdownMenu.Root>
-                <DropdownMenu.Trigger className="shrink-0 rounded px-2 py-1 text-xs text-qt-text hover:bg-qt-highlight hover:text-white">
-                    <span>{t("menu_edit")}</span>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Content variant="soft" color="gray">
-                    <DropdownMenu.Item onSelect={() => void dispatch(undoRemote())}>
-                        {t("menu_undo")}{" "}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("edit.undo")}
-                        </div>
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item onSelect={() => void dispatch(redoRemote())}>
-                        {t("menu_redo")}{" "}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("edit.redo")}
-                        </div>
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Separator />
-                    <DropdownMenu.Item onSelect={() => dispatchEditOp("copy")}>
-                        {tAny("menu_copy")}{" "}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("pianoRoll.copy")}
-                        </div>
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item onSelect={() => dispatchEditOp("cut")}>
-                        {tAny("menu_cut")}{" "}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("clip.cut")}
-                        </div>
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item onSelect={() => dispatchEditOp("paste")}>
-                        {tAny("menu_paste")}{" "}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("pianoRoll.paste")}
-                        </div>
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Separator />
-                    <DropdownMenu.Item onSelect={() => dispatchEditOp("selectAll")}>
-                        {tAny("menu_select_all")}{" "}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("edit.selectAll")}
-                        </div>
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item onSelect={() => dispatchEditOp("deselect")}>
-                        {tAny("menu_deselect")}{" "}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("edit.deselect")}
-                        </div>
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Separator />
-                    <DropdownMenu.Item onSelect={() => dispatchEditOp("initialize")}>
-                        {tAny("menu_initialize")}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("edit.initialize")}
-                        </div>
-                    </DropdownMenu.Item>
-
-                    {isPitchParam && (
-                        <>
-                            <DropdownMenu.Separator />
-                            <DropdownMenu.Item onSelect={() => setTransposeCentsOpen(true)}>
-                                {tAny("menu_transpose_cents")}
-                                <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                                    {shortcutLabel("edit.transposeCents")}
-                                </div>
-                            </DropdownMenu.Item>
-                            <DropdownMenu.Item onSelect={() => setTransposeDegreesOpen(true)}>
-                                {tAny("menu_transpose_degrees")}
-                                <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                                    {shortcutLabel("edit.transposeDegrees")}
-                                </div>
-                            </DropdownMenu.Item>
-                        </>
-                    )}
-                    <DropdownMenu.Item onSelect={() => setSetPitchOpen(true)}>
-                        {isPitchParam ? tAny("menu_set_pitch") : tAny("menu_set_value")}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("edit.setPitch")}
-                        </div>
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Separator />
-                    <DropdownMenu.Item onSelect={() => setAverageOpen(true)}>
-                        {tAny("menu_average")}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("edit.average")}
-                        </div>
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item onSelect={() => setSmoothOpen(true)}>
-                        {tAny("menu_smooth")}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("edit.smooth")}
-                        </div>
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item onSelect={() => setVibratoOpen(true)}>
-                        {tAny("menu_add_vibrato")}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("edit.addVibrato")}
-                        </div>
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item onSelect={() => setQuantizeOpen(true)}>
-                        {tAny("menu_quantize")}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("edit.quantize")}
-                        </div>
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item onSelect={() => setMeanQuantizeOpen(true)}>
-                        {tAny("menu_mean_quantize")}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("edit.meanQuantize")}
-                        </div>
-                    </DropdownMenu.Item>
-
-                    <DropdownMenu.Separator />
-                    <DropdownMenu.Item onSelect={() => dispatchEditOp("pasteReaper")}>
-                        {t("menu_paste_reaper_clipboard")}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("edit.pasteReaper")}
-                        </div>
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item onSelect={() => dispatchEditOp("pasteVocalShifter")}>
-                        {t("menu_paste_vocalshifter_clipboard")}
-                        <div className="ml-auto pl-4 text-xs text-qt-text-muted">
-                            {shortcutLabel("edit.pasteVocalShifter")}
-                        </div>
-                    </DropdownMenu.Item>
-                </DropdownMenu.Content>
-            </DropdownMenu.Root>
-
-            {/* Track Menu */}
-            <DropdownMenu.Root>
-                <DropdownMenu.Trigger className="shrink-0 rounded px-2 py-1 text-xs text-qt-text hover:bg-qt-highlight hover:text-white">
-                    <span>{t("menu_track")}</span>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Content variant="soft" color="gray">
-                    <DropdownMenu.Item onSelect={() => dispatch(addTrackRemote({}))}>
-                        {t("track_add")}
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                        disabled={
-                            !s.selectedTrackId ||
-                            // 只剩最后一个根轨道时，禁止删除根轨道
-                            (s.tracks.filter((t) => !t.parentId).length <= 1 &&
-                                !s.tracks.find((t) => t.id === s.selectedTrackId)?.parentId)
-                        }
-                        onSelect={() =>
-                            s.selectedTrackId && dispatch(removeTrackRemote(s.selectedTrackId))
-                        }
-                    >
-                        {t("track_remove_selected")}
-                    </DropdownMenu.Item>
-                </DropdownMenu.Content>
-            </DropdownMenu.Root>
-
-            {/* View Menu */}
-            <DropdownMenu.Root>
-                <DropdownMenu.Trigger className="shrink-0 rounded px-2 py-1 text-xs text-qt-text hover:bg-qt-highlight hover:text-white">
-                    <span>{t("menu_view")}</span>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Content variant="soft" color="gray">
-                    <DropdownMenu.Item onSelect={() => dispatch(refreshRuntime())}>
-                        {t("action_refresh")}
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item onSelect={() => void dispatch(clearWaveformCacheRemote())}>
-                        {t("menu_clear_waveform_cache")}
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Separator />
-                    <DropdownMenu.Item
-                        onSelect={() => {
-                            const nextMode = theme.mode === "dark" ? "light" : "dark";
-                            theme.applySettings({
-                                mode: nextMode,
-                                accentColor: theme.accentColor,
-                                grayColor: theme.grayColor,
-                                radius: theme.radius,
-                                fontFamily: theme.fontFamily,
-                                activeCustomThemeId: theme.activeCustomThemeId,
-                            });
-                        }}
-                    >
-                        {t("theme")}: {theme.mode === "dark" ? t("theme_dark") : t("theme_light")}
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item onSelect={() => setAppearanceDialogOpen(true)}>
-                        {tAny("menu_appearance_settings")}
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Separator />
-                    <DropdownMenu.Item onSelect={() => setKbDialogOpen(true)}>
-                        {(t as (key: string) => string)("menu_keybindings")}
-                    </DropdownMenu.Item>
-                </DropdownMenu.Content>
-            </DropdownMenu.Root>
-
-            <DropdownMenu.Root>
-                <DropdownMenu.Trigger className="shrink-0 rounded px-2 py-1 text-xs text-qt-text hover:bg-qt-highlight hover:text-white">
-                    <span>{tAny("menu_stretch")}</span>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Content variant="soft" color="gray">
-                    <DropdownMenu.Sub>
-                        <DropdownMenu.SubTrigger>
-                            {tAny("stretch_project_override")}
-                        </DropdownMenu.SubTrigger>
-                        <DropdownMenu.SubContent>
-                            <DropdownMenu.Sub>
-                                <DropdownMenu.SubTrigger>
-                                    {`${tAny("stretch_algorithm")}: ${stretchAlgorithmLabel(effectiveProjectStretchAlgorithm)}`}
-                                </DropdownMenu.SubTrigger>
-                                <DropdownMenu.SubContent>
-                                    <DropdownMenu.Item
-                                        onSelect={() =>
-                                            void dispatch(
-                                                setProjectStretchSettingsRemote({
-                                                    stretchAlgorithmOverride: null,
-                                                    hifiganMelStretchOverride:
-                                                        s.project.hifiganMelStretchOverride,
-                                                }),
-                                            )
-                                        }
-                                    >
-                                        {withCheck(
-                                            s.project.stretchAlgorithmOverride == null,
-                                            `${tAny("stretch_inherit_global")} (${stretchAlgorithmLabel(s.defaultStretchAlgorithm)})`,
-                                        )}
-                                    </DropdownMenu.Item>
-                                    {(["linear", "signalsmith", "soundtouch"] as const).map(
-                                        (algorithm) => (
-                                            <DropdownMenu.Item
-                                                key={algorithm}
-                                                onSelect={() =>
-                                                    void dispatch(
-                                                        setProjectStretchSettingsRemote({
-                                                            stretchAlgorithmOverride: algorithm,
-                                                            hifiganMelStretchOverride:
-                                                                s.project.hifiganMelStretchOverride,
-                                                        }),
-                                                    )
-                                                }
-                                            >
-                                                {withCheck(
-                                                    s.project.stretchAlgorithmOverride ===
-                                                        algorithm,
-                                                    stretchAlgorithmLabel(algorithm),
-                                                )}
-                                            </DropdownMenu.Item>
-                                        ),
-                                    )}
-                                </DropdownMenu.SubContent>
-                            </DropdownMenu.Sub>
-                            <DropdownMenu.Sub>
-                                <DropdownMenu.SubTrigger>
-                                    {`${tAny("stretch_hifigan_mel")}: ${effectiveProjectHifiganMelStretch ? tAny("stretch_toggle_on") : tAny("stretch_toggle_off")}`}
-                                </DropdownMenu.SubTrigger>
-                                <DropdownMenu.SubContent>
-                                    <DropdownMenu.Item
-                                        onSelect={() =>
-                                            void dispatch(
-                                                setProjectStretchSettingsRemote({
-                                                    stretchAlgorithmOverride:
-                                                        s.project.stretchAlgorithmOverride,
-                                                    hifiganMelStretchOverride: null,
-                                                }),
-                                            )
-                                        }
-                                    >
-                                        {withCheck(
-                                            s.project.hifiganMelStretchOverride == null,
-                                            `${tAny("stretch_inherit_global")} (${s.defaultHifiganMelStretch ? tAny("stretch_toggle_on") : tAny("stretch_toggle_off")})`,
-                                        )}
-                                    </DropdownMenu.Item>
-                                    <DropdownMenu.Item
-                                        onSelect={() =>
-                                            void dispatch(
-                                                setProjectStretchSettingsRemote({
-                                                    stretchAlgorithmOverride:
-                                                        s.project.stretchAlgorithmOverride,
-                                                    hifiganMelStretchOverride: true,
-                                                }),
-                                            )
-                                        }
-                                    >
-                                        {withCheck(
-                                            s.project.hifiganMelStretchOverride === true,
-                                            tAny("stretch_toggle_on"),
-                                        )}
-                                    </DropdownMenu.Item>
-                                    <DropdownMenu.Item
-                                        onSelect={() =>
-                                            void dispatch(
-                                                setProjectStretchSettingsRemote({
-                                                    stretchAlgorithmOverride:
-                                                        s.project.stretchAlgorithmOverride,
-                                                    hifiganMelStretchOverride: false,
-                                                }),
-                                            )
-                                        }
-                                    >
-                                        {withCheck(
-                                            s.project.hifiganMelStretchOverride === false,
-                                            tAny("stretch_toggle_off"),
-                                        )}
-                                    </DropdownMenu.Item>
-                                </DropdownMenu.SubContent>
-                            </DropdownMenu.Sub>
-                        </DropdownMenu.SubContent>
-                    </DropdownMenu.Sub>
-
-                    <DropdownMenu.Separator />
-
-                    <DropdownMenu.Sub>
-                        <DropdownMenu.SubTrigger>
-                            {tAny("stretch_global_default")}
-                        </DropdownMenu.SubTrigger>
-                        <DropdownMenu.SubContent>
-                            <DropdownMenu.Sub>
-                                <DropdownMenu.SubTrigger>
-                                    {`${tAny("stretch_algorithm")}: ${stretchAlgorithmLabel(s.defaultStretchAlgorithm)}`}
-                                </DropdownMenu.SubTrigger>
-                                <DropdownMenu.SubContent>
-                                    {(["linear", "signalsmith", "soundtouch"] as const).map(
-                                        (algorithm) => (
-                                            <DropdownMenu.Item
-                                                key={algorithm}
-                                                onSelect={() => {
-                                                    dispatch(setDefaultStretchAlgorithm(algorithm));
-                                                    void dispatch(persistUiSettings());
-                                                }}
-                                            >
-                                                {withCheck(
-                                                    s.defaultStretchAlgorithm === algorithm,
-                                                    stretchAlgorithmLabel(algorithm),
-                                                )}
-                                            </DropdownMenu.Item>
-                                        ),
-                                    )}
-                                </DropdownMenu.SubContent>
-                            </DropdownMenu.Sub>
-                            <DropdownMenu.Sub>
-                                <DropdownMenu.SubTrigger>
-                                    {`${tAny("stretch_hifigan_mel")}: ${s.defaultHifiganMelStretch ? tAny("stretch_toggle_on") : tAny("stretch_toggle_off")}`}
-                                </DropdownMenu.SubTrigger>
-                                <DropdownMenu.SubContent>
-                                    <DropdownMenu.Item
-                                        onSelect={() => {
-                                            dispatch(setDefaultHifiganMelStretch(true));
-                                            void dispatch(persistUiSettings());
-                                        }}
-                                    >
-                                        {withCheck(
-                                            s.defaultHifiganMelStretch,
-                                            tAny("stretch_toggle_on"),
-                                        )}
-                                    </DropdownMenu.Item>
-                                    <DropdownMenu.Item
-                                        onSelect={() => {
-                                            dispatch(setDefaultHifiganMelStretch(false));
-                                            void dispatch(persistUiSettings());
-                                        }}
-                                    >
-                                        {withCheck(
-                                            !s.defaultHifiganMelStretch,
-                                            tAny("stretch_toggle_off"),
-                                        )}
-                                    </DropdownMenu.Item>
-                                </DropdownMenu.SubContent>
-                            </DropdownMenu.Sub>
-                        </DropdownMenu.SubContent>
-                    </DropdownMenu.Sub>
-                </DropdownMenu.Content>
-            </DropdownMenu.Root>
-
-            {/* Help Menu */}
-            <DropdownMenu.Root>
-                <DropdownMenu.Trigger className="shrink-0 rounded px-2 py-1 text-xs text-qt-text hover:bg-qt-highlight hover:text-white">
-                    <span>{t("menu_help")}</span>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Content variant="soft" color="gray">
-                    <DropdownMenu.Item
-                        onSelect={async () => {
-                            const { openUrl } = await import("@tauri-apps/plugin-opener");
-                            openUrl("https://github.com/ARounder-183/HiFiShifter");
-                        }}
-                    >
-                        {t("menu_about")}
-                    </DropdownMenu.Item>
-                </DropdownMenu.Content>
-            </DropdownMenu.Root>
-
-            <Flex ml="auto" gap="2" align="center" className="shrink-0">
-                <DropdownMenu.Root>
-                    <DropdownMenu.Trigger className="shrink-0 rounded px-2 py-1 text-xs text-qt-text hover:bg-qt-highlight hover:text-white">
-                        <Flex align="center" gap="1">
-                            <GlobeIcon width={14} height={14} />
-                            <span>{t("language")}</span>
-                        </Flex>
-                    </DropdownMenu.Trigger>
-                    <DropdownMenu.Content>
-                        <DropdownMenu.Item onSelect={() => setLocale("en-US")}>
-                            {t("lang_en")}
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Item onSelect={() => setLocale("zh-CN")}>
-                            {t("lang_zh")}
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Item onSelect={() => setLocale("zh-TW")}>
-                            {t("lang_zh_tw")}
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Item onSelect={() => setLocale("ja-JP")}>
-                            {t("lang_ja")}
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Item onSelect={() => setLocale("ko-KR")}>
-                            {t("lang_ko")}
-                        </DropdownMenu.Item>
-                    </DropdownMenu.Content>
-                </DropdownMenu.Root>
-            </Flex>
-
-            {/* 快捷键设置对话框 */}
-            <KeybindingsDialog open={kbDialogOpen} onOpenChange={setKbDialogOpen} />
-
-            {/* 外观设置对话框 */}
-            <AppearanceSettingsDialog
-                open={appearanceDialogOpen}
-                onOpenChange={setAppearanceDialogOpen}
-            />
-
-            <ExportAudioDialog open={exportDialogOpen} onOpenChange={setExportDialogOpen} />
-
-            <AutoBackupDialog
-                open={autoBackupDialogOpen}
-                settings={autoBackupSettings}
-                onOpenChange={setAutoBackupDialogOpen}
-                onSettingsSaved={onAutoBackupSettingsSaved}
-            />
-
-            {/* 菜单导入模式选择（多文件） */}
-            {menuImportMode && (
-                <div
-                    className="fixed inset-0 z-[9999] bg-qt-overlay flex items-center justify-center"
-                    onClick={() => setMenuImportMode(null)}
-                >
-                    <div
-                        className="w-[380px] max-w-[92vw] bg-qt-panel border border-qt-border rounded-xl shadow-[0_20px_44px_rgba(0,0,0,0.28)]"
-                        onClick={(e) => e.stopPropagation()}
-                    >
-                        <div className="px-4 py-3 border-b border-qt-border">
-                            <div className="text-sm font-medium text-qt-text">
-                                {tAny("import_dialog_title") || t("menu_import_audio")}
-                            </div>
-                            <div className="mt-1 text-xs text-qt-text-muted">
-                                {menuImportMode.audioPaths.length} file(s) selected
-                            </div>
-                        </div>
-
-                        <div className="px-3 py-3 flex flex-col gap-2">
-                            <button
-                                className="w-full text-left px-3 py-2 rounded-lg text-sm text-qt-text border border-qt-border hover:bg-qt-hover"
-                                onClick={() => {
-                                    const m = menuImportMode;
-                                    setMenuImportMode(null);
-                                    void dispatch(
-                                        importMultipleAudioAtPosition({
-                                            audioPaths: m.audioPaths,
-                                            mode: "across-time",
-                                            trackId: m.trackId,
-                                            startSec: m.startSec,
-                                        }),
-                                    );
-                                }}
-                            >
-                                {t("import_across_time")}
-                            </button>
-                            <button
-                                className="w-full text-left px-3 py-2 rounded-lg text-sm text-qt-text border border-qt-border hover:bg-qt-hover"
-                                onClick={() => {
-                                    const m = menuImportMode;
-                                    setMenuImportMode(null);
-                                    void dispatch(
-                                        importMultipleAudioAtPosition({
-                                            audioPaths: m.audioPaths,
-                                            mode: "across-tracks",
-                                            trackId: m.trackId,
-                                            startSec: m.startSec,
-                                        }),
-                                    );
-                                }}
-                            >
-                                {t("import_across_tracks")}
-                            </button>
-                        </div>
-
-                        <div className="px-3 py-2 border-t border-qt-border flex justify-end">
-                            <button
-                                className="px-3 py-1.5 text-xs text-qt-text hover:bg-qt-hover rounded-lg"
-                                onClick={() => setMenuImportMode(null)}
-                            >
-                                {tAny("cancel") || "Cancel"}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
+            {/* 多音轨媒体：选择要导入的音轨（同样从手写模态迁入 UI 系统） */}
+            <AppDialog
+                open={mediaStreamImport !== null}
+                onOpenChange={(open) => {
+                    if (!open) setMediaStreamImport(null);
+                }}
+                title={tf("media_stream_select_title")}
+                message={tf("media_stream_select_hint")}
+                description={
+                    mediaStreamImport ? (
+                        <span className="block truncate">{mediaStreamImport.path}</span>
+                    ) : null
+                }
+                size="md"
+                actions={[
+                    {
+                        id: "cancel",
+                        label: tf("cancel"),
+                        onClick: () => setMediaStreamImport(null),
+                    },
+                ]}
+            >
+                <AppChoiceList
+                    options={(mediaStreamImport?.streams ?? []).map((stream) => {
+                        const meta = [
+                            stream.codec,
+                            stream.channels > 0 ? `${stream.channels} ch` : null,
+                            stream.sampleRate > 0 ? `${stream.sampleRate} Hz` : null,
+                            stream.title || stream.language,
+                            stream.durationSec > 0 ? `${stream.durationSec.toFixed(2)} s` : null,
+                        ].filter(Boolean);
+                        return {
+                            id: String(stream.index),
+                            label: `${tf("media_stream_track")} ${stream.index + 1}`,
+                            description: meta.join(" · "),
+                        };
+                    })}
+                    onSelect={(id) => {
+                        const m = mediaStreamImport;
+                        if (!m) return;
+                        setMediaStreamImport(null);
+                        void dispatch(
+                            importAudioAtPosition({
+                                audioPath: m.path,
+                                trackId: m.trackId,
+                                startSec: m.startSec,
+                                mediaAudioStreamIndex: Number(id),
+                            }),
+                        );
+                    }}
+                />
+            </AppDialog>
 
             {/* Edit operation dialogs */}
-            <TransposeCentsDialog
-                open={transposeCentsOpen}
-                onOpenChange={setTransposeCentsOpen}
-                defaultSmoothness={s.edgeSmoothnessPercent}
-                onConfirm={(cents, edgeSmoothnessPercent) =>
-                    dispatchEditOp("transposeCents", {
-                        cents,
-                        edgeSmoothnessPercent,
-                    })
-                }
-            />
-            <TransposeDegreesDialog
-                open={transposeDegreesOpen}
-                onOpenChange={setTransposeDegreesOpen}
-                defaultScale={s.project.baseScale}
-                defaultUseProjectScale={true}
-                projectScaleLabel={projectScaleLabel}
-                defaultSmoothness={s.edgeSmoothnessPercent}
-                onConfirm={(degrees, scaleValue, edgeSmoothnessPercent) =>
-                    dispatchEditOp("transposeDegrees", {
-                        degrees,
-                        scale: resolveScaleToken(scaleValue),
-                        edgeSmoothnessPercent,
-                    })
-                }
-            />
-            <SetPitchDialog
-                open={setPitchOpen}
-                onOpenChange={setSetPitchOpen}
-                titleText={isPitchParam ? tAny("menu_set_pitch") : tAny("menu_set_value")}
-                valueLabelText={setToValueLabel}
-                defaultValue={setToDefaultValue}
-                defaultSmoothness={s.edgeSmoothnessPercent}
-                onConfirm={(value, edgeSmoothnessPercent) =>
-                    dispatchEditOp("setPitch", {
-                        value,
-                        edgeSmoothnessPercent,
-                    })
-                }
-            />
-            <AverageDialog
-                open={averageOpen}
-                onOpenChange={setAverageOpen}
-                onConfirm={(strength) => {
-                    dispatchEditOp("average", { strength });
-                }}
-            />
-            <SmoothDialog
-                open={smoothOpen}
-                onOpenChange={setSmoothOpen}
-                defaultSmoothness={s.edgeSmoothnessPercent}
-                onConfirm={(strength) => dispatchEditOp("smooth", { strength })}
-            />
-            <VibratoDialog
-                open={vibratoOpen}
-                onOpenChange={setVibratoOpen}
-                editParam={s.editParam}
-                paramRange={vibratoParamRange}
-                onConfirm={(amplitude, rate, attack, release, phase) =>
-                    dispatchEditOp("addVibrato", { amplitude, rate, attack, release, phase })
-                }
-            />
-            <QuantizeDialog
-                open={quantizeOpen}
-                onOpenChange={setQuantizeOpen}
-                valueMode={!isPitchParam}
-                defaultQuantizeUnit={quantizeDefaultUnit}
-                defaultTolerance={0}
-                defaultScale={s.project.baseScale}
-                defaultUseProjectScale={true}
-                projectScaleLabel={projectScaleLabel}
-                defaultToleranceCents={s.pitchSnapToleranceCents}
-                onConfirm={(unit, scaleValue, toleranceCents, quantizeUnit) =>
-                    dispatchEditOp("quantize", {
-                        unit,
-                        scale: resolveScaleToken(scaleValue),
-                        toleranceCents,
-                        tolerance: toleranceCents,
-                        quantizeUnit,
-                    })
-                }
-            />
-            <MeanQuantizeDialog
-                open={meanQuantizeOpen}
-                onOpenChange={setMeanQuantizeOpen}
-                valueMode={!isPitchParam}
-                defaultQuantizeUnit={quantizeDefaultUnit}
-                defaultTolerance={0}
-                defaultScale={s.project.baseScale}
-                defaultUseProjectScale={true}
-                projectScaleLabel={projectScaleLabel}
-                defaultToleranceCents={s.pitchSnapToleranceCents}
-                onConfirm={(unit, scaleValue, toleranceCents, quantizeUnit) =>
-                    dispatchEditOp("meanQuantize", {
-                        unit,
-                        scale: resolveScaleToken(scaleValue),
-                        toleranceCents,
-                        tolerance: toleranceCents,
-                        quantizeUnit,
-                    })
-                }
-            />
+            <EditOpDialogs s={s} dispatchEditOp={dispatchEditOp} />
         </Flex>
     );
 };

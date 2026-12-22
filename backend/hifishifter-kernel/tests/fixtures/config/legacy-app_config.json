@@ -1,0 +1,33 @@
+{
+  "recent": [
+    "hfs-fixture-projects/song-a.hfs",
+    "hfs-fixture-projects/song-b.json"
+  ],
+  "ui": {
+    "syncEditsAcrossTakes": false,
+    "renderCache": {
+      "minClipSecs": 0.5
+    },
+    "channelImportPolicy": {
+      "mode": "alwaysMono",
+      "tolerance": 0.001,
+      "windowSec": 99.0,
+      "monoTargetMode": 7
+    },
+    "unknownFutureSetting": true
+  },
+  "export": {},
+  "auto_backup": {},
+  "recording": {},
+  "window": {
+    "x": -32768,
+    "y": 120,
+    "width": 1600.0,
+    "height": 12.0,
+    "maximized": true
+  },
+  "frontend_prefs": {
+    "hifishifter.theme": "dark",
+    "hifishifter.locale": "ja"
+  }
+}

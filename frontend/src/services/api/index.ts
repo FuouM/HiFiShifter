@@ -5,3 +5,7 @@ export { waveformApi } from "./waveform";
 export { paramsApi } from "./params";
 export { fileBrowserApi } from "./fileBrowser";
 export { settingsApi } from "./settings";
+export { recordingApi } from "./recording";
+export { notebookApi } from "./notebook";
+export { hostKeysApi } from "./hostKeys";
+export * from "./logSettings";

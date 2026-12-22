@@ -1,0 +1,178 @@
+{
+  "clip_projections": [
+    {
+      "channel_mode": 2,
+      "duration_frames": 1526332,
+      "duration_sec": 31.798583333333333,
+      "gain": 1.0,
+      "id": "clip_1",
+      "loop_enabled": true,
+      "muted": false,
+      "playback_rate": 1.0,
+      "reversed": false,
+      "source_channels": 2,
+      "source_end_sec": 31.798583333333333,
+      "source_file_fingerprint": 193043913448794067,
+      "source_path": "<fixtures>/media/Vocal-5-1.wav",
+      "source_path_relative": "media/Vocal-5-1.wav",
+      "source_sample_rate": 48000,
+      "source_start_sec": 0.0
+    }
+  ],
+  "missing_files": [
+    "<fixtures>/media/Vocal-5-1.wav"
+  ],
+  "project": {
+    "base_scale": "C",
+    "beats_per_bar": 4,
+    "grid_size": "1/4",
+    "name": "v7-takes",
+    "save_undo_history": false,
+    "synth_config": {
+      "hifigan_mel_stretch_override": true,
+      "stretch_algorithm_override": "signalsmith"
+    },
+    "time_signature_denominator": 4,
+    "timeline": {
+      "bpm": 120.0,
+      "clips": [
+        {
+          "active_take_id": "take_1",
+          "auto_fade_in_sec": 0.0,
+          "auto_fade_out_sec": 0.0,
+          "clip_gain": 0.75,
+          "clip_playback_rate": 1.0,
+          "color": "emerald",
+          "content_identity": {
+            "token": "file://<fixtures>/media/Vocal-5-1.wav"
+          },
+          "fade_in_dir": 0.0,
+          "fade_in_s": 0.0,
+          "fade_in_sec": 0.0,
+          "fade_in_shape": 1.0,
+          "fade_out_dir": 0.0,
+          "fade_out_s": 0.0,
+          "fade_out_sec": 0.0,
+          "fade_out_shape": 1.0,
+          "id": "clip_1",
+          "length_sec": 31.798583333333333,
+          "muted": false,
+          "name": "Vocal-5-1.wav",
+          "snap_offset_sec": 0.0,
+          "start_sec": 0.0,
+          "takes": [
+            {
+              "channel_decision": {
+                "fingerprint": 193043913448794067,
+                "origin": 0,
+                "policySig": 15814786815805823004,
+                "regionQ": [
+                  0,
+                  31799
+                ],
+                "verdict": 2
+              },
+              "channel_mode": 2,
+              "content_identity": {
+                "token": "file://<fixtures>/media/Vocal-5-1.wav"
+              },
+              "duration_frames": 1526332,
+              "duration_sec": 31.798583333333333,
+              "gain": 1.0,
+              "id": "take_1",
+              "loop_enabled": true,
+              "name": "Vocal-5-1.wav",
+              "pitch_range": {
+                "max": 24.0,
+                "min": -24.0
+              },
+              "playback_rate": 1.0,
+              "reversed": false,
+              "source_channels": 2,
+              "source_end_sec": 31.798583333333333,
+              "source_file_fingerprint": 193043913448794067,
+              "source_path": "<fixtures>/media/Vocal-5-1.wav",
+              "source_path_relative": "media/Vocal-5-1.wav",
+              "source_sample_rate": 48000,
+              "source_start_sec": 0.0,
+              "waveform_preview": null
+            }
+          ],
+          "track_id": "track_main"
+        }
+      ],
+      "next_track_order": 2,
+      "params_by_root_track": {
+        "track_main": {
+          "extra_curves": {
+            "hifigan_tension": [
+              0.0,
+              0.4000000059604645,
+              0.4000000059604645,
+              0.4000000059604645,
+              0.0,
+              0.0
+            ],
+            "volume": [
+              1.0,
+              1.0,
+              0.8999999761581421,
+              0.8999999761581421,
+              1.0,
+              1.0
+            ]
+          },
+          "extra_params": {
+            "breath_enabled": 0.0
+          },
+          "pitch_edit": [
+            60.0,
+            61.0,
+            0.0,
+            0.0,
+            62.0,
+            60.0
+          ],
+          "pitch_edit_user_modified": true,
+          "pitch_orig": [
+            60.0,
+            60.0,
+            60.0,
+            60.0,
+            60.0,
+            60.0
+          ]
+        }
+      },
+      "playhead_sec": 13.5,
+      "project_scale_notes": [
+        0,
+        2,
+        4,
+        5,
+        7,
+        9,
+        11
+      ],
+      "project_sec": 32.0,
+      "selected_clip_id": "clip_1",
+      "selected_track_id": "track_main",
+      "tracks": [
+        {
+          "color": "#74787e",
+          "compose_enabled": false,
+          "id": "track_main",
+          "muted": false,
+          "name": "Main",
+          "order": 0,
+          "parent_id": null,
+          "pitch_analysis_algo": "nsf_hifigan_onnx",
+          "solo": false,
+          "volume": 1.0
+        }
+      ]
+    },
+    "use_custom_scale": false,
+    "version": 8
+  }
+}

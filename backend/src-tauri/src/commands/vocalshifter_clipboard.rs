@@ -1,69 +1,111 @@
-use crate::pitch_analysis;
 use crate::state::AppState;
-use crate::vocalshifter_clipboard::ClipboardFileKind;
+use hifishifter_clipboard::vocalshifter::VsClipboardKind;
+use hifishifter_kernel::error_code::ErrorCode;
+use hifishifter_kernel::interchange::merge;
+use hifishifter_kernel::pitch_analysis;
+use hifishifter_kernel::sync::MutexExt;
 
 use super::core::get_timeline_state_from_ref;
+use super::param_selection_window::{ParamSelectionWindow, SelectionFrameRange};
+
+/// Computes the frame offset "clipboard minimum time -> first selected frame".
+///
+/// No bare `as isize`: the clipboard file is user-controlled, so even a finite `time_sec` can
+/// overflow to inf (`1e300 * 1000 / frame_period_ms`), saturate `.round() as isize` and underflow
+/// `sel_start - min_frame`, silently dropping every point while the command still returns
+/// `{"ok": true, "updated": 0}`. The converted value is therefore checked for finiteness and
+/// range; an invalid one counts as 0 frames (no selection alignment) instead of dropping the batch.
+fn clipboard_offset_frames(
+    points: &[hifishifter_clipboard::vocalshifter::VsClipboardPoint],
+    frame_period_ms: f64,
+    sel_start: usize,
+) -> isize {
+    let min_time = points
+        .iter()
+        .filter(|p| p.time_sec.is_finite() && p.time_sec >= 0.0)
+        .map(|p| p.time_sec)
+        .fold(f64::MAX, f64::min);
+    let min_frame = if min_time < f64::MAX && frame_period_ms > 0.0 {
+        let raw = (min_time * 1000.0) / frame_period_ms;
+        if raw.is_finite() && raw >= 0.0 && raw <= isize::MAX as f64 {
+            raw.round() as isize
+        } else {
+            0
+        }
+    } else {
+        0
+    };
+    (sel_start as isize).saturating_sub(min_frame)
+}
 
 pub(super) fn paste_vocalshifter_clipboard(
     state: &AppState,
+    selection_ranges: Option<Vec<SelectionFrameRange>>,
     selection_start_frame: Option<usize>,
     selection_max_frames: Option<usize>,
     active_param: Option<String>,
 ) -> serde_json::Value {
-    let Some((path, kind)) = crate::vocalshifter_clipboard::find_latest_clipboard_file() else {
-        return serde_json::json!({"ok": false, "error": "clipboard_not_found"});
-    };
-
-    match kind {
-        ClipboardFileKind::PitchData => paste_clb_pitch_data(
-            state,
-            &path,
-            selection_start_frame,
-            selection_max_frames,
-            active_param.as_deref(),
-        ),
-        ClipboardFileKind::Project => paste_vsp_project(state, &path),
-    }
-}
-
-/// 粘贴 .clb 音高线数据到当前选中轨道的 pitch_edit。
-/// 若提供了 selection_start_frame / selection_max_frames，则将剪贴板数据对齐到选区起始帧，
-/// 超出选区范围的数据不粘贴。
-fn paste_clb_pitch_data(
-    state: &AppState,
-    path: &std::path::Path,
-    selection_start_frame: Option<usize>,
-    selection_max_frames: Option<usize>,
-    active_param: Option<&str>,
-) -> serde_json::Value {
-    let points = match crate::vocalshifter_clipboard::parse_clipboard_file(path) {
-        Ok(v) => v,
-        Err(e) => {
-            if e.starts_with("invalid_format:") {
-                return serde_json::json!({"ok": false, "error": "clipboard_invalid_format"});
-            }
-            return serde_json::json!({"ok": false, "error": "clipboard_io_error"});
+    let (path, kind) = match hifishifter_clipboard::vocalshifter::find_latest() {
+        Ok(found) => found,
+        Err(error) => {
+            log::debug!("[vocalshifter_clipboard] {}", error.detail());
+            return serde_json::json!({"ok": false, "error": error.code()});
         }
     };
 
-    let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    let window = ParamSelectionWindow::new(
+        selection_ranges,
+        selection_start_frame,
+        selection_max_frames,
+    );
+
+    match kind {
+        VsClipboardKind::PitchData => {
+            paste_clb_pitch_data(state, &path, &window, active_param.as_deref())
+        }
+        VsClipboardKind::Project => paste_vsp_project(state, &path),
+    }
+}
+
+/// Pastes .clb pitch-line data into the selected track's pitch_edit. With selection windows, the
+/// clipboard data aligns to the start of the first range and only frames inside some range are
+/// written; gaps keep their values.
+fn paste_clb_pitch_data(
+    state: &AppState,
+    path: &std::path::Path,
+    window: &ParamSelectionWindow,
+    active_param: Option<&str>,
+) -> serde_json::Value {
+    let points = match hifishifter_clipboard::vocalshifter::parse(path) {
+        Ok(points) => points,
+        Err(error) => {
+            log::debug!("[vocalshifter_clipboard] {}", error.detail());
+            return serde_json::json!({"ok": false, "error": error.code()});
+        }
+    };
+
+    let mut tl = state.timeline.lock_or_recover();
 
     let Some(selected_track_id) = tl.selected_track_id.clone() else {
-        return serde_json::json!({"ok": false, "error": "no_pitch_line_selected"});
+        return serde_json::json!({"ok": false, "error": ErrorCode::NoPitchLineSelected.code()});
     };
 
     let Some(root_track_id) = tl.resolve_root_track_id(&selected_track_id) else {
-        return serde_json::json!({"ok": false, "error": "no_pitch_line_selected"});
+        return serde_json::json!({"ok": false, "error": ErrorCode::NoPitchLineSelected.code()});
     };
 
     tl.ensure_params_for_root(&root_track_id);
     let frame_period_ms = tl.frame_period_ms().max(0.1);
 
-    state.checkpoint_timeline(&tl);
+    state.checkpoint_timeline(&tl, crate::state::HistoryOp::ParamPaste);
 
-    let param_name = active_param.unwrap_or("pitch");
+    let param_name = match active_param.unwrap_or("pitch") {
+        // Legacy NSF-HiFiGAN-specific parameter name: treat as the common volume parameter.
+        "hifigan_volume" => "volume",
+        other => other,
+    };
 
-    // 非 pitch 参数：委托给 vslib 参数粘贴逻辑
+    // Non-pitch parameters: delegate to the vslib parameter paste logic
     if param_name != "pitch" {
         return paste_clb_vslib_param(
             state,
@@ -71,39 +113,23 @@ fn paste_clb_pitch_data(
             &root_track_id,
             &points,
             param_name,
-            selection_start_frame,
-            selection_max_frames,
+            window,
             frame_period_ms,
         );
     }
 
     let Some(entry) = tl.params_by_root_track.get_mut(&root_track_id) else {
-        return serde_json::json!({"ok": false, "error": "params_missing"});
+        return serde_json::json!({"ok": false, "error": ErrorCode::ParamsMissing.code()});
     };
 
-    // 先把剪贴板点映射到时间线帧索引，并按帧去重（同一帧保留最后一个点）。
+    // Map clipboard points to timeline frame indices first and dedupe per frame (last point wins).
     let mut frame_points: std::collections::BTreeMap<usize, (bool, f32)> =
         std::collections::BTreeMap::new();
 
-    // 若有选区约束，计算剪贴板数据中最小时间作为偏移基准
-    let (offset_frames, max_frame_bound) = if let Some(sel_start) = selection_start_frame {
-        // 找到剪贴板中最小的 time_sec 作为基准
-        let min_time = points
-            .iter()
-            .filter(|p| p.time_sec.is_finite() && p.time_sec >= 0.0)
-            .map(|p| p.time_sec)
-            .fold(f64::MAX, f64::min);
-        let min_frame = if min_time < f64::MAX {
-            ((min_time * 1000.0) / frame_period_ms).round() as isize
-        } else {
-            0
-        };
-        // 偏移量 = 选区起始帧 - 剪贴板最小帧
-        let offset = sel_start as isize - min_frame;
-        let bound = selection_max_frames.map(|n| sel_start + n);
-        (offset, bound)
-    } else {
-        (0isize, None)
+    // With a selection constraint, the minimum clipboard time is the offset base
+    let offset_frames = match window.origin() {
+        Some(sel_start) => clipboard_offset_frames(&points, frame_period_ms, sel_start),
+        None => 0isize,
     };
 
     for point in points {
@@ -125,11 +151,10 @@ fn paste_clb_pitch_data(
             Some(v) => v,
             None => continue,
         };
-        // 超出选区范围的帧不粘贴
-        if let Some(bound) = max_frame_bound {
-            if idx >= bound {
-                continue;
-            }
+        // Frames outside the selection are not pasted (multi-range: skip unless inside some
+        // range; gaps keep their values)
+        if !window.allows(idx) {
+            continue;
         }
         if idx >= entry.pitch_edit.len() {
             continue;
@@ -144,7 +169,7 @@ fn paste_clb_pitch_data(
         frame_points.insert(idx, (point.disabled, clamped));
     }
 
-    // 第一步：写入锚点（disabled 点恢复 orig，enabled 点写入 edit）。
+    // Step 1: write anchors (a disabled point restores orig, an enabled one writes edit).
     let mut touched = 0usize;
     let mut ordered: Vec<(usize, bool, f32)> = Vec::with_capacity(frame_points.len());
     for (&idx, &(disabled, pitch)) in &frame_points {
@@ -158,7 +183,8 @@ fn paste_clb_pitch_data(
         touched += 1;
     }
 
-    // 第二步：对相邻 enabled 锚点之间做线性补帧，避免拉伸区“漏帧→回落 orig”的锯齿。
+    // Step 2: linearly fill frames between adjacent enabled anchors, avoiding the sawtooth of
+    // "missing frame -> fall back to orig" in stretched regions.
     let mut filled = 0usize;
     for win in ordered.windows(2) {
         let (idx_a, dis_a, pitch_a) = win[0];
@@ -175,6 +201,10 @@ fn paste_clb_pitch_data(
 
         let span = (idx_b - idx_a) as f32;
         for idx in (idx_a + 1)..idx_b {
+            // No fill inside a gap: interpolating across a selection gap would flatten it
+            if !window.allows(idx) {
+                continue;
+            }
             let t = (idx - idx_a) as f32 / span;
             let v = pitch_a + (pitch_b - pitch_a) * t;
             entry.pitch_edit[idx] = v.clamp(1.0, 127.0);
@@ -195,21 +225,20 @@ fn paste_clb_pitch_data(
     })
 }
 
-/// 粘贴 .clb 非 pitch 参数到当前选中轨道的 extra_curves。
-/// 当轨道算法为 VocalShifterVslib 或 NsfHifiganOnnx（且参数为 `formant_shift_cents`）时生效。
+/// Pastes .clb non-pitch parameters into the selected track's extra_curves. volume / pan are
+/// mix parameters common to all algorithms, so any usable algorithm supports them;
+/// formant_shift_cents is supported by vslib and nsf-hifigan; other curves only by vslib.
 fn paste_clb_vslib_param(
     state: &AppState,
     tl: &mut crate::state::TimelineState,
     root_track_id: &str,
-    points: &[crate::vocalshifter_clipboard::ClipboardPitchPoint],
+    points: &[hifishifter_clipboard::vocalshifter::VsClipboardPoint],
     param_name: &str,
-    selection_start_frame: Option<usize>,
-    selection_max_frames: Option<usize>,
+    window: &ParamSelectionWindow,
     frame_period_ms: f64,
 ) -> serde_json::Value {
     use crate::state::PitchAnalysisAlgo;
 
-    // 检查轨道算法：vslib 支持所有参数，nsf-hifigan 仅支持 formant_shift_cents
     let track_algo = tl
         .tracks
         .iter()
@@ -217,6 +246,9 @@ fn paste_clb_vslib_param(
         .map(|t| &t.pitch_analysis_algo);
 
     let is_supported = match param_name {
+        // Common volume / pan / dynamics are applied in the mix stage, so every algorithm
+        // (including None, i.e. raw audio tracks) supports them.
+        "volume" | "pan" | "dyn" => true,
         "formant_shift_cents" => matches!(
             track_algo,
             Some(PitchAnalysisAlgo::VocalShifterVslib) | Some(PitchAnalysisAlgo::NsfHifiganOnnx)
@@ -225,23 +257,23 @@ fn paste_clb_vslib_param(
     };
 
     if !is_supported {
-        return serde_json::json!({"ok": false, "error": "param_not_applicable"});
+        return serde_json::json!({"ok": false, "error": ErrorCode::ParamNotApplicable.code()});
     }
 
     let entry = match tl.params_by_root_track.get_mut(root_track_id) {
         Some(e) => e,
-        None => return serde_json::json!({"ok": false, "error": "params_missing"}),
+        None => return serde_json::json!({"ok": false, "error": ErrorCode::ParamsMissing.code()}),
     };
 
     let total_frames = entry.pitch_edit.len();
 
-    // 参数默认值
+    // Parameter default (`dyn`'s "no data" value is the keep-original sentinel, see val below)
     let default_val = match param_name {
-        "volume" | "dyn_edit" | "dyn_orig" => 1.0f32,
+        "volume" | "dyn" => 1.0f32,
         _ => 0.0f32,
     };
 
-    // 确保 extra_curves 含有该参数曲线
+    // Make sure extra_curves holds this parameter curve
     let curve = entry
         .extra_curves
         .entry(param_name.to_string())
@@ -251,26 +283,13 @@ fn paste_clb_vslib_param(
         curve.resize(total_frames, default_val);
     }
 
-    // 帧偏移计算
-    let (offset_frames, max_frame_bound) = if let Some(sel_start) = selection_start_frame {
-        let min_time = points
-            .iter()
-            .filter(|p| p.time_sec.is_finite() && p.time_sec >= 0.0)
-            .map(|p| p.time_sec)
-            .fold(f64::MAX, f64::min);
-        let min_frame = if min_time < f64::MAX {
-            ((min_time * 1000.0) / frame_period_ms).round() as isize
-        } else {
-            0
-        };
-        let offset = sel_start as isize - min_frame;
-        let bound = selection_max_frames.map(|n| sel_start + n);
-        (offset, bound)
-    } else {
-        (0isize, None)
+    // Frame offset (based on the start of the first range; without a selection it is a whole paste)
+    let offset_frames = match window.origin() {
+        Some(sel_start) => clipboard_offset_frames(points, frame_period_ms, sel_start),
+        None => 0isize,
     };
 
-    // 映射剪贴板点到帧
+    // Map clipboard points to frames
     let mut frame_values: std::collections::BTreeMap<usize, f32> =
         std::collections::BTreeMap::new();
 
@@ -293,10 +312,8 @@ fn paste_clb_vslib_param(
             Some(v) => v,
             None => continue,
         };
-        if let Some(bound) = max_frame_bound {
-            if idx >= bound {
-                continue;
-            }
+        if !window.allows(idx) {
+            continue;
         }
         if idx >= total_frames {
             continue;
@@ -304,8 +321,8 @@ fn paste_clb_vslib_param(
 
         let val = match param_name {
             "formant_shift_cents" => {
-                // FRM 已经是相对音分偏移，默认值为 0
-                // 当点被 disabled 时，不应应用音高/共振峰偏移 -> 跳过
+                // FRM is already a relative cent offset, default 0. A disabled point must not
+                // apply pitch/formant offsets: skip it.
                 if point.disabled {
                     continue;
                 }
@@ -313,14 +330,20 @@ fn paste_clb_vslib_param(
             }
             "volume" => point.volume as f32,
             "pan" => point.pan as f32,
-            "dyn_edit" => point.dyn_edit as f32,
+            // VS DYN is a target level multiplier (1.0 = VS reference level). Known limitation:
+            // the VS clipboard carries only dynEdit, not dynOrg (which exists only in VS project
+            // point data, see hifishifter_kernel::interchange::vocalshifter), so it cannot be converted by
+            // `dynEdit/dynOrg` gain semantics; dyn_edit is written directly and the pasted loudness
+            // may differ from VS by the reference level. The project import path folds dyn gain
+            // into volume (avg_dyn in hifishifter_kernel::interchange::vocalshifter) and has no such issue.
+            "dyn" => point.dyn_edit as f32,
             "breathiness" => point.breathiness as f32,
             _ => continue,
         };
         frame_values.insert(idx, val);
     }
 
-    // 写入锚点 + 线性插值填充
+    // Write anchors + linear interpolation fill
     let ordered: Vec<(usize, f32)> = frame_values.iter().map(|(&i, &v)| (i, v)).collect();
     let mut touched = 0usize;
     let mut filled = 0usize;
@@ -338,6 +361,10 @@ fn paste_clb_vslib_param(
         }
         let span = (idx_b - idx_a) as f32;
         for idx in (idx_a + 1)..idx_b {
+            // No fill inside a gap: interpolating across a selection gap would flatten it
+            if !window.allows(idx) {
+                continue;
+            }
             let t = (idx - idx_a) as f32 / span;
             curve[idx] = val_a + (val_b - val_a) * t;
             filled += 1;
@@ -353,24 +380,23 @@ fn paste_clb_vslib_param(
     })
 }
 
-/// 粘贴 .clb.vshp / .clb.vsp 工程文件中被选中的 Item。
+/// Pastes the selected Items of a .clb.vshp / .clb.vsp project file.
 fn paste_vsp_project(state: &AppState, path: &std::path::Path) -> serde_json::Value {
     let data = match std::fs::read(path) {
         Ok(d) => d,
         Err(_) => {
-            return serde_json::json!({"ok": false, "error": "clipboard_io_error"});
+            return serde_json::json!({"ok": false, "error": ErrorCode::ClipboardIoError.code()});
         }
     };
 
     let vsp_dir = path.parent().unwrap_or_else(|| std::path::Path::new("."));
 
-    // 从当前 timeline 读取光标位置、选中轨道、轨道顺序
-    let (playhead_sec, selected_track_idx, ordered_track_ids) = {
-        let tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
+    // Read playhead, selected track and track order from the current timeline
+    let (playhead_sec, selected_track_idx, ordered_track_ids, next_track_order) = {
+        let tl = state.timeline.lock_or_recover();
 
-        let mut sorted_tracks: Vec<_> = tl.tracks.iter().collect();
-        sorted_tracks.sort_by_key(|t| t.order);
-        let ordered: Vec<String> = sorted_tracks.iter().map(|t| t.id.clone()).collect();
+        // Track display order = Vec order (normalize_track_vec invariant, DFS).
+        let ordered: Vec<String> = tl.tracks.iter().map(|t| t.id.clone()).collect();
 
         let sel_idx = tl
             .selected_track_id
@@ -378,15 +404,22 @@ fn paste_vsp_project(state: &AppState, path: &std::path::Path) -> serde_json::Va
             .and_then(|sel| ordered.iter().position(|id| id == sel))
             .unwrap_or(0);
 
-        (tl.playhead_sec, sel_idx, ordered)
+        // Start order for auto-created tracks: order may be sparse, so take the larger of the
+        // monotonic counter and (max existing order + 1); new tracks land at the end.
+        let next_track_order = tl
+            .next_track_order
+            .max(tl.tracks.iter().map(|t| t.order).max().unwrap_or(0) + 1);
+
+        (tl.playhead_sec, sel_idx, ordered, next_track_order)
     };
 
-    let result = match crate::vocalshifter_import::import_vsp_clipboard(
+    let mut result = match hifishifter_kernel::interchange::vocalshifter::import_vsp_clipboard(
         &data,
         vsp_dir,
         playhead_sec,
         selected_track_idx,
         &ordered_track_ids,
+        next_track_order,
     ) {
         Ok(r) => r,
         Err(e) => {
@@ -394,7 +427,18 @@ fn paste_vsp_project(state: &AppState, path: &std::path::Path) -> serde_json::Va
         }
     };
 
-    // 需要开启 compose_enabled 的轨道
+    // The VocalShifter clipboard carries no channel info either: apply the import channel policy.
+    // It may decode audio, so do it before taking the timeline lock. The REAPER clipboard has an
+    // authoritative CHANMODE field and does not go through here.
+    let converted_takes =
+        hifishifter_kernel::channel_policy::apply_policy_to_clips(&mut result.timeline.clips);
+    if converted_takes > 0 {
+        log::info!(
+            "[vocalshifter_clipboard] channel policy folded {converted_takes} take(s) to mono"
+        );
+    }
+
+    // Tracks that need compose_enabled
     let tracks_needing_compose: Vec<String> = result
         .timeline
         .params_by_root_track
@@ -402,102 +446,63 @@ fn paste_vsp_project(state: &AppState, path: &std::path::Path) -> serde_json::Va
         .cloned()
         .collect();
 
-    // 应用到 AppState
+    // Per-take fingerprint / header probing is disk IO: clone and fill BEFORE taking the
+    // timeline lock.
+    let prepared_clips: Vec<_> = result
+        .timeline
+        .clips
+        .iter()
+        .map(|clip| {
+            let mut c = clip.clone();
+            crate::state::TimelineState::populate_clip_file_metadata(&mut c);
+            c
+        })
+        .collect();
+
+    // Apply to AppState
     {
-        let mut tl = state.timeline.lock().unwrap_or_else(|e| e.into_inner());
-        state.checkpoint_timeline(&tl);
+        let mut tl = state.timeline.lock_or_recover();
+        state.checkpoint_timeline(&tl, crate::state::HistoryOp::ImportVocalShifter);
 
-        if !result.timeline.tracks.is_empty() {
-            for track in &result.timeline.tracks {
-                tl.tracks.push(track.clone());
-            }
-            tl.next_track_order = tl
-                .next_track_order
-                .max(tl.tracks.iter().map(|t| t.order).max().unwrap_or(0) + 1);
-        }
-
-        for clip in &result.timeline.clips {
-            tl.clips.push(clip.clone());
-        }
-
-        for (track_id, new_params) in &result.timeline.params_by_root_track {
-            if let Some(existing) = tl.params_by_root_track.get_mut(track_id) {
-                // 轨道已有 pitch 数据 → 合并非零区域
-                if new_params.pitch_edit_user_modified {
-                    let len = existing.pitch_edit.len().max(new_params.pitch_edit.len());
-                    if existing.pitch_edit.len() < len {
-                        existing.pitch_edit.resize(len, 0.0);
-                        existing.pitch_orig.resize(len, 0.0);
-                    }
-                    for (i, &v) in new_params.pitch_edit.iter().enumerate() {
-                        if v > 0.0 && i < existing.pitch_edit.len() {
-                            existing.pitch_edit[i] = v;
-                        }
-                    }
-                    existing.pitch_edit_user_modified = true;
-                }
-                // 合并 extra_curves：按帧覆写非默认值（与 pitch 合并方式一致）
-                for (key, new_curve) in &new_params.extra_curves {
-                    let default_val = match key.as_str() {
-                        "formant_shift_cents" | "pan" | "breathiness" => 0.0f32,
-                        _ => 1.0f32, // volume, dyn_orig, dyn_edit
-                    };
-                    let existing_curve = existing
-                        .extra_curves
-                        .entry(key.clone())
-                        .or_insert_with(|| vec![default_val; new_curve.len()]);
-                    if existing_curve.len() < new_curve.len() {
-                        existing_curve.resize(new_curve.len(), default_val);
-                    }
-                    for (i, &v) in new_curve.iter().enumerate() {
-                        if (v - default_val).abs() > 1e-6 && i < existing_curve.len() {
-                            existing_curve[i] = v;
-                        }
-                    }
-                }
-                // 合并 extra_params（覆盖已有值）
-                for (key, &val) in &new_params.extra_params {
-                    existing.extra_params.insert(key.clone(), val);
-                }
-            } else {
-                tl.params_by_root_track
-                    .insert(track_id.clone(), new_params.clone());
-            }
-        }
-
-        // 为含音高数据的轨道开启 compose_enabled
-        for track in &mut tl.tracks {
-            if tracks_needing_compose.contains(&track.id) && !track.compose_enabled {
-                track.compose_enabled = true;
-            }
-        }
-
-        let max_end = tl
-            .clips
-            .iter()
-            .map(|c| c.start_sec + c.length_sec)
-            .fold(tl.project_sec, f64::max);
-        tl.project_sec = max_end;
+        // Imported tracks (order = existing root count), clips (file metadata was filled
+        // outside the lock), params (existing user pitch frames are kept), compose_enabled
+        // for tracks with pitch data, and the project length.
+        merge::merge_import(
+            &mut tl,
+            result.timeline.tracks.clone(),
+            prepared_clips,
+            result.timeline.params_by_root_track.clone(),
+            merge::ParamsMerge::VocalShifterPaste,
+            &tracks_needing_compose,
+        );
 
         state.audio_engine.update_timeline(tl.clone());
 
-        // 为导入的 MIDI 音高参考块触发 pitch 分析
-        let midi_root_tracks: Vec<String> = tl
-            .clips
-            .iter()
-            .filter(|c| c.midi_note_data.is_some())
-            .filter_map(|c| tl.resolve_root_track_id(&c.track_id))
-            .collect::<std::collections::HashSet<_>>()
-            .into_iter()
-            .collect();
+        // Trigger pitch analysis for imported MIDI pitch-reference clips
+        let midi_root_tracks = merge::pitch_source_roots(&tl);
         drop(tl);
         for root_id in &midi_root_tracks {
-            pitch_analysis::maybe_schedule_pitch_orig(state, root_id);
+            pitch_analysis::maybe_schedule_pitch_orig(&state.timeline, root_id);
         }
     }
 
     let payload = get_timeline_state_from_ref(state);
     let mut json = serde_json::to_value(&payload).unwrap_or_default();
+
+    // As with the REAPER clipboard paste, the frontend uses created_clip_ids to replace the
+    // selection and place the playhead. All imported Clip/track ids are freshly generated.
+    json["created_clip_ids"] = serde_json::json!(result
+        .timeline
+        .clips
+        .iter()
+        .map(|clip| clip.id.clone())
+        .collect::<Vec<_>>());
+    json["created_track_ids"] = serde_json::json!(result
+        .timeline
+        .tracks
+        .iter()
+        .map(|track| track.id.clone())
+        .collect::<Vec<_>>());
 
     if !result.skipped_files.is_empty() {
         json["skipped_files"] = serde_json::json!(result.skipped_files);
@@ -505,3 +510,6 @@ fn paste_vsp_project(state: &AppState, path: &std::path::Path) -> serde_json::Va
 
     json
 }
+
+#[cfg(test)]
+mod ts_port;

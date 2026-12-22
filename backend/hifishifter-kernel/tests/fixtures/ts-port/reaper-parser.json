@@ -1,0 +1,5810 @@
+{
+  "cases": [
+    {
+      "input": {
+        "hex": "3c5245415045525f50524f4a45435420302e312022372e302f77696e36342220313730303030303030300d0a202054454d504f203132302033203820300d0a20203c54454d504f454e5645580d0a202020204547554944207b30303030303030302d303030302d303030302d303030302d3030303030303030303030307d0d0a202020204143542031202d310d0a2020202050542030203132302031203236323134380d0a20202020505420342e35203930203020353234323934203020300d0a202020205054202d322031303020310d0a202020205054203920313430203120370d0a2020202050542031302036300d0a20203e0d0a20203c545241434b207b414141417d0d0a202020204e414d4520224c65616420766f63616c220d0a20202020564f4c50414e20302e35202d302e3235202d31202d3120310d0a202020204d555445534f4c4f2031203020300d0a2020202049504841534520310d0a202020204953425553203120310d0a202020203c564f4c454e56320d0a2020202020204143542031202d310d0a20202020202044454653484150452030202d31202d310d0a20202020202050542030203120300d0a202020202020505420322e3520302e352030203020310d0a202020203e0d0a202020203c4954454d0d0a202020202020504f534954494f4e20312e3520330d0a202020202020534e41504f46465320302e303030313232303730333132350d0a2020202020204c454e475448203420380d0a2020202020204c4f4f5020300d0a202020202020414c4c54414b455320310d0a20202020202046414445494e203120302e303120302031203020302e3520300d0a202020202020464144454f5554203220302e3220302e333520322031202d302e3520302e32350d0a2020202020204d555445203120300d0a20202020202053454c20310d0a20202020202047524f555020330d0a202020202020534d20302030202b203120312e3520302e32202b203320332e350d0a2020202020204e414d45202274616b65206f6e652e776176220d0a202020202020564f4c50414e20302e3820302e312031202d310d0a202020202020534f46465320302e350d0a202020202020504c41595241544520312e32352031202d32202d31203020302e303032350d0a2020202020204348414e4d4f444520330d0a2020202020203c534f5552434520574156450d0a202020202020202046494c452022417564696f2f74616b65206f6e652e7761762220310d0a2020202020203e0d0a2020202020203c5049544348454e560d0a20202020202020204143542031202d310d0a2020202020202020444546534841504520302036202d310d0a202020202020202050542030203120300d0a202020202020202050542032202d312e3520300d0a2020202020203e0d0a20202020202054414b452053454c0d0a2020202020204e414d4520416c742074616b650d0a20202020202054414b45564f4c50414e20302e3520302031202d310d0a202020202020534f46465320312e32350d0a202020202020504c41595241544520302e3520312030202d31203020302e303032350d0a2020202020204348414e4d4f444520300d0a2020202020203c534f555243452053454354494f4e0d0a20202020202020204c454e47544820330d0a20202020202020204d4f444520330d0a20202020202020205354415254504f5320302e37350d0a20202020202020204f5645524c415020302e30310d0a20202020202020203c534f5552434520574156450d0a2020202020202020202046494c452022433a5c4d656469615c616c742e776176220d0a202020202020202020205354415254504f5320390d0a202020202020202020204c454e47544820390d0a20202020202020203e0d0a2020202020203e0d0a2020202020203c564f4c454e560d0a20202020202020204143542030202d310d0a20202020202020205054203020302e373520300d0a2020202020203e0d0a20202020202054414b450d0a2020202020204e414d452054686972640d0a2020202020203c534f5552434520574156450d0a202020202020202046494c452074686972642e7761760d0a2020202020203e0d0a202020203e0d0a202020203c4954454d0d0a202020202020504f534954494f4e20380d0a2020202020204c454e47544820320d0a20202020202046414445494e2031203020300d0a2020202020203c54414b452053454c0d0a20202020202020204e414d452022626c6f636b2074616b65220d0a2020202020202020564f4c50414e20302e3920302031202d310d0a202020202020202046414445494e203120302e3035203020312030203020300d0a2020202020202020534f46465320302e310d0a2020202020202020504c415952415445203220312030202d31203020302e303032350d0a20202020202020204348414e4d4f444520340d0a20202020202020203c534f55524345204d4944490d0a202020202020202020204841534441544120312034383020514e0d0a202020202020202020204343494e544552502033320d0a2020202020202020202049474e54454d504f20312039362e35203720380d0a202020202020202020204520302039302033632036340d0a2020202020202020202065203234302038302033432030300d0a20202020202020202020452031302062302030370d0a20202020202020202020582030203438302039302034302037660d0a20202020202020202020452035207a7a203147203130300d0a20202020202020202020452033202b66202d312066660d0a20202020202020203e0d0a20202020202020203c50414e454e560d0a2020202020202020202050542030203020300d0a20202020202020203e0d0a2020202020203e0d0a2020202020203c54414b450d0a20202020202020204e414d45206f746865720d0a202020202020202053454c20310d0a20202020202020203c534f55524345204d4944490d0a202020202020202020204841534441544120312039363020514e0d0a20202020202020203e0d0a2020202020203e0d0a202020203e0d0a20203e0d0a20203c545241434b0d0a202020204e414d45206275730d0a2020202049534255532032202d310d0a202020203c4954454d0d0a202020202020504f534954494f4e20300d0a2020202020204c454e47544820310d0a2020202020204c4f4f5020310d0a202020202020534d20302e3520302e340d0a20202020202054414b450d0a2020202020204e414d4520226c696e652074616b65220d0a2020202020203c534f5552434520574156450d0a202020202020202046494c452022782e776176220d0a2020202020203e0d0a202020203e0d0a20203e0d0a3e0d0a"
+      },
+      "name": "project",
+      "parsed": {
+        "data": {
+          "is_track_data": true,
+          "tempo": [
+            120.0,
+            3,
+            8
+          ],
+          "tempo_envelope": [
+            [
+              0.0,
+              120.0,
+              1,
+              4,
+              4
+            ],
+            [
+              4.5,
+              90.0,
+              0,
+              6,
+              8
+            ],
+            [
+              0.0,
+              100.0,
+              1,
+              null,
+              null
+            ],
+            [
+              9.0,
+              140.0,
+              1,
+              null,
+              null
+            ]
+          ],
+          "track_offsets": [
+            0,
+            1
+          ],
+          "tracks": [
+            {
+              "envelopes": [
+                {
+                  "act": [
+                    1,
+                    -1
+                  ],
+                  "def_shape": [
+                    0.0,
+                    -1.0,
+                    -1.0
+                  ],
+                  "env_type": "VOLENV2",
+                  "points": [
+                    [
+                      0.0,
+                      1.0,
+                      0.0
+                    ],
+                    [
+                      2.5,
+                      0.5,
+                      0.0,
+                      0.0,
+                      1.0
+                    ]
+                  ],
+                  "seg_range": null
+                }
+              ],
+              "iphase": true,
+              "isbus": [
+                1,
+                1
+              ],
+              "items": [
+                {
+                  "active_take": 0,
+                  "active_take_envelopes": 1,
+                  "all_takes": true,
+                  "default_take": {
+                    "chan_mode": 3,
+                    "envelopes": [
+                      {
+                        "act": [
+                          1,
+                          -1
+                        ],
+                        "def_shape": [
+                          0.0,
+                          6.0,
+                          -1.0
+                        ],
+                        "env_type": "PITCHENV",
+                        "points": [
+                          [
+                            0.0,
+                            1.0,
+                            0.0
+                          ],
+                          [
+                            2.0,
+                            -1.5,
+                            0.0
+                          ]
+                        ],
+                        "seg_range": null
+                      }
+                    ],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "take one.wav",
+                    "play_rate": [
+                      1.25,
+                      1.0,
+                      -2.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.5,
+                    "selected": false,
+                    "source": {
+                      "file_path": "Audio/take one.wav",
+                      "midi_source": null,
+                      "resolved_path": "Audio/take one.wav",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "WAVE"
+                    },
+                    "vol_pan": [
+                      0.8,
+                      0.1,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    0.5,
+                    1.25
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.5,
+                    "effective": 0.01,
+                    "is_auto": false,
+                    "manual": 0.01,
+                    "shape": 1.0,
+                    "values": [
+                      1.0,
+                      0.01,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.5,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.35,
+                    "dir": -0.5,
+                    "effective": 0.35,
+                    "is_auto": true,
+                    "manual": 0.2,
+                    "shape": 2.0,
+                    "values": [
+                      2.0,
+                      0.2,
+                      0.35,
+                      2.0,
+                      1.0,
+                      -0.5,
+                      0.25
+                    ]
+                  },
+                  "group_id": 3,
+                  "has_loop_token": true,
+                  "is_loop": false,
+                  "length": 4.0,
+                  "length_qn": 8.0,
+                  "mute": [
+                    1,
+                    0
+                  ],
+                  "position": 1.5,
+                  "position_qn": 3.0,
+                  "segments": [
+                    [
+                      0.0,
+                      1.0,
+                      0.0,
+                      1.5,
+                      1.5,
+                      1.5,
+                      1.0,
+                      1.5
+                    ],
+                    [
+                      1.0,
+                      2.0,
+                      1.5,
+                      2.5,
+                      0.8,
+                      1.2,
+                      1.0,
+                      1.0
+                    ]
+                  ],
+                  "segments_reversed": [
+                    [
+                      0.0,
+                      1.0,
+                      18.5,
+                      20.0,
+                      1.5,
+                      1.5,
+                      1.0,
+                      1.5
+                    ],
+                    [
+                      1.0,
+                      2.0,
+                      17.5,
+                      18.5,
+                      0.8,
+                      1.2,
+                      1.0,
+                      1.0
+                    ]
+                  ],
+                  "selected": true,
+                  "snap_offs": 0.0001220703125,
+                  "stretch_markers": [
+                    [
+                      0.0,
+                      0.0,
+                      0.0
+                    ],
+                    [
+                      1.0,
+                      1.5,
+                      0.2
+                    ],
+                    [
+                      3.0,
+                      3.5,
+                      0.0
+                    ]
+                  ],
+                  "takes": [
+                    {
+                      "chan_mode": 0,
+                      "envelopes": [
+                        {
+                          "act": [
+                            0,
+                            -1
+                          ],
+                          "def_shape": null,
+                          "env_type": "VOLENV",
+                          "points": [
+                            [
+                              0.0,
+                              0.75,
+                              0.0
+                            ]
+                          ],
+                          "seg_range": null
+                        }
+                      ],
+                      "fade_in": {
+                        "auto": 0.0,
+                        "dir": 0.0,
+                        "effective": 0.0,
+                        "is_auto": false,
+                        "manual": 0.0,
+                        "shape": 0.0,
+                        "values": [
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0
+                        ]
+                      },
+                      "fade_out": {
+                        "auto": 0.0,
+                        "dir": 0.0,
+                        "effective": 0.0,
+                        "is_auto": false,
+                        "manual": 0.0,
+                        "shape": 0.0,
+                        "values": [
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0
+                        ]
+                      },
+                      "name": "Alt take",
+                      "play_rate": [
+                        0.5,
+                        1.0,
+                        0.0,
+                        -1.0,
+                        0.0,
+                        0.0025
+                      ],
+                      "s_offs": 1.25,
+                      "selected": true,
+                      "source": {
+                        "file_path": "C:\\Media\\alt.wav",
+                        "midi_source": null,
+                        "resolved_path": "C:\\Media\\alt.wav",
+                        "section_length_sec": 3.0,
+                        "section_mode": 3,
+                        "section_start_sec": 0.75,
+                        "source_type": "SECTION"
+                      },
+                      "vol_pan": [
+                        0.5,
+                        0.0,
+                        1.0,
+                        -1.0
+                      ]
+                    },
+                    {
+                      "chan_mode": 0,
+                      "envelopes": [],
+                      "fade_in": {
+                        "auto": 0.0,
+                        "dir": 0.0,
+                        "effective": 0.0,
+                        "is_auto": false,
+                        "manual": 0.0,
+                        "shape": 0.0,
+                        "values": [
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0
+                        ]
+                      },
+                      "fade_out": {
+                        "auto": 0.0,
+                        "dir": 0.0,
+                        "effective": 0.0,
+                        "is_auto": false,
+                        "manual": 0.0,
+                        "shape": 0.0,
+                        "values": [
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0
+                        ]
+                      },
+                      "name": "Third",
+                      "play_rate": [
+                        1.0,
+                        1.0,
+                        0.0,
+                        -1.0,
+                        0.0,
+                        0.0025
+                      ],
+                      "s_offs": 0.0,
+                      "selected": false,
+                      "source": {
+                        "file_path": "third.wav",
+                        "midi_source": null,
+                        "resolved_path": "third.wav",
+                        "section_length_sec": null,
+                        "section_mode": 0,
+                        "section_start_sec": null,
+                        "source_type": "WAVE"
+                      },
+                      "vol_pan": [
+                        1.0,
+                        0.0,
+                        1.0,
+                        -1.0
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "active_take": 0,
+                  "active_take_envelopes": 1,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": null,
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    2.0,
+                    5.0
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 1.0,
+                    "values": [
+                      1.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": false,
+                  "is_loop": false,
+                  "length": 2.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 8.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": [
+                    {
+                      "chan_mode": 4,
+                      "envelopes": [
+                        {
+                          "act": [
+                            1,
+                            -1
+                          ],
+                          "def_shape": null,
+                          "env_type": "PANENV",
+                          "points": [
+                            [
+                              0.0,
+                              0.0,
+                              0.0
+                            ]
+                          ],
+                          "seg_range": null
+                        }
+                      ],
+                      "fade_in": {
+                        "auto": 0.0,
+                        "dir": 0.0,
+                        "effective": 0.05,
+                        "is_auto": false,
+                        "manual": 0.05,
+                        "shape": 1.0,
+                        "values": [
+                          1.0,
+                          0.05,
+                          0.0,
+                          1.0,
+                          0.0,
+                          0.0,
+                          0.0
+                        ]
+                      },
+                      "fade_out": {
+                        "auto": 0.0,
+                        "dir": 0.0,
+                        "effective": 0.0,
+                        "is_auto": false,
+                        "manual": 0.0,
+                        "shape": 0.0,
+                        "values": [
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0
+                        ]
+                      },
+                      "name": "block take",
+                      "play_rate": [
+                        2.0,
+                        1.0,
+                        0.0,
+                        -1.0,
+                        0.0,
+                        0.0025
+                      ],
+                      "s_offs": 0.1,
+                      "selected": true,
+                      "source": {
+                        "file_path": "",
+                        "midi_source": {
+                          "events": [
+                            [
+                              0,
+                              144,
+                              60,
+                              100
+                            ],
+                            [
+                              240,
+                              128,
+                              60,
+                              0
+                            ],
+                            [
+                              10,
+                              176,
+                              7,
+                              0
+                            ],
+                            [
+                              480,
+                              144,
+                              64,
+                              127
+                            ],
+                            [
+                              5,
+                              0,
+                              0,
+                              0
+                            ],
+                            [
+                              3,
+                              15,
+                              0,
+                              255
+                            ]
+                          ],
+                          "igntempo": {
+                            "beat_note": 8,
+                            "beats": 7,
+                            "ignore_project": true,
+                            "tempo": 96.5
+                          },
+                          "ticks_per_qn": 480
+                        },
+                        "resolved_path": "",
+                        "section_length_sec": null,
+                        "section_mode": 0,
+                        "section_start_sec": null,
+                        "source_type": "MIDI"
+                      },
+                      "vol_pan": [
+                        0.9,
+                        0.0,
+                        1.0,
+                        -1.0
+                      ]
+                    },
+                    {
+                      "chan_mode": 0,
+                      "envelopes": [],
+                      "fade_in": {
+                        "auto": 0.0,
+                        "dir": 0.0,
+                        "effective": 0.0,
+                        "is_auto": false,
+                        "manual": 0.0,
+                        "shape": 0.0,
+                        "values": [
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0
+                        ]
+                      },
+                      "fade_out": {
+                        "auto": 0.0,
+                        "dir": 0.0,
+                        "effective": 0.0,
+                        "is_auto": false,
+                        "manual": 0.0,
+                        "shape": 0.0,
+                        "values": [
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0
+                        ]
+                      },
+                      "name": "other",
+                      "play_rate": [
+                        1.0,
+                        1.0,
+                        0.0,
+                        -1.0,
+                        0.0,
+                        0.0025
+                      ],
+                      "s_offs": 0.0,
+                      "selected": true,
+                      "source": {
+                        "file_path": "",
+                        "midi_source": null,
+                        "resolved_path": "",
+                        "section_length_sec": null,
+                        "section_mode": 0,
+                        "section_start_sec": null,
+                        "source_type": "MIDI"
+                      },
+                      "vol_pan": [
+                        1.0,
+                        0.0,
+                        1.0,
+                        -1.0
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "mute_solo": [
+                1,
+                0,
+                0
+              ],
+              "name": "Lead vocal",
+              "vol_pan": [
+                0.5,
+                -0.25,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            },
+            {
+              "envelopes": [],
+              "iphase": false,
+              "isbus": [
+                2,
+                -1
+              ],
+              "items": [
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": {
+                      "file_path": "x.wav",
+                      "midi_source": null,
+                      "resolved_path": "x.wav",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "WAVE"
+                    },
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": true,
+                  "length": 1.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 0.0,
+                  "position_qn": null,
+                  "segments": [
+                    [
+                      0.0,
+                      0.5,
+                      0.0,
+                      0.4,
+                      0.8,
+                      0.8,
+                      0.5,
+                      0.8
+                    ],
+                    [
+                      0.5,
+                      1.0,
+                      0.4,
+                      0.9,
+                      1.0,
+                      1.0,
+                      0.5,
+                      1.0
+                    ]
+                  ],
+                  "segments_reversed": [
+                    [
+                      0.0,
+                      0.5,
+                      19.6,
+                      20.0,
+                      0.8,
+                      0.8,
+                      0.5,
+                      0.8
+                    ],
+                    [
+                      0.5,
+                      1.0,
+                      19.1,
+                      19.6,
+                      1.0,
+                      1.0,
+                      0.5,
+                      1.0
+                    ]
+                  ],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [
+                    [
+                      0.5,
+                      0.4,
+                      0.0
+                    ]
+                  ],
+                  "takes": [
+                    {
+                      "chan_mode": 0,
+                      "envelopes": [],
+                      "fade_in": {
+                        "auto": 0.0,
+                        "dir": 0.0,
+                        "effective": 0.0,
+                        "is_auto": false,
+                        "manual": 0.0,
+                        "shape": 0.0,
+                        "values": [
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0
+                        ]
+                      },
+                      "fade_out": {
+                        "auto": 0.0,
+                        "dir": 0.0,
+                        "effective": 0.0,
+                        "is_auto": false,
+                        "manual": 0.0,
+                        "shape": 0.0,
+                        "values": [
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0
+                        ]
+                      },
+                      "name": "line take",
+                      "play_rate": [
+                        1.0,
+                        1.0,
+                        0.0,
+                        -1.0,
+                        0.0,
+                        0.0025
+                      ],
+                      "s_offs": 0.0,
+                      "selected": false,
+                      "source": null,
+                      "vol_pan": [
+                        1.0,
+                        0.0,
+                        1.0,
+                        -1.0
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "bus",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            }
+          ]
+        },
+        "items_blake3": "ceb5c6740bd67c1c4f6ba3d7aed9504a899c8762b50b2d1d212fde584a408899",
+        "items_text": "<ITEM\nPOSITION 1.5 3\nSNAPOFFS 0.000122070312\nLENGTH 4 8\nLOOP 0\nALLTAKES 1\nFADEIN 1 0.01 0 1 0 0.5 0\nFADEOUT 2 0.2 0.35 2 1 -0.5 0.25\nMUTE 1 0\nSEL 1\nNAME \"take one.wav\"\nVOLPAN 0.8 0.1 1 -1\nSOFFS 0.5\nPLAYRATE 1.25 1 -2 -1 0 0.0025\nCHANMODE 3\n<SOURCE WAVE\nFILE \"Audio/take one.wav\"\n>\n<PITCHENV\nACT 1 -1\nVIS 1 1 1\nLANEHEIGHT 0 0\nARM 0\nDEFSHAPE 0 6 -1\nPT 0 1 0\nPT 2 -1.5 0\n>\nTAKE SEL\nNAME \"Alt take\"\nTAKEVOLPAN 0.5 0 1 -1\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nSOFFS 1.25\nPLAYRATE 0.5 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE SECTION\nLENGTH 3\nMODE 3\nSTARTPOS 0.75\nOVERLAP 0.01\n<SOURCE WAVE\nFILE \"C:\\Media\\alt.wav\"\n>\n>\n<VOLENV\nACT 0 -1\nVIS 1 1 1\nLANEHEIGHT 0 0\nARM 0\nDEFSHAPE 0 -1 -1\nPT 0 0.75 0\n>\nTAKE\nNAME \"Third\"\nTAKEVOLPAN 1 0 1 -1\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE WAVE\nFILE \"third.wav\"\n>\n>\n<ITEM\nPOSITION 8\nSNAPOFFS 0\nLENGTH 2\nLOOP 0\nALLTAKES 0\nFADEIN 1 0 0\nFADEOUT 0 0 0 0 0 0 0\nMUTE 0 0\nSEL 0\nNAME \"\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\nTAKE SEL\nNAME \"block take\"\nTAKEVOLPAN 0.9 0 1 -1\nFADEIN 1 0.05 0 1 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nSOFFS 0.1\nPLAYRATE 2 1 0 -1 0 0.0025\nCHANMODE 4\n<SOURCE MIDI\nHASDATA 1 480 QN\nCCINTERP 32\nIGNTEMPO 1 96.5 7 8\nE 0 90 3C 64\nE 240 80 3C 00\nE 10 B0 07 00\nE 480 90 40 7F\nE 5 00 00 00\nE 3 0F 00 FF\n>\n<PANENV\nACT 1 -1\nVIS 1 1 1\nLANEHEIGHT 0 0\nARM 0\nDEFSHAPE 0 -1 -1\nPT 0 0 0\n>\nTAKE SEL\nNAME \"other\"\nTAKEVOLPAN 1 0 1 -1\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE MIDI\nHASDATA 1 960 QN\nCCINTERP 32\nIGNTEMPO 0 120 4 4\n>\n>\n<ENVSEG VOLENV2\nPT 0 1 0\nPT 2.5 0.5 0 0 1\n>\nTRACKSKIP 1 1\n<ITEM\nPOSITION 0\nSNAPOFFS 0\nLENGTH 1\nLOOP 1\nALLTAKES 0\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nMUTE 0 0\nSEL 0\nNAME \"\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE WAVE\nFILE \"x.wav\"\n>\nTAKE\nNAME \"line take\"\nTAKEVOLPAN 1 0 1 -1\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n>\nTRACKSKIP 1 1\n",
+        "reparsed": {
+          "is_track_data": false,
+          "tempo": null,
+          "tempo_envelope": null,
+          "track_offsets": [
+            0,
+            1
+          ],
+          "tracks": [
+            {
+              "envelopes": [
+                {
+                  "act": [
+                    1,
+                    -1
+                  ],
+                  "def_shape": null,
+                  "env_type": "VOLENV2",
+                  "points": [
+                    [
+                      0.0,
+                      1.0,
+                      0.0
+                    ],
+                    [
+                      2.5,
+                      0.5,
+                      0.0,
+                      0.0,
+                      1.0
+                    ]
+                  ],
+                  "seg_range": null
+                }
+              ],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [
+                {
+                  "active_take": 0,
+                  "active_take_envelopes": 1,
+                  "all_takes": true,
+                  "default_take": {
+                    "chan_mode": 3,
+                    "envelopes": [
+                      {
+                        "act": [
+                          1,
+                          -1
+                        ],
+                        "def_shape": [
+                          0.0,
+                          6.0,
+                          -1.0
+                        ],
+                        "env_type": "PITCHENV",
+                        "points": [
+                          [
+                            0.0,
+                            1.0,
+                            0.0
+                          ],
+                          [
+                            2.0,
+                            -1.5,
+                            0.0
+                          ]
+                        ],
+                        "seg_range": null
+                      }
+                    ],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "take one.wav",
+                    "play_rate": [
+                      1.25,
+                      1.0,
+                      -2.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.5,
+                    "selected": false,
+                    "source": {
+                      "file_path": "Audio/take one.wav",
+                      "midi_source": null,
+                      "resolved_path": "Audio/take one.wav",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "WAVE"
+                    },
+                    "vol_pan": [
+                      0.8,
+                      0.1,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    0.5,
+                    1.25
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": false,
+                  "length": 4.0,
+                  "length_qn": 8.0,
+                  "mute": [
+                    1,
+                    0
+                  ],
+                  "position": 1.5,
+                  "position_qn": 3.0,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": true,
+                  "snap_offs": 0.000122070312,
+                  "stretch_markers": [],
+                  "takes": [
+                    {
+                      "chan_mode": 0,
+                      "envelopes": [
+                        {
+                          "act": [
+                            0,
+                            -1
+                          ],
+                          "def_shape": [
+                            0.0,
+                            -1.0,
+                            -1.0
+                          ],
+                          "env_type": "VOLENV",
+                          "points": [
+                            [
+                              0.0,
+                              0.75,
+                              0.0
+                            ]
+                          ],
+                          "seg_range": null
+                        }
+                      ],
+                      "fade_in": {
+                        "auto": 0.0,
+                        "dir": 0.0,
+                        "effective": 0.0,
+                        "is_auto": false,
+                        "manual": 0.0,
+                        "shape": 0.0,
+                        "values": [
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0
+                        ]
+                      },
+                      "fade_out": {
+                        "auto": 0.0,
+                        "dir": 0.0,
+                        "effective": 0.0,
+                        "is_auto": false,
+                        "manual": 0.0,
+                        "shape": 0.0,
+                        "values": [
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0
+                        ]
+                      },
+                      "name": "Alt take",
+                      "play_rate": [
+                        0.5,
+                        1.0,
+                        0.0,
+                        -1.0,
+                        0.0,
+                        0.0025
+                      ],
+                      "s_offs": 1.25,
+                      "selected": true,
+                      "source": {
+                        "file_path": "C:\\Media\\alt.wav",
+                        "midi_source": null,
+                        "resolved_path": "C:\\Media\\alt.wav",
+                        "section_length_sec": 3.0,
+                        "section_mode": 3,
+                        "section_start_sec": 0.75,
+                        "source_type": "SECTION"
+                      },
+                      "vol_pan": [
+                        0.5,
+                        0.0,
+                        1.0,
+                        -1.0
+                      ]
+                    },
+                    {
+                      "chan_mode": 0,
+                      "envelopes": [],
+                      "fade_in": {
+                        "auto": 0.0,
+                        "dir": 0.0,
+                        "effective": 0.0,
+                        "is_auto": false,
+                        "manual": 0.0,
+                        "shape": 0.0,
+                        "values": [
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0
+                        ]
+                      },
+                      "fade_out": {
+                        "auto": 0.0,
+                        "dir": 0.0,
+                        "effective": 0.0,
+                        "is_auto": false,
+                        "manual": 0.0,
+                        "shape": 0.0,
+                        "values": [
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0
+                        ]
+                      },
+                      "name": "Third",
+                      "play_rate": [
+                        1.0,
+                        1.0,
+                        0.0,
+                        -1.0,
+                        0.0,
+                        0.0025
+                      ],
+                      "s_offs": 0.0,
+                      "selected": false,
+                      "source": {
+                        "file_path": "third.wav",
+                        "midi_source": null,
+                        "resolved_path": "third.wav",
+                        "section_length_sec": null,
+                        "section_mode": 0,
+                        "section_start_sec": null,
+                        "source_type": "WAVE"
+                      },
+                      "vol_pan": [
+                        1.0,
+                        0.0,
+                        1.0,
+                        -1.0
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "active_take": 0,
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [
+                      {
+                        "act": [
+                          1,
+                          -1
+                        ],
+                        "def_shape": [
+                          0.0,
+                          -1.0,
+                          -1.0
+                        ],
+                        "env_type": "PANENV",
+                        "points": [
+                          [
+                            0.0,
+                            0.0,
+                            0.0
+                          ]
+                        ],
+                        "seg_range": null
+                      }
+                    ],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": {
+                      "file_path": "",
+                      "midi_source": {
+                        "events": [
+                          [
+                            0,
+                            144,
+                            60,
+                            100
+                          ],
+                          [
+                            240,
+                            128,
+                            60,
+                            0
+                          ],
+                          [
+                            10,
+                            176,
+                            7,
+                            0
+                          ],
+                          [
+                            480,
+                            144,
+                            64,
+                            127
+                          ],
+                          [
+                            5,
+                            0,
+                            0,
+                            0
+                          ],
+                          [
+                            3,
+                            15,
+                            0,
+                            255
+                          ]
+                        ],
+                        "igntempo": {
+                          "beat_note": 8,
+                          "beats": 7,
+                          "ignore_project": true,
+                          "tempo": 96.5
+                        },
+                        "ticks_per_qn": 480
+                      },
+                      "resolved_path": "",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "MIDI"
+                    },
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    2.0,
+                    5.0
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": false,
+                  "length": 2.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 8.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": [
+                    {
+                      "chan_mode": 4,
+                      "envelopes": [],
+                      "fade_in": {
+                        "auto": 0.0,
+                        "dir": 0.0,
+                        "effective": 0.0,
+                        "is_auto": false,
+                        "manual": 0.0,
+                        "shape": 0.0,
+                        "values": [
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0
+                        ]
+                      },
+                      "fade_out": {
+                        "auto": 0.0,
+                        "dir": 0.0,
+                        "effective": 0.0,
+                        "is_auto": false,
+                        "manual": 0.0,
+                        "shape": 0.0,
+                        "values": [
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0
+                        ]
+                      },
+                      "name": "block take",
+                      "play_rate": [
+                        2.0,
+                        1.0,
+                        0.0,
+                        -1.0,
+                        0.0,
+                        0.0025
+                      ],
+                      "s_offs": 0.1,
+                      "selected": true,
+                      "source": {
+                        "file_path": "",
+                        "midi_source": null,
+                        "resolved_path": "",
+                        "section_length_sec": null,
+                        "section_mode": 0,
+                        "section_start_sec": null,
+                        "source_type": "MIDI"
+                      },
+                      "vol_pan": [
+                        0.9,
+                        0.0,
+                        1.0,
+                        -1.0
+                      ]
+                    },
+                    {
+                      "chan_mode": 0,
+                      "envelopes": [],
+                      "fade_in": {
+                        "auto": 0.0,
+                        "dir": 0.0,
+                        "effective": 0.0,
+                        "is_auto": false,
+                        "manual": 0.0,
+                        "shape": 0.0,
+                        "values": [
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0
+                        ]
+                      },
+                      "fade_out": {
+                        "auto": 0.0,
+                        "dir": 0.0,
+                        "effective": 0.0,
+                        "is_auto": false,
+                        "manual": 0.0,
+                        "shape": 0.0,
+                        "values": [
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0
+                        ]
+                      },
+                      "name": "other",
+                      "play_rate": [
+                        1.0,
+                        1.0,
+                        0.0,
+                        -1.0,
+                        0.0,
+                        0.0025
+                      ],
+                      "s_offs": 0.0,
+                      "selected": true,
+                      "source": null,
+                      "vol_pan": [
+                        1.0,
+                        0.0,
+                        1.0,
+                        -1.0
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            },
+            {
+              "envelopes": [],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": {
+                      "file_path": "x.wav",
+                      "midi_source": null,
+                      "resolved_path": "x.wav",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "WAVE"
+                    },
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": true,
+                  "length": 1.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 0.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": [
+                    {
+                      "chan_mode": 0,
+                      "envelopes": [],
+                      "fade_in": {
+                        "auto": 0.0,
+                        "dir": 0.0,
+                        "effective": 0.0,
+                        "is_auto": false,
+                        "manual": 0.0,
+                        "shape": 0.0,
+                        "values": [
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0
+                        ]
+                      },
+                      "fade_out": {
+                        "auto": 0.0,
+                        "dir": 0.0,
+                        "effective": 0.0,
+                        "is_auto": false,
+                        "manual": 0.0,
+                        "shape": 0.0,
+                        "values": [
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0,
+                          0.0
+                        ]
+                      },
+                      "name": "line take",
+                      "play_rate": [
+                        1.0,
+                        1.0,
+                        0.0,
+                        -1.0,
+                        0.0,
+                        0.0025
+                      ],
+                      "s_offs": 0.0,
+                      "selected": false,
+                      "source": null,
+                      "vol_pan": [
+                        1.0,
+                        0.0,
+                        1.0,
+                        -1.0
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            }
+          ]
+        },
+        "tracks_blake3": "532dc055e0309af5aae383c22ab004a51459a2395f66749630d68c360c7d9635",
+        "tracks_text": "<TRACK\nNAME \"Lead vocal\"\nVOLPAN 0.5 -0.25 -1 -1 1\nMUTESOLO 1 0 0\nIPHASE 1\n<ITEM\nPOSITION 1.5 3\nSNAPOFFS 0.000122070312\nLENGTH 4 8\nLOOP 0\nALLTAKES 1\nFADEIN 1 0.01 0 1 0 0.5 0\nFADEOUT 2 0.2 0.35 2 1 -0.5 0.25\nMUTE 1 0\nSEL 1\nNAME \"take one.wav\"\nVOLPAN 0.8 0.1 1 -1\nSOFFS 0.5\nPLAYRATE 1.25 1 -2 -1 0 0.0025\nCHANMODE 3\n<SOURCE WAVE\nFILE \"Audio/take one.wav\"\n>\n<PITCHENV\nACT 1 -1\nVIS 1 1 1\nLANEHEIGHT 0 0\nARM 0\nDEFSHAPE 0 6 -1\nPT 0 1 0\nPT 2 -1.5 0\n>\nTAKE SEL\nNAME \"Alt take\"\nTAKEVOLPAN 0.5 0 1 -1\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nSOFFS 1.25\nPLAYRATE 0.5 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE SECTION\nLENGTH 3\nMODE 3\nSTARTPOS 0.75\nOVERLAP 0.01\n<SOURCE WAVE\nFILE \"C:\\Media\\alt.wav\"\n>\n>\n<VOLENV\nACT 0 -1\nVIS 1 1 1\nLANEHEIGHT 0 0\nARM 0\nDEFSHAPE 0 -1 -1\nPT 0 0.75 0\n>\nTAKE\nNAME \"Third\"\nTAKEVOLPAN 1 0 1 -1\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE WAVE\nFILE \"third.wav\"\n>\n>\n<ITEM\nPOSITION 8\nSNAPOFFS 0\nLENGTH 2\nLOOP 0\nALLTAKES 0\nFADEIN 1 0 0\nFADEOUT 0 0 0 0 0 0 0\nMUTE 0 0\nSEL 0\nNAME \"\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\nTAKE SEL\nNAME \"block take\"\nTAKEVOLPAN 0.9 0 1 -1\nFADEIN 1 0.05 0 1 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nSOFFS 0.1\nPLAYRATE 2 1 0 -1 0 0.0025\nCHANMODE 4\n<SOURCE MIDI\nHASDATA 1 480 QN\nCCINTERP 32\nIGNTEMPO 1 96.5 7 8\nE 0 90 3C 64\nE 240 80 3C 00\nE 10 B0 07 00\nE 480 90 40 7F\nE 5 00 00 00\nE 3 0F 00 FF\n>\n<PANENV\nACT 1 -1\nVIS 1 1 1\nLANEHEIGHT 0 0\nARM 0\nDEFSHAPE 0 -1 -1\nPT 0 0 0\n>\nTAKE SEL\nNAME \"other\"\nTAKEVOLPAN 1 0 1 -1\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE MIDI\nHASDATA 1 960 QN\nCCINTERP 32\nIGNTEMPO 0 120 4 4\n>\n>\n<VOLENV2\nACT 1 -1\nVIS 1 1 1\nLANEHEIGHT 0 0\nARM 0\nDEFSHAPE 0 -1 -1\nPT 0 1 0\nPT 2.5 0.5 0 0 1\n>\n>\n<TRACK\nNAME \"bus\"\nVOLPAN 1 0 -1 -1 1\nMUTESOLO 0 0 0\nIPHASE 0\n<ITEM\nPOSITION 0\nSNAPOFFS 0\nLENGTH 1\nLOOP 1\nALLTAKES 0\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nMUTE 0 0\nSEL 0\nNAME \"\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE WAVE\nFILE \"x.wav\"\n>\nTAKE\nNAME \"line take\"\nTAKEVOLPAN 1 0 1 -1\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n>\n>\n"
+      }
+    },
+    {
+      "input": {
+        "hex": "3c4954454d00504f534954494f4e20322e303030303030303030303030004c454e47544820312e35004c4f4f50203100534d20302e3030303520302e33202b203120312e32202d302e31004e414d4520636c6970003c534f5552434520574156450046494c4520222f686f6d652f752f612e77617622003e003e003c454e5653454720564f4c454e5632005345475f52414e4745203220332e352034203700505420322031203020302030203020302034003e00545241434b534b495020322031003c4954454d00504f534954494f4e20302e35004c454e47544820302e3235003c534f5552434520574156450046494c4520622e776176003e003e00545241434b534b495020312031003c564f4c454e5600505420302031003e00"
+      },
+      "name": "clipboard",
+      "parsed": {
+        "data": {
+          "is_track_data": false,
+          "tempo": null,
+          "tempo_envelope": null,
+          "track_offsets": [
+            0,
+            2,
+            3
+          ],
+          "tracks": [
+            {
+              "envelopes": [
+                {
+                  "act": [
+                    1,
+                    -1
+                  ],
+                  "def_shape": null,
+                  "env_type": "VOLENV2",
+                  "points": [
+                    [
+                      2.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      4.0
+                    ]
+                  ],
+                  "seg_range": [
+                    2.0,
+                    3.5,
+                    4.0,
+                    7.0
+                  ]
+                }
+              ],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "clip",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": {
+                      "file_path": "/home/u/a.wav",
+                      "midi_source": null,
+                      "resolved_path": "/home/u/a.wav",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "WAVE"
+                    },
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": true,
+                  "length": 1.5,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 2.0,
+                  "position_qn": null,
+                  "segments": [
+                    [
+                      0.0,
+                      0.0005,
+                      0.0,
+                      0.3,
+                      600.0,
+                      600.0,
+                      0.0005,
+                      600.0
+                    ],
+                    [
+                      0.0005,
+                      1.0,
+                      0.3,
+                      1.2,
+                      0.9004502251125561,
+                      0.9004502251125561,
+                      0.9995,
+                      0.9004502251125561
+                    ],
+                    [
+                      1.0,
+                      1.5,
+                      1.2,
+                      1.7,
+                      1.0,
+                      1.0,
+                      0.5,
+                      1.0
+                    ]
+                  ],
+                  "segments_reversed": [
+                    [
+                      0.0,
+                      0.0005,
+                      19.7,
+                      20.0,
+                      600.0,
+                      600.0,
+                      0.0005,
+                      600.0
+                    ],
+                    [
+                      0.0005,
+                      1.0,
+                      18.8,
+                      19.7,
+                      0.9004502251125561,
+                      0.9004502251125561,
+                      0.9995,
+                      0.9004502251125561
+                    ],
+                    [
+                      1.0,
+                      1.5,
+                      18.3,
+                      18.8,
+                      1.0,
+                      1.0,
+                      0.5,
+                      1.0
+                    ]
+                  ],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [
+                    [
+                      0.0005,
+                      0.3,
+                      0.0
+                    ],
+                    [
+                      1.0,
+                      1.2,
+                      -0.1
+                    ]
+                  ],
+                  "takes": []
+                }
+              ],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            },
+            {
+              "envelopes": [],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": {
+                      "file_path": "b.wav",
+                      "midi_source": null,
+                      "resolved_path": "b.wav",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "WAVE"
+                    },
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": false,
+                  "is_loop": false,
+                  "length": 0.25,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 0.5,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                }
+              ],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            },
+            {
+              "envelopes": [
+                {
+                  "act": [
+                    1,
+                    -1
+                  ],
+                  "def_shape": null,
+                  "env_type": "VOLENV",
+                  "points": [
+                    [
+                      0.0,
+                      1.0
+                    ]
+                  ],
+                  "seg_range": null
+                }
+              ],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            }
+          ]
+        },
+        "items_blake3": "f1f456afd58b40c7369b384aaa4bd6dfab8103f1815efe3bfc289d10d63819d9",
+        "items_text": "<ITEM\nPOSITION 2\nSNAPOFFS 0\nLENGTH 1.5\nLOOP 1\nALLTAKES 0\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nMUTE 0 0\nSEL 0\nNAME \"clip\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE WAVE\nFILE \"/home/u/a.wav\"\n>\n>\n<ENVSEG VOLENV2\nSEG_RANGE 2 3.5 4 7\nPT 2 1 0 0 0 0 0 4\n>\nTRACKSKIP 2 1\n<ITEM\nPOSITION 0.5\nSNAPOFFS 0\nLENGTH 0.25\nLOOP 0\nALLTAKES 0\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nMUTE 0 0\nSEL 0\nNAME \"\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE WAVE\nFILE \"b.wav\"\n>\n>\nTRACKSKIP 1 1\n<ENVSEG VOLENV\nPT 0 1\n>\nTRACKSKIP 1 1\n",
+        "reparsed": {
+          "is_track_data": false,
+          "tempo": null,
+          "tempo_envelope": null,
+          "track_offsets": [
+            0,
+            2,
+            3
+          ],
+          "tracks": [
+            {
+              "envelopes": [
+                {
+                  "act": [
+                    1,
+                    -1
+                  ],
+                  "def_shape": null,
+                  "env_type": "VOLENV2",
+                  "points": [
+                    [
+                      2.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      4.0
+                    ]
+                  ],
+                  "seg_range": [
+                    2.0,
+                    3.5,
+                    4.0,
+                    7.0
+                  ]
+                }
+              ],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "clip",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": {
+                      "file_path": "/home/u/a.wav",
+                      "midi_source": null,
+                      "resolved_path": "/home/u/a.wav",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "WAVE"
+                    },
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": true,
+                  "length": 1.5,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 2.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                }
+              ],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            },
+            {
+              "envelopes": [],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": {
+                      "file_path": "b.wav",
+                      "midi_source": null,
+                      "resolved_path": "b.wav",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "WAVE"
+                    },
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": false,
+                  "length": 0.25,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 0.5,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                }
+              ],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            },
+            {
+              "envelopes": [
+                {
+                  "act": [
+                    1,
+                    -1
+                  ],
+                  "def_shape": null,
+                  "env_type": "VOLENV",
+                  "points": [
+                    [
+                      0.0,
+                      1.0
+                    ]
+                  ],
+                  "seg_range": null
+                }
+              ],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            }
+          ]
+        },
+        "tracks_blake3": "c49c523b6d1d9d0bb8cf7742adbe8349f062a09e91bb3d7ab0de1bc97f669caa",
+        "tracks_text": "<TRACK\nNAME \"\"\nVOLPAN 1 0 -1 -1 1\nMUTESOLO 0 0 0\nIPHASE 0\n<ITEM\nPOSITION 2\nSNAPOFFS 0\nLENGTH 1.5\nLOOP 1\nALLTAKES 0\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nMUTE 0 0\nSEL 0\nNAME \"clip\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE WAVE\nFILE \"/home/u/a.wav\"\n>\n>\n<VOLENV2\nACT 1 -1\nVIS 1 1 1\nLANEHEIGHT 0 0\nARM 0\nDEFSHAPE 0 -1 -1\nPT 2 1 0 0 0 0 0 4\n>\n>\n<TRACK\nNAME \"\"\nVOLPAN 1 0 -1 -1 1\nMUTESOLO 0 0 0\nIPHASE 0\n<ITEM\nPOSITION 0.5\nSNAPOFFS 0\nLENGTH 0.25\nLOOP 0\nALLTAKES 0\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nMUTE 0 0\nSEL 0\nNAME \"\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE WAVE\nFILE \"b.wav\"\n>\n>\n>\n<TRACK\nNAME \"\"\nVOLPAN 1 0 -1 -1 1\nMUTESOLO 0 0 0\nIPHASE 0\n<VOLENV\nACT 1 -1\nVIS 1 1 1\nLANEHEIGHT 0 0\nARM 0\nDEFSHAPE 0 -1 -1\nPT 0 1\n>\n>\n"
+      }
+    },
+    {
+      "input": {
+        "hex": "3c4f555445520a202054454d504f203939203420340a20203c494e4e45520a2020202054454d504f20313430203520340a202020203c545241434b0a2020202020204e414d4520646565700a202020203e0a20203e0a3e0a"
+      },
+      "name": "nested",
+      "parsed": {
+        "data": {
+          "is_track_data": true,
+          "tempo": [
+            140.0,
+            5,
+            4
+          ],
+          "tempo_envelope": null,
+          "track_offsets": [
+            0
+          ],
+          "tracks": [
+            {
+              "envelopes": [],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "deep",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            }
+          ]
+        },
+        "items_blake3": "180de5362b6860b9cd3a0ffdd7682779eb8c0663caab42ae087a40f436723e22",
+        "items_text": "TRACKSKIP 1 1\n",
+        "reparsed": {
+          "is_track_data": false,
+          "tempo": null,
+          "tempo_envelope": null,
+          "track_offsets": [],
+          "tracks": []
+        },
+        "tracks_blake3": "86329cf4a4708423b05368933ee032bec0df42e17d783ca2a8ab336f73750a5b",
+        "tracks_text": "<TRACK\nNAME \"deep\"\nVOLPAN 1 0 -1 -1 1\nMUTESOLO 0 0 0\nIPHASE 0\n>\n"
+      }
+    },
+    {
+      "input": {
+        "hex": "3c545241434b0a4e414d450a564f4c50414e202b35202d3020316535202e3520352e202b2e35652d3320315f30203078313020696e66204e614e203165343030202d0a4d555445534f4c4f202b32202d3320342e30203231343734383336343820780a49504841534520302e300a49534255530a3c4954454d0a504f534954494f4e202d300a4c454e4754480a4c4f4f5020320a46414445494e20310a464144454f55540a534d2031202b2032202b202b2033203420352036202b0a47524f5550202d340a3e0a3e0a3c4954454d0a504f534954494f4e20340a3e0a"
+      },
+      "name": "numbers",
+      "parsed": {
+        "data": {
+          "is_track_data": true,
+          "tempo": null,
+          "tempo_envelope": null,
+          "track_offsets": [
+            0,
+            1
+          ],
+          "tracks": [
+            {
+              "envelopes": [],
+              "iphase": false,
+              "isbus": [],
+              "items": [
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": null,
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 1.0,
+                    "is_auto": false,
+                    "manual": 1.0,
+                    "shape": 1.0,
+                    "values": [
+                      1.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": []
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": true,
+                  "length": 0.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": -0.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [
+                    [
+                      3.0,
+                      4.0,
+                      5.0
+                    ]
+                  ],
+                  "takes": []
+                }
+              ],
+              "mute_solo": [
+                2,
+                -3,
+                0,
+                0,
+                0
+              ],
+              "name": "",
+              "vol_pan": [
+                5.0,
+                -0.0,
+                100000.0,
+                0.5,
+                5.0,
+                0.0005,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "envelopes": [],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": null,
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": false,
+                  "is_loop": false,
+                  "length": 0.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 4.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                }
+              ],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            }
+          ]
+        },
+        "items_blake3": "dd9c330d302ea8d90ac902601388612e934e981c56731e11af8f3c61cf6dc7b3",
+        "items_text": "<ITEM\nPOSITION 0\nSNAPOFFS 0\nLENGTH 0\nLOOP 1\nALLTAKES 0\nFADEIN 1\nMUTE 0 0\nSEL 0\nNAME \"\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n>\nTRACKSKIP 1 1\n<ITEM\nPOSITION 4\nSNAPOFFS 0\nLENGTH 0\nLOOP 0\nALLTAKES 0\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nMUTE 0 0\nSEL 0\nNAME \"\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n>\nTRACKSKIP 1 1\n",
+        "reparsed": {
+          "is_track_data": false,
+          "tempo": null,
+          "tempo_envelope": null,
+          "track_offsets": [
+            0,
+            1
+          ],
+          "tracks": [
+            {
+              "envelopes": [],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": null,
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 1.0,
+                    "is_auto": false,
+                    "manual": 1.0,
+                    "shape": 1.0,
+                    "values": [
+                      1.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": true,
+                  "length": 0.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 0.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                }
+              ],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            },
+            {
+              "envelopes": [],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": null,
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": false,
+                  "length": 0.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 4.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                }
+              ],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            }
+          ]
+        },
+        "tracks_blake3": "b4ff8ad4db3f39227f3b248c115a97cbf3b2104be259a199ef96c3e4a1959063",
+        "tracks_text": "<TRACK\nNAME \"\"\nVOLPAN 5 0 100000 0.5 5 0.0005 0 0 0 0 0 0\nMUTESOLO 2 -3 0 0 0\nIPHASE 0\n<ITEM\nPOSITION 0\nSNAPOFFS 0\nLENGTH 0\nLOOP 1\nALLTAKES 0\nFADEIN 1\nMUTE 0 0\nSEL 0\nNAME \"\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n>\n>\n<TRACK\nNAME \"\"\nVOLPAN 1 0 -1 -1 1\nMUTESOLO 0 0 0\nIPHASE 0\n<ITEM\nPOSITION 4\nSNAPOFFS 0\nLENGTH 0\nLOOP 0\nALLTAKES 0\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nMUTE 0 0\nSEL 0\nNAME \"\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n>\n>\n"
+      }
+    },
+    {
+      "input": {
+        "hex": "3e0a3e0a3c545241434b0a20204e414d45202268616c662071756f7465640a20203c4954454d0a20202020504f534954494f4e20330a202020203c534f55524345205741560a20202020202046494c450a"
+      },
+      "name": "unclosed",
+      "parsed": {
+        "data": {
+          "is_track_data": true,
+          "tempo": null,
+          "tempo_envelope": null,
+          "track_offsets": [
+            0
+          ],
+          "tracks": [
+            {
+              "envelopes": [],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": {
+                      "file_path": "",
+                      "midi_source": null,
+                      "resolved_path": "",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "WAV"
+                    },
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": false,
+                  "is_loop": false,
+                  "length": 0.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 3.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                }
+              ],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "half quoted",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            }
+          ]
+        },
+        "items_blake3": "d0b7c209b9786ea5e0ca0e420da3771e30cf0494249bc741c40e86f83059d5fd",
+        "items_text": "<ITEM\nPOSITION 3\nSNAPOFFS 0\nLENGTH 0\nLOOP 0\nALLTAKES 0\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nMUTE 0 0\nSEL 0\nNAME \"\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE WAV\nFILE \"\"\n>\n>\nTRACKSKIP 1 1\n",
+        "reparsed": {
+          "is_track_data": false,
+          "tempo": null,
+          "tempo_envelope": null,
+          "track_offsets": [
+            0
+          ],
+          "tracks": [
+            {
+              "envelopes": [],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": {
+                      "file_path": "",
+                      "midi_source": null,
+                      "resolved_path": "",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "WAV"
+                    },
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": false,
+                  "length": 0.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 3.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                }
+              ],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            }
+          ]
+        },
+        "tracks_blake3": "474a36d723545e4595d106d0b557b3e3426b17dbfa5cdda1d972671e2bf68061",
+        "tracks_text": "<TRACK\nNAME \"half quoted\"\nVOLPAN 1 0 -1 -1 1\nMUTESOLO 0 0 0\nIPHASE 0\n<ITEM\nPOSITION 3\nSNAPOFFS 0\nLENGTH 0\nLOOP 0\nALLTAKES 0\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nMUTE 0 0\nSEL 0\nNAME \"\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE WAV\nFILE \"\"\n>\n>\n>\n"
+      }
+    },
+    {
+      "input": {
+        "hex": "3c545241434b0a20204e414d4520636166e920fffe0a20203c4954454d0a202020204e414d452022e4b8ade6968720e4b8220a202020203c534f5552434520574156450a20202020202046494c452022433a2fc3282e776176220a202020203e0a20203e0a3e0a0d0d0a0b0c20c285545241434b534b4950203120310a"
+      },
+      "name": "lossy",
+      "parsed": {
+        "data": {
+          "is_track_data": true,
+          "tempo": null,
+          "tempo_envelope": null,
+          "track_offsets": [
+            0
+          ],
+          "tracks": [
+            {
+              "envelopes": [],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "中文 �",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": {
+                      "file_path": "C:/�(.wav",
+                      "midi_source": null,
+                      "resolved_path": "C:/�(.wav",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "WAVE"
+                    },
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": false,
+                  "is_loop": false,
+                  "length": 0.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 0.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                }
+              ],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "caf� ��",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            }
+          ]
+        },
+        "items_blake3": "002bf932bb144b0243ca7767dd3cdeb5fe3b4b6960b92e98b641de28c40638f3",
+        "items_text": "<ITEM\nPOSITION 0\nSNAPOFFS 0\nLENGTH 0\nLOOP 0\nALLTAKES 0\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nMUTE 0 0\nSEL 0\nNAME \"中文 �\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE WAVE\nFILE \"C:/�(.wav\"\n>\n>\nTRACKSKIP 1 1\n",
+        "reparsed": {
+          "is_track_data": false,
+          "tempo": null,
+          "tempo_envelope": null,
+          "track_offsets": [
+            0
+          ],
+          "tracks": [
+            {
+              "envelopes": [],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "中文 �",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": {
+                      "file_path": "C:/�(.wav",
+                      "midi_source": null,
+                      "resolved_path": "C:/�(.wav",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "WAVE"
+                    },
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": false,
+                  "length": 0.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 0.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                }
+              ],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            }
+          ]
+        },
+        "tracks_blake3": "7454df64d14ae67ae3e4c3962b6432ef524801fb36be25e0c18b40bee05525e4",
+        "tracks_text": "<TRACK\nNAME \"caf� ��\"\nVOLPAN 1 0 -1 -1 1\nMUTESOLO 0 0 0\nIPHASE 0\n<ITEM\nPOSITION 0\nSNAPOFFS 0\nLENGTH 0\nLOOP 0\nALLTAKES 0\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nMUTE 0 0\nSEL 0\nNAME \"中文 �\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE WAVE\nFILE \"C:/�(.wav\"\n>\n>\n>\n"
+      }
+    },
+    {
+      "input": {
+        "hex": "200d0a00090a"
+      },
+      "name": "empty",
+      "parsed": {
+        "error": "Empty data"
+      }
+    },
+    {
+      "input": {
+        "hex": "efbbbf3c545241434b0a3c4954454d0a504f534954494f4e20310a3e0a3e0a3c4954454d0a504f534954494f4e20320a3e0a"
+      },
+      "name": "bom",
+      "parsed": {
+        "data": {
+          "is_track_data": false,
+          "tempo": null,
+          "tempo_envelope": null,
+          "track_offsets": [
+            0
+          ],
+          "tracks": [
+            {
+              "envelopes": [],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": null,
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": false,
+                  "is_loop": false,
+                  "length": 0.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 1.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                },
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": null,
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": false,
+                  "is_loop": false,
+                  "length": 0.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 2.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                }
+              ],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            }
+          ]
+        },
+        "items_blake3": "31a868fac883bf85a9bb60788ee927c2690b9a88418ff4a0d42642d525cc2585",
+        "items_text": "<ITEM\nPOSITION 1\nSNAPOFFS 0\nLENGTH 0\nLOOP 0\nALLTAKES 0\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nMUTE 0 0\nSEL 0\nNAME \"\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n>\n<ITEM\nPOSITION 2\nSNAPOFFS 0\nLENGTH 0\nLOOP 0\nALLTAKES 0\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nMUTE 0 0\nSEL 0\nNAME \"\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n>\nTRACKSKIP 1 1\n",
+        "reparsed": {
+          "is_track_data": false,
+          "tempo": null,
+          "tempo_envelope": null,
+          "track_offsets": [
+            0
+          ],
+          "tracks": [
+            {
+              "envelopes": [],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": null,
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": false,
+                  "length": 0.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 1.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                },
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": null,
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": false,
+                    "manual": 0.0,
+                    "shape": 0.0,
+                    "values": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": false,
+                  "length": 0.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 2.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                }
+              ],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            }
+          ]
+        },
+        "tracks_blake3": "187220734f4735939b09b3660f846eaee198eaf9001699332157e4f2e6c72537",
+        "tracks_text": "<TRACK\nNAME \"\"\nVOLPAN 1 0 -1 -1 1\nMUTESOLO 0 0 0\nIPHASE 0\n<ITEM\nPOSITION 1\nSNAPOFFS 0\nLENGTH 0\nLOOP 0\nALLTAKES 0\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nMUTE 0 0\nSEL 0\nNAME \"\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n>\n<ITEM\nPOSITION 2\nSNAPOFFS 0\nLENGTH 0\nLOOP 0\nALLTAKES 0\nFADEIN 0 0 0 0 0 0 0\nFADEOUT 0 0 0 0 0 0 0\nMUTE 0 0\nSEL 0\nNAME \"\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n>\n>\n"
+      }
+    },
+    {
+      "input": {
+        "file": "hifishifter-plugin/tests/fixtures/gui-keyboard-edited.RPP"
+      },
+      "name": "gui-keyboard-edited.RPP",
+      "parsed": {
+        "data": {
+          "is_track_data": true,
+          "tempo": [
+            180.0,
+            4,
+            4
+          ],
+          "tempo_envelope": [],
+          "track_offsets": [
+            0,
+            1
+          ],
+          "tracks": [
+            {
+              "envelopes": [],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "embedded-editor-voice.wav",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": {
+                      "file_path": "probe\\ara\\fixtures\\embedded-editor-voice.wav",
+                      "midi_source": null,
+                      "resolved_path": "probe\\ara\\fixtures\\embedded-editor-voice.wav",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "WAVE"
+                    },
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": true,
+                    "manual": 0.0,
+                    "shape": 1.0,
+                    "values": [
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": true,
+                    "manual": 0.0,
+                    "shape": 1.0,
+                    "values": [
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": false,
+                  "length": 2.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 1.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": true,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                },
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "embedded-editor-voice.wav",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.25,
+                    "selected": false,
+                    "source": {
+                      "file_path": "probe\\ara\\fixtures\\embedded-editor-voice.wav",
+                      "midi_source": null,
+                      "resolved_path": "probe\\ara\\fixtures\\embedded-editor-voice.wav",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "WAVE"
+                    },
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": true,
+                    "manual": 0.0,
+                    "shape": 1.0,
+                    "values": [
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": true,
+                    "manual": 0.0,
+                    "shape": 1.0,
+                    "values": [
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": false,
+                  "length": 1.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 3.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                }
+              ],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "HiFiShifter embedded acceptance",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            },
+            {
+              "envelopes": [],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "embedded-editor-voice.wav",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": {
+                      "file_path": "probe\\ara\\fixtures\\embedded-editor-voice.wav",
+                      "midi_source": null,
+                      "resolved_path": "probe\\ara\\fixtures\\embedded-editor-voice.wav",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "WAVE"
+                    },
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": true,
+                    "manual": 0.0,
+                    "shape": 1.0,
+                    "values": [
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": true,
+                    "manual": 0.0,
+                    "shape": 1.0,
+                    "values": [
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": false,
+                  "length": 2.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 1.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": true,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                },
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "embedded-editor-voice.wav",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.25,
+                    "selected": false,
+                    "source": {
+                      "file_path": "probe\\ara\\fixtures\\embedded-editor-voice.wav",
+                      "midi_source": null,
+                      "resolved_path": "probe\\ara\\fixtures\\embedded-editor-voice.wav",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "WAVE"
+                    },
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": true,
+                    "manual": 0.0,
+                    "shape": 1.0,
+                    "values": [
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": true,
+                    "manual": 0.0,
+                    "shape": 1.0,
+                    "values": [
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": false,
+                  "length": 1.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 3.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                }
+              ],
+              "mute_solo": [
+                0,
+                2,
+                0
+              ],
+              "name": "HiFiShifter embedded acceptance",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            }
+          ]
+        },
+        "items_blake3": "4336c920048feddbad929f34a84958f0b3b2ddcfa2ea59a391a1c6b98e14180b",
+        "items_text": "<ITEM\nPOSITION 1\nSNAPOFFS 0\nLENGTH 2\nLOOP 0\nALLTAKES 0\nFADEIN 1 0 0 1 0 0 0 1 0 0 1 0 0\nFADEOUT 1 0 0 1 0 0 0 1 0 0 1 0 0\nMUTE 0 0\nSEL 1\nNAME \"embedded-editor-voice.wav\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE WAVE\nFILE \"probe\\ara\\fixtures\\embedded-editor-voice.wav\"\n>\n>\n<ITEM\nPOSITION 3\nSNAPOFFS 0\nLENGTH 1\nLOOP 0\nALLTAKES 0\nFADEIN 1 0 0 1 0 0 0 1 0 0 1 0 0\nFADEOUT 1 0 0 1 0 0 0 1 0 0 1 0 0\nMUTE 0 0\nSEL 0\nNAME \"embedded-editor-voice.wav\"\nVOLPAN 1 0 1 -1\nSOFFS 0.25\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE WAVE\nFILE \"probe\\ara\\fixtures\\embedded-editor-voice.wav\"\n>\n>\nTRACKSKIP 1 1\n<ITEM\nPOSITION 1\nSNAPOFFS 0\nLENGTH 2\nLOOP 0\nALLTAKES 0\nFADEIN 1 0 0 1 0 0 0 1 0 0 1 0 0\nFADEOUT 1 0 0 1 0 0 0 1 0 0 1 0 0\nMUTE 0 0\nSEL 1\nNAME \"embedded-editor-voice.wav\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE WAVE\nFILE \"probe\\ara\\fixtures\\embedded-editor-voice.wav\"\n>\n>\n<ITEM\nPOSITION 3\nSNAPOFFS 0\nLENGTH 1\nLOOP 0\nALLTAKES 0\nFADEIN 1 0 0 1 0 0 0 1 0 0 1 0 0\nFADEOUT 1 0 0 1 0 0 0 1 0 0 1 0 0\nMUTE 0 0\nSEL 0\nNAME \"embedded-editor-voice.wav\"\nVOLPAN 1 0 1 -1\nSOFFS 0.25\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE WAVE\nFILE \"probe\\ara\\fixtures\\embedded-editor-voice.wav\"\n>\n>\nTRACKSKIP 1 1\n",
+        "reparsed": {
+          "is_track_data": false,
+          "tempo": null,
+          "tempo_envelope": null,
+          "track_offsets": [
+            0,
+            1
+          ],
+          "tracks": [
+            {
+              "envelopes": [],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "embedded-editor-voice.wav",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": {
+                      "file_path": "probe\\ara\\fixtures\\embedded-editor-voice.wav",
+                      "midi_source": null,
+                      "resolved_path": "probe\\ara\\fixtures\\embedded-editor-voice.wav",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "WAVE"
+                    },
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": true,
+                    "manual": 0.0,
+                    "shape": 1.0,
+                    "values": [
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": true,
+                    "manual": 0.0,
+                    "shape": 1.0,
+                    "values": [
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": false,
+                  "length": 2.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 1.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": true,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                },
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "embedded-editor-voice.wav",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.25,
+                    "selected": false,
+                    "source": {
+                      "file_path": "probe\\ara\\fixtures\\embedded-editor-voice.wav",
+                      "midi_source": null,
+                      "resolved_path": "probe\\ara\\fixtures\\embedded-editor-voice.wav",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "WAVE"
+                    },
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": true,
+                    "manual": 0.0,
+                    "shape": 1.0,
+                    "values": [
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": true,
+                    "manual": 0.0,
+                    "shape": 1.0,
+                    "values": [
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": false,
+                  "length": 1.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 3.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                }
+              ],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            },
+            {
+              "envelopes": [],
+              "iphase": false,
+              "isbus": [
+                0,
+                0
+              ],
+              "items": [
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "embedded-editor-voice.wav",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.0,
+                    "selected": false,
+                    "source": {
+                      "file_path": "probe\\ara\\fixtures\\embedded-editor-voice.wav",
+                      "midi_source": null,
+                      "resolved_path": "probe\\ara\\fixtures\\embedded-editor-voice.wav",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "WAVE"
+                    },
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": true,
+                    "manual": 0.0,
+                    "shape": 1.0,
+                    "values": [
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": true,
+                    "manual": 0.0,
+                    "shape": 1.0,
+                    "values": [
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": false,
+                  "length": 2.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 1.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": true,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                },
+                {
+                  "active_take": "default",
+                  "active_take_envelopes": 0,
+                  "all_takes": false,
+                  "default_take": {
+                    "chan_mode": 0,
+                    "envelopes": [],
+                    "fade_in": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "fade_out": {
+                      "auto": 0.0,
+                      "dir": 0.0,
+                      "effective": 0.0,
+                      "is_auto": false,
+                      "manual": 0.0,
+                      "shape": 0.0,
+                      "values": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ]
+                    },
+                    "name": "embedded-editor-voice.wav",
+                    "play_rate": [
+                      1.0,
+                      1.0,
+                      0.0,
+                      -1.0,
+                      0.0,
+                      0.0025
+                    ],
+                    "s_offs": 0.25,
+                    "selected": false,
+                    "source": {
+                      "file_path": "probe\\ara\\fixtures\\embedded-editor-voice.wav",
+                      "midi_source": null,
+                      "resolved_path": "probe\\ara\\fixtures\\embedded-editor-voice.wav",
+                      "section_length_sec": null,
+                      "section_mode": 0,
+                      "section_start_sec": null,
+                      "source_type": "WAVE"
+                    },
+                    "vol_pan": [
+                      1.0,
+                      0.0,
+                      1.0,
+                      -1.0
+                    ]
+                  },
+                  "env_u": [
+                    0.0,
+                    1.0,
+                    2.5
+                  ],
+                  "fade_in": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": true,
+                    "manual": 0.0,
+                    "shape": 1.0,
+                    "values": [
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "fade_out": {
+                    "auto": 0.0,
+                    "dir": 0.0,
+                    "effective": 0.0,
+                    "is_auto": true,
+                    "manual": 0.0,
+                    "shape": 1.0,
+                    "values": [
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0,
+                      1.0,
+                      0.0,
+                      0.0
+                    ]
+                  },
+                  "group_id": null,
+                  "has_loop_token": true,
+                  "is_loop": false,
+                  "length": 1.0,
+                  "length_qn": null,
+                  "mute": [
+                    0,
+                    0
+                  ],
+                  "position": 3.0,
+                  "position_qn": null,
+                  "segments": [],
+                  "segments_reversed": [],
+                  "selected": false,
+                  "snap_offs": 0.0,
+                  "stretch_markers": [],
+                  "takes": []
+                }
+              ],
+              "mute_solo": [
+                0,
+                0,
+                0
+              ],
+              "name": "",
+              "vol_pan": [
+                1.0,
+                0.0,
+                -1.0,
+                -1.0,
+                1.0
+              ]
+            }
+          ]
+        },
+        "tracks_blake3": "6142382538482e320f887d304ddd31b910d8ca15ef90a7a3f380ae4a9ab09bf6",
+        "tracks_text": "<TRACK\nNAME \"HiFiShifter embedded acceptance\"\nVOLPAN 1 0 -1 -1 1\nMUTESOLO 0 0 0\nIPHASE 0\n<ITEM\nPOSITION 1\nSNAPOFFS 0\nLENGTH 2\nLOOP 0\nALLTAKES 0\nFADEIN 1 0 0 1 0 0 0 1 0 0 1 0 0\nFADEOUT 1 0 0 1 0 0 0 1 0 0 1 0 0\nMUTE 0 0\nSEL 1\nNAME \"embedded-editor-voice.wav\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE WAVE\nFILE \"probe\\ara\\fixtures\\embedded-editor-voice.wav\"\n>\n>\n<ITEM\nPOSITION 3\nSNAPOFFS 0\nLENGTH 1\nLOOP 0\nALLTAKES 0\nFADEIN 1 0 0 1 0 0 0 1 0 0 1 0 0\nFADEOUT 1 0 0 1 0 0 0 1 0 0 1 0 0\nMUTE 0 0\nSEL 0\nNAME \"embedded-editor-voice.wav\"\nVOLPAN 1 0 1 -1\nSOFFS 0.25\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE WAVE\nFILE \"probe\\ara\\fixtures\\embedded-editor-voice.wav\"\n>\n>\n>\n<TRACK\nNAME \"HiFiShifter embedded acceptance\"\nVOLPAN 1 0 -1 -1 1\nMUTESOLO 0 2 0\nIPHASE 0\n<ITEM\nPOSITION 1\nSNAPOFFS 0\nLENGTH 2\nLOOP 0\nALLTAKES 0\nFADEIN 1 0 0 1 0 0 0 1 0 0 1 0 0\nFADEOUT 1 0 0 1 0 0 0 1 0 0 1 0 0\nMUTE 0 0\nSEL 1\nNAME \"embedded-editor-voice.wav\"\nVOLPAN 1 0 1 -1\nSOFFS 0\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE WAVE\nFILE \"probe\\ara\\fixtures\\embedded-editor-voice.wav\"\n>\n>\n<ITEM\nPOSITION 3\nSNAPOFFS 0\nLENGTH 1\nLOOP 0\nALLTAKES 0\nFADEIN 1 0 0 1 0 0 0 1 0 0 1 0 0\nFADEOUT 1 0 0 1 0 0 0 1 0 0 1 0 0\nMUTE 0 0\nSEL 0\nNAME \"embedded-editor-voice.wav\"\nVOLPAN 1 0 1 -1\nSOFFS 0.25\nPLAYRATE 1 1 0 -1 0 0.0025\nCHANMODE 0\n<SOURCE WAVE\nFILE \"probe\\ara\\fixtures\\embedded-editor-voice.wav\"\n>\n>\n>\n"
+      }
+    }
+  ]
+}

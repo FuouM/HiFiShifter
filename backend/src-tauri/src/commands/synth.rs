@@ -1,16 +1,22 @@
-use crate::audio_utils::try_read_wav_info;
-use crate::models::{ProcessAudioPayload, SynthesizePayload};
 use crate::state::AppState;
 use chrono::Local;
+use hifishifter_kernel::sync::MutexExt;
+use hifishifter_kernel::{audio_utils::try_read_wav_info, error_code::ErrorCode};
+use hifishifter_kernel::{config, encode, gain, mixdown, models, time_stretch};
+use models::{ProcessAudioPayload, SynthesizePayload};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use tauri::{Emitter, Manager, State};
+use tauri::{Emitter, State};
 
 use super::common::{new_temp_wav_path, render_timeline_to_wav};
+use super::naming::{
+    apply_time_format, resolve_documents_dir, resolve_project_folder, resolve_project_name,
+    sanitize_file_name_segment,
+};
 
 #[cfg(test)]
 mod synth_quick_export_tests;
@@ -70,6 +76,12 @@ pub(crate) struct ExportAudioRequest {
     pub skip_existing_paths: Vec<String>,
     pub sample_rate: Option<u32>,
     pub bit_depth: Option<u32>,
+    /// Output format ("wav" | "mp3" | "flac"). When absent: old protocol, bit_depth -> WAV.
+    #[serde(default)]
+    pub format: Option<encode::OutputFormat>,
+    /// Full encoder parameter set (per-format parameters). When absent, persisted settings apply.
+    #[serde(default)]
+    pub encoder: Option<encode::OutputSpec>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -79,6 +91,9 @@ pub(crate) struct QuickExportSelectedClipsRequest {
     pub clip_ids: Vec<String>,
     pub output_dir: String,
     pub file_name: String,
+    /// Optional output format; defaults to the format in the persisted settings.
+    #[serde(default)]
+    pub format: Option<encode::OutputFormat>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -103,6 +118,10 @@ pub(crate) struct ExportAudioDefaultsPayload {
     pub separated_file_name: String,
     pub sample_rate: u32,
     pub bit_depth: u32,
+    /// Persisted output format ("wav" | "mp3" | "flac").
+    pub format: encode::OutputFormat,
+    /// Persisted full encoder parameter set.
+    pub encoder: encode::OutputSpec,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -140,29 +159,20 @@ struct ExportCancelGuard {
 }
 
 fn install_export_cancel_flag(flag: Arc<AtomicBool>) -> ExportCancelGuard {
-    let mut slot = export_cancel_slot()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut slot = export_cancel_slot().lock_or_recover();
     slot.push(flag.clone());
     ExportCancelGuard { flag }
 }
 
 impl Drop for ExportCancelGuard {
     fn drop(&mut self) {
-        let mut slot = export_cancel_slot()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut slot = export_cancel_slot().lock_or_recover();
         slot.retain(|f| !Arc::ptr_eq(f, &self.flag));
     }
 }
 
 pub(super) fn cancel_export_audio() -> serde_json::Value {
-    let flags = {
-        export_cancel_slot()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-    };
+    let flags = { export_cancel_slot().lock_or_recover().clone() };
 
     let active = !flags.is_empty();
     for flag in flags.iter() {
@@ -177,9 +187,9 @@ pub(super) fn cancel_export_audio() -> serde_json::Value {
 
 // ===================== model / processing / synthesis =====================
 
-pub(super) fn load_default_model(state: State<'_, AppState>) -> crate::models::ModelConfigPayload {
+pub(super) fn load_default_model(state: State<'_, AppState>) -> models::ModelConfigPayload {
     {
-        let mut rt = state.runtime.lock().unwrap_or_else(|e| e.into_inner());
+        let mut rt = state.runtime.lock_or_recover();
         rt.model_loaded = true;
     }
     state.model_config_ok()
@@ -188,10 +198,10 @@ pub(super) fn load_default_model(state: State<'_, AppState>) -> crate::models::M
 pub(super) fn load_model(
     state: State<'_, AppState>,
     model_dir: String,
-) -> crate::models::ModelConfigPayload {
+) -> models::ModelConfigPayload {
     let _ = model_dir;
     {
-        let mut rt = state.runtime.lock().unwrap_or_else(|e| e.into_inner());
+        let mut rt = state.runtime.lock_or_recover();
         rt.model_loaded = true;
     }
     state.model_config_ok()
@@ -214,24 +224,24 @@ pub(super) fn process_audio(state: State<'_, AppState>, audio_path: String) -> P
     }
 
     {
-        let mut rt = state.runtime.lock().unwrap_or_else(|e| e.into_inner());
+        let mut rt = state.runtime.lock_or_recover();
         rt.audio_loaded = true;
     }
 
     ProcessAudioPayload {
         ok: true,
-        audio: Some(crate::models::ProcessedAudio {
+        audio: Some(models::ProcessedAudio {
             path: audio_path,
             sample_rate,
             duration_sec,
         }),
-        feature: Some(crate::models::AudioFeature {
+        feature: Some(models::AudioFeature {
             mel_shape: None,
             f0_frames: None,
             segment_count: None,
             segments_preview: None,
             waveform_preview,
-            pitch_range: Some(crate::models::PitchRange {
+            pitch_range: Some(models::PitchRange {
                 min: -24.0,
                 max: 24.0,
             }),
@@ -241,16 +251,16 @@ pub(super) fn process_audio(state: State<'_, AppState>, audio_path: String) -> P
 }
 
 pub(super) fn synthesize(state: State<'_, AppState>) -> SynthesizePayload {
-    // 删除上一次的 synth 临时文件，避免磁盘泄漏
+    // Delete the previous synth temp file to avoid leaking disk space
     {
-        let rt = state.runtime.lock().unwrap_or_else(|e| e.into_inner());
-        crate::temp_manager::remove_old_synth_temp(rt.synthesized_wav_path.as_deref());
+        let rt = state.runtime.lock_or_recover();
+        hifishifter_kernel::temp_manager::remove_old_synth_temp(rt.synthesized_wav_path.as_deref());
     }
 
     let out_path = match new_temp_wav_path("synth") {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("synthesize: temp path error: {e}");
+            log::error!("synthesize: temp path error: {e}");
             return SynthesizePayload {
                 ok: false,
                 sample_rate: 44100,
@@ -263,7 +273,7 @@ pub(super) fn synthesize(state: State<'_, AppState>) -> SynthesizePayload {
     let result = match render_timeline_to_wav(&state, &out_path, 0.0, None) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("synthesize: render error: {e}");
+            log::error!("synthesize: render error: {e}");
             return SynthesizePayload {
                 ok: false,
                 sample_rate: 44100,
@@ -274,7 +284,7 @@ pub(super) fn synthesize(state: State<'_, AppState>) -> SynthesizePayload {
     };
 
     {
-        let mut rt = state.runtime.lock().unwrap_or_else(|e| e.into_inner());
+        let mut rt = state.runtime.lock_or_recover();
         rt.has_synthesized = true;
         rt.synthesized_wav_path = Some(out_path.display().to_string());
     }
@@ -297,27 +307,26 @@ pub(super) fn save_synthesized(
 ) -> serde_json::Value {
     let out_path = Path::new(&output_path);
 
-    // 1. 获取当前最新的时间轴状态
-    let timeline = state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    // 1. Get the latest timeline state
+    let timeline = state.timeline.lock_or_recover().clone();
 
-    // 2. 构造与分轨导出完全一致的高质量渲染选项
-    let opts = crate::mixdown::MixdownOptions {
+    // 2. Build high-quality render options identical to the separated export
+    let opts = mixdown::MixdownOptions {
         sample_rate: 44100,
         start_sec: 0.0,
         end_sec: None,
-        stretch: crate::time_stretch::resolved_external_stretch_algorithm(),
+        stretch: time_stretch::resolved_external_stretch_algorithm(),
         apply_pitch_edit: true,
-        export_format: crate::mixdown::ExportFormat::Wav32f,
-        quality_preset: crate::mixdown::QualityPreset::Export,
+        // Legacy "save synthesis result" API: fixed 32-bit float WAV, same as before.
+        output: encode::OutputSpec::wav_32f(),
         cancel_flag: None,
+        progress: None,
+        cache_stats: None,
+        gain_scope: gain::GainScope::AppOwned,
     };
 
-    // 3. 直接调用 mixdown 模块进行高质量重新渲染并写入目标路径
-    match crate::mixdown::render_mixdown_wav(&timeline, out_path, opts) {
+    // 3. Call the mixdown module directly to re-render at high quality and write the target path
+    match mixdown::render_mixdown_to_file(&timeline, out_path, opts) {
         Ok(result) => {
             let num_samples = (result.duration_sec * result.sample_rate as f64)
                 .round()
@@ -331,7 +340,7 @@ pub(super) fn save_synthesized(
             })
         }
         Err(e) => {
-            eprintln!("save_synthesized: render failed: {e}");
+            log::error!("save_synthesized: render failed: {e}");
             serde_json::json!({
                 "ok": false,
                 "path": output_path,
@@ -341,26 +350,20 @@ pub(super) fn save_synthesized(
     }
 }
 
-/// 按 root track 分轨导出音频到指定目录。
-///
-/// 每个 root track（`parent_id == None` 的轨道）以及它的所有子轨道的音频
-/// 会被混缩成一个独立的 WAV 文件，文件名为 `{TrackIndex}_{TrackName}.wav`。
+/// Exports one WAV per root track (`parent_id == None`, child tracks mixed in) into
+/// `output_dir`, named `{TrackIndex}_{TrackName}.wav`.
 pub(super) fn save_separated(state: State<'_, AppState>, output_dir: String) -> serde_json::Value {
     let out_dir = Path::new(&output_dir);
     if !out_dir.exists() {
         if let Err(e) = fs::create_dir_all(out_dir) {
-            eprintln!("save_separated: create dir failed: {e}");
+            log::error!("save_separated: create dir failed: {e}");
             return serde_json::json!({"ok": false, "error": format!("Cannot create directory: {e}")});
         }
     }
 
-    let timeline = state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let timeline = state.timeline.lock_or_recover().clone();
 
-    // 找到所有 root track（parent_id 为 None）
+    // Find all root tracks (parent_id is None)
     let root_tracks: Vec<&crate::state::Track> = timeline
         .tracks
         .iter()
@@ -371,7 +374,7 @@ pub(super) fn save_separated(state: State<'_, AppState>, output_dir: String) -> 
         return serde_json::json!({"ok": false, "error": "No root tracks found"});
     }
 
-    // 收集某个 root 下所有后代 track id（包括自身）
+    // Collect all descendant track ids under a root (including itself)
     fn collect_descendants(
         tracks: &[crate::state::Track],
         root_id: &str,
@@ -390,7 +393,7 @@ pub(super) fn save_separated(state: State<'_, AppState>, output_dir: String) -> 
         set
     }
 
-    // 文件名安全化：去掉路径分隔符和不合法字符
+    // Sanitize the file name: drop path separators and invalid characters
     fn sanitize_filename(name: &str) -> String {
         name.chars()
             .map(|c| match c {
@@ -418,7 +421,7 @@ pub(super) fn save_separated(state: State<'_, AppState>, output_dir: String) -> 
     for (track_idx, root) in export_roots.iter().enumerate() {
         let included = collect_descendants(&timeline.tracks, &root.id);
 
-        // 构建子 timeline：仅保留该 root 分支下的、未 mute 的 tracks 和对应 clips
+        // Build a sub-timeline: only the un-muted tracks of this root branch and their clips
         let mut sub_tl = timeline.clone();
         sub_tl
             .tracks
@@ -443,18 +446,21 @@ pub(super) fn save_separated(state: State<'_, AppState>, output_dir: String) -> 
         );
         let out_path = out_dir.join(&file_name);
 
-        let opts = crate::mixdown::MixdownOptions {
+        let opts = mixdown::MixdownOptions {
             sample_rate: 44100,
             start_sec: 0.0,
             end_sec: None,
-            stretch: crate::time_stretch::resolved_external_stretch_algorithm(),
+            stretch: time_stretch::resolved_external_stretch_algorithm(),
             apply_pitch_edit: true,
-            export_format: crate::mixdown::ExportFormat::Wav32f,
-            quality_preset: crate::mixdown::QualityPreset::Export,
+            // Legacy separated-export API: fixed 32-bit float WAV, same as before.
+            output: encode::OutputSpec::wav_32f(),
             cancel_flag: None,
+            progress: None,
+            cache_stats: None,
+            gain_scope: gain::GainScope::AppOwned,
         };
 
-        match crate::mixdown::render_mixdown_wav(&sub_tl, &out_path, opts) {
+        match mixdown::render_mixdown_to_file(&sub_tl, &out_path, opts) {
             Ok(result) => {
                 let num_samples = (result.duration_sec * result.sample_rate as f64)
                     .round()
@@ -469,7 +475,7 @@ pub(super) fn save_separated(state: State<'_, AppState>, output_dir: String) -> 
                 }));
             }
             Err(e) => {
-                eprintln!(
+                log::error!(
                     "save_separated: render failed for track '{}': {e}",
                     root.name
                 );
@@ -492,6 +498,159 @@ pub(super) fn save_separated(state: State<'_, AppState>, output_dir: String) -> 
     })
 }
 
+// ─── Export encoder parameter resolution ─────────────────────────────────────
+
+/// Fallback range of valid CBR bitrates; exact snapping is done by rusty_mp3's `snap_bitrate`.
+const MP3_BITRATE_RANGE: std::ops::RangeInclusive<u32> = 8..=320;
+const MP3_VBR_QUALITY_MAX: u8 = 9;
+const FLAC_COMPRESSION_MAX: u8 = 8;
+
+/// Lenient normalization of the MP3 CBR bitrate.
+fn normalize_mp3_bitrate(value: u32) -> u32 {
+    value.clamp(*MP3_BITRATE_RANGE.start(), *MP3_BITRATE_RANGE.end())
+}
+
+/// Builds the export encoder description from persisted settings; unknown / missing fields
+/// fall back to defaults leniently.
+pub(super) fn persisted_output_spec(settings: &config::ExportSettings) -> encode::OutputSpec {
+    use encode::{FlacBitDepth, Mp3BitrateMode};
+    let mut spec = encode::OutputSpec::default();
+
+    if let Some(value) = settings
+        .format
+        .as_deref()
+        .and_then(encode::OutputFormat::from_name)
+    {
+        spec.format = value;
+    }
+    if let Some(value) = settings
+        .channel_mode
+        .as_deref()
+        .and_then(encode::ChannelMode::from_name)
+    {
+        spec.channel_mode = value;
+    }
+    if let Some(value) = settings
+        .dither
+        .as_deref()
+        .and_then(encode::DitherMode::from_name)
+    {
+        spec.dither = value;
+    }
+    spec.wav.bit_depth = match settings.bit_depth {
+        16 => encode::WavBitDepth::I16,
+        24 => encode::WavBitDepth::I24,
+        _ => encode::WavBitDepth::F32,
+    };
+
+    match settings
+        .mp3_mode
+        .as_deref()
+        .map(str::trim)
+        .map(str::to_ascii_lowercase)
+    {
+        Some(value) if value == "cbr" => {
+            spec.mp3.mode = Mp3BitrateMode::Cbr {
+                bitrate_kbps: normalize_mp3_bitrate(settings.mp3_bitrate_kbps.unwrap_or(320)),
+            };
+        }
+        Some(value) if value == "vbr" => {
+            spec.mp3.mode = Mp3BitrateMode::Vbr {
+                quality_index: settings
+                    .mp3_vbr_quality_index
+                    .unwrap_or(2)
+                    .min(MP3_VBR_QUALITY_MAX),
+            };
+        }
+        _ => {}
+    }
+    if let Some(tags) = &settings.mp3_tags {
+        spec.mp3.tags = tags.clone();
+    }
+
+    if let Some(value) = settings
+        .flac_bit_depth
+        .as_deref()
+        .map(str::trim)
+        .map(str::to_ascii_lowercase)
+    {
+        match value.as_str() {
+            "i16" => spec.flac.bit_depth = FlacBitDepth::I16,
+            "i24" => spec.flac.bit_depth = FlacBitDepth::I24,
+            _ => {}
+        }
+    }
+    if let Some(value) = settings.flac_compression_level {
+        spec.flac.compression_level = value.min(FLAC_COMPRESSION_MAX);
+    }
+
+    spec
+}
+
+/// Resolves the requested output encoder description:
+/// - full `encoder` present: used as is (a redundant request `format` wins), with the persisted
+///   path's lenient normalization (guards against corrupted or hand-edited config);
+/// - only `format` present: the other parameters come from persisted settings;
+/// - neither (old frontend / old caller): bit_depth-driven WAV, same as before.
+pub(super) fn resolve_output_spec(
+    request: &ExportAudioRequest,
+    settings: &config::ExportSettings,
+) -> encode::OutputSpec {
+    if let Some(encoder) = &request.encoder {
+        let mut spec = encoder.clone();
+        if let Some(format) = request.format {
+            spec.format = format;
+        }
+        match &mut spec.mp3.mode {
+            encode::Mp3BitrateMode::Cbr { bitrate_kbps } => {
+                *bitrate_kbps = normalize_mp3_bitrate(*bitrate_kbps);
+            }
+            encode::Mp3BitrateMode::Vbr { quality_index } => {
+                *quality_index = (*quality_index).min(MP3_VBR_QUALITY_MAX);
+            }
+        }
+        spec.flac.compression_level = spec.flac.compression_level.min(FLAC_COMPRESSION_MAX);
+        return spec;
+    }
+    if let Some(format) = request.format {
+        let mut spec = persisted_output_spec(settings);
+        spec.format = format;
+        return spec;
+    }
+    encode::OutputSpec::wav_legacy(request.bit_depth.unwrap_or(32))
+}
+
+/// Writes the encoder description back to persisted settings (called on export success).
+fn apply_output_spec_to_settings(settings: &mut config::ExportSettings, spec: &encode::OutputSpec) {
+    settings.format = Some(spec.format.as_name().to_string());
+    settings.channel_mode = Some(spec.channel_mode.as_name().to_string());
+    settings.dither = Some(spec.dither.as_name().to_string());
+    settings.bit_depth = match spec.wav.bit_depth {
+        encode::WavBitDepth::I16 => 16,
+        encode::WavBitDepth::I24 => 24,
+        encode::WavBitDepth::F32 => 32,
+    };
+    match spec.mp3.mode {
+        encode::Mp3BitrateMode::Cbr { bitrate_kbps } => {
+            settings.mp3_mode = Some("cbr".to_string());
+            settings.mp3_bitrate_kbps = Some(bitrate_kbps);
+        }
+        encode::Mp3BitrateMode::Vbr { quality_index } => {
+            settings.mp3_mode = Some("vbr".to_string());
+            settings.mp3_vbr_quality_index = Some(quality_index);
+        }
+    }
+    settings.mp3_tags = Some(spec.mp3.tags.clone());
+    settings.flac_bit_depth = Some(
+        match spec.flac.bit_depth {
+            encode::FlacBitDepth::I16 => "i16",
+            encode::FlacBitDepth::I24 => "i24",
+        }
+        .to_string(),
+    );
+    settings.flac_compression_level = Some(spec.flac.compression_level);
+}
+
 pub(super) fn get_export_audio_defaults(state: State<'_, AppState>) -> ExportAudioDefaultsPayload {
     let project_name = resolve_project_name(&state);
     let documents_dir = resolve_documents_dir(&state).unwrap_or_else(|| PathBuf::from("."));
@@ -504,7 +663,7 @@ pub(super) fn get_export_audio_defaults(state: State<'_, AppState>) -> ExportAud
     let export_settings = state
         .config_dir
         .get()
-        .map(|config_dir| crate::config::load_export_settings(config_dir))
+        .map(|config_dir| config::load_export_settings(config_dir))
         .unwrap_or_default();
 
     let project_output_dir = export_settings
@@ -541,6 +700,7 @@ pub(super) fn get_export_audio_defaults(state: State<'_, AppState>) -> ExportAud
 
     let sample_rate = normalize_export_sample_rate(export_settings.sample_rate);
     let bit_depth = normalize_export_bit_depth(export_settings.bit_depth);
+    let output_spec = persisted_output_spec(&export_settings);
 
     ExportAudioDefaultsPayload {
         ok: true,
@@ -552,6 +712,8 @@ pub(super) fn get_export_audio_defaults(state: State<'_, AppState>) -> ExportAud
         separated_file_name,
         sample_rate,
         bit_depth,
+        format: output_spec.format,
+        encoder: output_spec,
     }
 }
 
@@ -559,20 +721,26 @@ pub(super) fn preview_export_audio_plan(
     state: State<'_, AppState>,
     request: ExportAudioRequest,
 ) -> ExportAudioPlanPayload {
-    let timeline = state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let timeline = state.timeline.lock_or_recover().clone();
     let project_name = resolve_project_name(&state);
     let project_folder = resolve_project_folder(&state).display().to_string();
     let export_start_time = Local::now();
+    let export_settings = state
+        .config_dir
+        .get()
+        .map(|config_dir| config::load_export_settings(config_dir))
+        .unwrap_or_default();
+    let output_format = resolve_output_spec(&request, &export_settings).format;
 
     match request.mode {
         ExportAudioMode::Project => {
-            let Ok((path, _, _)) =
-                resolve_project_output_path(&state, &request, &project_name, export_start_time)
-            else {
+            let Ok((path, _, _)) = resolve_project_output_path(
+                &state,
+                &request,
+                &project_name,
+                export_start_time,
+                output_format,
+            ) else {
                 return ExportAudioPlanPayload {
                     ok: false,
                     mode: ExportAudioMode::Project,
@@ -669,6 +837,7 @@ pub(super) fn preview_export_audio_plan(
                     &target.track_id,
                     &project_name,
                     Local::now(),
+                    output_format,
                     &mut used_names,
                 ) {
                     Ok(value) => value,
@@ -709,9 +878,13 @@ pub(super) fn export_audio_advanced(
     let cancel_flag = Arc::new(AtomicBool::new(false));
     let _cancel_guard = install_export_cancel_flag(cancel_flag.clone());
 
+    let export_settings = state
+        .config_dir
+        .get()
+        .map(|config_dir| config::load_export_settings(config_dir))
+        .unwrap_or_default();
+    let output_spec = resolve_output_spec(&request, &export_settings);
     let requested_sample_rate = normalize_export_sample_rate(request.sample_rate.unwrap_or(44_100));
-    let requested_bit_depth = normalize_export_bit_depth(request.bit_depth.unwrap_or(32));
-    let requested_export_format = export_format_from_bit_depth(requested_bit_depth);
 
     let overwrite_path_keys: HashSet<String> = request
         .overwrite_existing_paths
@@ -724,11 +897,7 @@ pub(super) fn export_audio_advanced(
         .map(|path| normalize_path_key(path))
         .collect();
 
-    let timeline = state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let timeline = state.timeline.lock_or_recover().clone();
 
     let (start_sec, end_sec) = match normalize_export_range(&timeline, &request.range) {
         Ok(v) => v,
@@ -749,6 +918,7 @@ pub(super) fn export_audio_advanced(
                 &request,
                 &project_name,
                 export_start_time,
+                output_spec.format,
             ) {
                 Ok(value) => value,
                 Err(error) => {
@@ -788,6 +958,10 @@ pub(super) fn export_audio_advanced(
                         "ok": true,
                         "mode": "project",
                         "path": out_path.display().to_string(),
+                        "output_dir": out_path
+                            .parent()
+                            .map(|p| p.display().to_string())
+                            .unwrap_or_default(),
                         "skipped": true,
                     });
                 }
@@ -796,7 +970,7 @@ pub(super) fn export_audio_advanced(
                         "ok": false,
                         "mode": "project",
                         "path": out_path.display().to_string(),
-                        "error": "export_target_exists",
+                        "error": ErrorCode::ExportTargetExists.code(),
                     });
                 }
             }
@@ -812,18 +986,39 @@ pub(super) fn export_audio_advanced(
                 },
             );
 
-            let opts = crate::mixdown::MixdownOptions {
+            let app_handle_for_progress = state.app_handle.get().cloned();
+            // Reuse/backfill stats: returned with the result so the UI and logs can report
+            // "reused N segments".
+            let cache_stats = Arc::new(mixdown::MixdownCacheStats::default());
+            let opts = mixdown::MixdownOptions {
                 sample_rate: requested_sample_rate,
                 start_sec,
                 end_sec,
-                stretch: crate::time_stretch::resolved_external_stretch_algorithm(),
+                stretch: time_stretch::resolved_external_stretch_algorithm(),
                 apply_pitch_edit: true,
-                export_format: requested_export_format,
-                quality_preset: crate::mixdown::QualityPreset::Export,
+                output: output_spec.clone(),
                 cancel_flag: Some(cancel_flag.clone()),
+                // Fine-grained progress: mixdown's "finished clips + in-clip fraction" becomes
+                // export_audio_progress events (project mode has one output: always 1/1).
+                progress: app_handle_for_progress.map(|handle| {
+                    mixdown::ProgressCallback::new(move |progress: f64| {
+                        let _ = handle.emit(
+                            "export_audio_progress",
+                            ExportAudioProgressEvent {
+                                active: true,
+                                mode: Some(ExportAudioMode::Project),
+                                progress: Some(progress.clamp(0.0, 1.0)),
+                                current: Some(1),
+                                total: Some(1),
+                            },
+                        );
+                    })
+                }),
+                cache_stats: Some(Arc::clone(&cache_stats)),
+                gain_scope: gain::GainScope::AppOwned,
             };
 
-            match crate::mixdown::render_mixdown_wav(&timeline, &out_path, opts) {
+            match mixdown::render_mixdown_to_file(&timeline, &out_path, opts) {
                 Ok(result) => {
                     let num_samples = (result.duration_sec * result.sample_rate as f64)
                         .round()
@@ -836,7 +1031,7 @@ pub(super) fn export_audio_advanced(
                         None,
                         None,
                         Some(requested_sample_rate),
-                        Some(requested_bit_depth),
+                        Some(&output_spec),
                     );
 
                     emit_export_audio_progress(
@@ -850,22 +1045,33 @@ pub(super) fn export_audio_advanced(
                         },
                     );
 
+                    let (cache_reused, cache_stored) = cache_stats.snapshot();
                     serde_json::json!({
                         "ok": true,
                         "mode": "project",
+                        "cache_reused": cache_reused,
+                        "cache_stored": cache_stored,
                         "path": out_path.display().to_string(),
+                        "output_dir": out_path
+                            .parent()
+                            .map(|p| p.display().to_string())
+                            .unwrap_or_default(),
+                        "format": output_spec.format.as_name(),
                         "sample_rate": result.sample_rate,
                         "num_samples": num_samples,
+                        "bytes_written": result.bytes_written,
                     })
                 }
                 Err(e) => {
                     if e == "export_cancelled" {
+                        // Cancel: report NO progress value (`progress: None`). `1.0` would claim
+                        // "export done" and jump the frontend bar to 100%.
                         emit_export_audio_progress(
                             &state,
                             ExportAudioProgressEvent {
                                 active: false,
                                 mode: Some(ExportAudioMode::Project),
-                                progress: Some(1.0),
+                                progress: None,
                                 current: Some(1),
                                 total: Some(1),
                             },
@@ -876,7 +1082,7 @@ pub(super) fn export_audio_advanced(
                             "mode": "project",
                             "path": out_path.display().to_string(),
                             "cancelled": true,
-                            "error": "export_cancelled",
+                            "error": ErrorCode::ExportCancelled.code(),
                         });
                     }
 
@@ -974,6 +1180,11 @@ pub(super) fn export_audio_advanced(
             }
 
             let total_targets = resolved_targets.len();
+            // Reuse/backfill stats: shared by all targets (returned with the result, see the
+            // JSON below).
+            let cache_stats = Arc::new(mixdown::MixdownCacheStats::default());
+            // `current` = 1-based index of the target being processed (0 = not started); intra
+            // and loop-tail events use `target_index + 1`, so the label only increments per target.
             emit_export_audio_progress(
                 &state,
                 ExportAudioProgressEvent {
@@ -1004,7 +1215,7 @@ pub(super) fn export_audio_advanced(
                         "name": target.track_name,
                         "ok": false,
                         "cancelled": true,
-                        "error": "export_cancelled",
+                        "error": ErrorCode::ExportCancelled.code(),
                     }));
                     break;
                 }
@@ -1023,6 +1234,7 @@ pub(super) fn export_audio_advanced(
                     &target.track_id,
                     &project_name,
                     Local::now(),
+                    output_spec.format,
                     &mut used_names,
                 ) {
                     Ok(value) => value,
@@ -1110,7 +1322,7 @@ pub(super) fn export_audio_advanced(
                             "name": target.track_name,
                             "path": out_path.display().to_string(),
                             "ok": false,
-                            "error": "export_target_exists",
+                            "error": ErrorCode::ExportTargetExists.code(),
                         }));
 
                         let current = target_index + 1;
@@ -1146,18 +1358,42 @@ pub(super) fn export_audio_advanced(
                     .clips
                     .retain(|clip| active_track_ids.contains(clip.track_id.as_str()));
 
-                let opts = crate::mixdown::MixdownOptions {
+                let app_handle_for_progress = state.app_handle.get().cloned();
+                let opts = mixdown::MixdownOptions {
                     sample_rate: requested_sample_rate,
                     start_sec,
                     end_sec,
-                    stretch: crate::time_stretch::resolved_external_stretch_algorithm(),
+                    stretch: time_stretch::resolved_external_stretch_algorithm(),
                     apply_pitch_edit: true,
-                    export_format: requested_export_format,
-                    quality_preset: crate::mixdown::QualityPreset::Export,
+                    output: output_spec.clone(),
                     cancel_flag: Some(cancel_flag.clone()),
+                    // Overall progress = (finished targets + in-target fraction) / total targets,
+                    // same as "rendering"; the loop-tail emit closes each file boundary with the
+                    // same value, so nothing jumps.
+                    progress: app_handle_for_progress.map(|handle| {
+                        mixdown::ProgressCallback::new(move |intra: f64| {
+                            let overall = if total_targets == 0 {
+                                1.0
+                            } else {
+                                (target_index as f64 + intra.clamp(0.0, 1.0)) / total_targets as f64
+                            };
+                            let _ = handle.emit(
+                                "export_audio_progress",
+                                ExportAudioProgressEvent {
+                                    active: true,
+                                    mode: Some(ExportAudioMode::Separated),
+                                    progress: Some(overall.clamp(0.0, 1.0)),
+                                    current: Some(target_index + 1),
+                                    total: Some(total_targets),
+                                },
+                            );
+                        })
+                    }),
+                    cache_stats: Some(Arc::clone(&cache_stats)),
+                    gain_scope: gain::GainScope::AppOwned,
                 };
 
-                match crate::mixdown::render_mixdown_wav(&sub_timeline, &out_path, opts) {
+                match mixdown::render_mixdown_to_file(&sub_timeline, &out_path, opts) {
                     Ok(result) => {
                         let num_samples = (result.duration_sec * result.sample_rate as f64)
                             .round()
@@ -1169,8 +1405,10 @@ pub(super) fn export_audio_advanced(
                             "name": target.track_name,
                             "path": out_path.display().to_string(),
                             "ok": true,
+                            "format": output_spec.format.as_name(),
                             "sample_rate": result.sample_rate,
                             "num_samples": num_samples,
+                            "bytes_written": result.bytes_written,
                         }));
                     }
                     Err(e) => {
@@ -1223,7 +1461,7 @@ pub(super) fn export_audio_advanced(
                     Some(output_dir_template.to_string()),
                     Some(pattern.to_string()),
                     Some(requested_sample_rate),
-                    Some(requested_bit_depth),
+                    Some(&output_spec),
                 );
             }
 
@@ -1232,15 +1470,19 @@ pub(super) fn export_audio_advanced(
                 ExportAudioProgressEvent {
                     active: false,
                     mode: Some(ExportAudioMode::Separated),
-                    progress: Some(1.0),
+                    // On cancel report no progress value (see the project branch): not "done".
+                    progress: if cancelled { None } else { Some(1.0) },
                     current: Some(total_targets),
                     total: Some(total_targets),
                 },
             );
 
+            let (cache_reused, cache_stored) = cache_stats.snapshot();
             serde_json::json!({
                 "ok": all_ok,
                 "mode": "separated",
+                "cache_reused": cache_reused,
+                "cache_stored": cache_stored,
                 "cancelled": cancelled,
                 "count": results.len(),
                 "tracks": results,
@@ -1292,7 +1534,7 @@ pub(super) fn quick_export_selected_clips(
     if output_dir_template.is_empty() {
         return serde_json::json!({
             "ok": false,
-            "error": "quick_export_output_dir_required",
+            "error": ErrorCode::QuickExportOutputDirRequired.code(),
         });
     }
 
@@ -1300,15 +1542,11 @@ pub(super) fn quick_export_selected_clips(
     if file_name_template.is_empty() {
         return serde_json::json!({
             "ok": false,
-            "error": "quick_export_file_name_required",
+            "error": ErrorCode::QuickExportFileNameRequired.code(),
         });
     }
 
-    let timeline = state
-        .timeline
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let timeline = state.timeline.lock_or_recover().clone();
     let (export_timeline, start_sec, end_sec) =
         match build_quick_export_timeline_and_range(&timeline, &request.clip_ids) {
             Ok(value) => value,
@@ -1323,11 +1561,20 @@ pub(super) fn quick_export_selected_clips(
     let export_settings = state
         .config_dir
         .get()
-        .map(|config_dir| crate::config::load_export_settings(config_dir))
+        .map(|config_dir| config::load_export_settings(config_dir))
         .unwrap_or_default();
-    let requested_sample_rate = normalize_export_sample_rate(export_settings.sample_rate);
-    let requested_bit_depth = normalize_export_bit_depth(export_settings.bit_depth);
-    let requested_export_format = export_format_from_bit_depth(requested_bit_depth);
+    // Quick export exposes no encoder parameters: everything but the optional format override
+    // comes from persisted settings.
+    let mut output_spec = persisted_output_spec(&export_settings);
+    if let Some(format) = request.format {
+        output_spec.format = format;
+    }
+    // Quick export has no sample-rate choice: snap the persisted rate to a legal MPEG rate for
+    // MP3, or "WAV @96k + MP3 quick export" fails with mp3_unsupported_sample_rate.
+    let requested_sample_rate = snap_sample_rate_for_format(
+        output_spec.format,
+        normalize_export_sample_rate(export_settings.sample_rate),
+    );
 
     let project_name = resolve_project_name(&state);
     let project_folder = resolve_project_folder(&state).display().to_string();
@@ -1342,7 +1589,7 @@ pub(super) fn quick_export_selected_clips(
         Ok(_) => {
             return serde_json::json!({
                 "ok": false,
-                "error": "quick_export_output_dir_required",
+                "error": ErrorCode::QuickExportOutputDirRequired.code(),
             });
         }
         Err(error) => {
@@ -1358,22 +1605,13 @@ pub(super) fn quick_export_selected_clips(
         .replace("<ProjectFolder>", &project_folder)
         .trim()
         .to_string();
-    rendered_file_name = match try_apply_time_format(&rendered_file_name, export_start_time) {
-        Ok(value) => value,
-        Err(error) => {
-            return serde_json::json!({
-                "ok": false,
-                "error": error,
-            });
-        }
-    };
+    rendered_file_name = apply_time_format(&rendered_file_name, export_start_time).0;
     rendered_file_name = sanitize_file_name_segment(&rendered_file_name);
     if rendered_file_name.is_empty() {
-        rendered_file_name = format!("{project_name}_quick_export.wav");
+        rendered_file_name = format!("{project_name}_quick_export");
     }
-    if !rendered_file_name.to_ascii_lowercase().ends_with(".wav") {
-        rendered_file_name.push_str(".wav");
-    }
+    // Replace / complete the extension by format (wav/mp3/flac replaced in place, others appended).
+    rendered_file_name = encode::with_format_extension(&rendered_file_name, output_spec.format);
 
     let out_path = Path::new(&output_dir).join(&rendered_file_name);
     if let Some(parent) = out_path.parent() {
@@ -1386,18 +1624,20 @@ pub(super) fn quick_export_selected_clips(
         }
     }
 
-    match crate::mixdown::render_mixdown_wav(
+    match mixdown::render_mixdown_to_file(
         &export_timeline,
         &out_path,
-        crate::mixdown::MixdownOptions {
+        mixdown::MixdownOptions {
             sample_rate: requested_sample_rate,
             start_sec,
             end_sec: Some(end_sec),
-            stretch: crate::time_stretch::resolved_external_stretch_algorithm(),
+            stretch: time_stretch::resolved_external_stretch_algorithm(),
             apply_pitch_edit: true,
-            export_format: requested_export_format,
-            quality_preset: crate::mixdown::QualityPreset::Export,
+            output: output_spec.clone(),
             cancel_flag: None,
+            progress: None,
+            cache_stats: None,
+            gain_scope: gain::GainScope::AppOwned,
         },
     ) {
         Ok(result) => {
@@ -1408,7 +1648,7 @@ pub(super) fn quick_export_selected_clips(
                 None,
                 None,
                 Some(requested_sample_rate),
-                Some(requested_bit_depth),
+                Some(&output_spec),
             );
             let num_samples = (result.duration_sec * result.sample_rate as f64)
                 .round()
@@ -1416,9 +1656,12 @@ pub(super) fn quick_export_selected_clips(
             serde_json::json!({
                 "ok": true,
                 "path": out_path.display().to_string(),
+                "output_dir": out_path.parent().map(|p| p.display().to_string()).unwrap_or_default(),
+                "format": output_spec.format.as_name(),
                 "sample_rate": result.sample_rate,
                 "num_samples": num_samples,
                 "duration_sec": result.duration_sec,
+                "bytes_written": result.bytes_written,
             })
         }
         Err(error) => serde_json::json!({
@@ -1473,17 +1716,24 @@ fn build_display_track_order(tracks: &[crate::state::Track]) -> Vec<crate::state
         track: &crate::state::Track,
         by_parent: &HashMap<Option<String>, Vec<crate::state::Track>>,
         out: &mut Vec<crate::state::Track>,
+        visited: &mut HashSet<String>,
     ) {
+        // Cycle guard: a parent-chain cycle in old projects / imported data would overflow the
+        // stack in the recursion.
+        if !visited.insert(track.id.clone()) {
+            return;
+        }
         out.push(track.clone());
         if let Some(children) = by_parent.get(&Some(track.id.clone())) {
             for child in children {
-                dfs(child, by_parent, out);
+                dfs(child, by_parent, out, visited);
             }
         }
     }
 
+    let mut visited: HashSet<String> = HashSet::new();
     for root in roots {
-        dfs(&root, &by_parent, &mut out);
+        dfs(&root, &by_parent, &mut out, &mut visited);
     }
 
     if out.len() != tracks.len() {
@@ -1629,41 +1879,9 @@ fn resolve_separated_targets(
     Ok(normalized_targets)
 }
 
-fn sanitize_file_name_segment(raw: &str) -> String {
-    raw.chars()
-        .map(|ch| match ch {
-            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
-            _ => ch,
-        })
-        .collect::<String>()
-        .trim()
-        .to_string()
-}
-
 fn emit_export_audio_progress(state: &AppState, payload: ExportAudioProgressEvent) {
     if let Some(handle) = state.app_handle.get() {
         let _ = handle.emit("export_audio_progress", payload);
-    }
-}
-
-fn resolve_project_name(state: &AppState) -> String {
-    let project = state.project.lock().unwrap_or_else(|e| e.into_inner());
-
-    if let Some(path) = project.path.as_deref() {
-        let stem = Path::new(path)
-            .file_stem()
-            .and_then(|value| value.to_str())
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .unwrap_or("Untitled");
-        return sanitize_file_name_segment(stem);
-    }
-
-    let name = project.name.trim();
-    if name.is_empty() {
-        "Untitled".to_string()
-    } else {
-        sanitize_file_name_segment(name)
     }
 }
 
@@ -1683,6 +1901,32 @@ fn normalize_export_sample_rate(sample_rate: u32) -> u32 {
     }
 }
 
+/// Snaps the sample rate to a legal MP3 (MPEG-1/2/2.5 Layer III) rate; other formats pass
+/// unchanged. Matches the frontend `nearestAllowedSampleRate`: above the table halve step by
+/// step (88.2k->44.1k, 96k->48k, 192k->48k), else take the log-nearest neighbor.
+fn snap_sample_rate_for_format(format: encode::OutputFormat, rate: u32) -> u32 {
+    if format != encode::OutputFormat::Mp3 || encode::MP3_SAMPLE_RATES.contains(&rate) {
+        return rate;
+    }
+    let mut candidate = rate;
+    for _ in 0..8 {
+        if encode::MP3_SAMPLE_RATES.contains(&candidate) {
+            return candidate;
+        }
+        candidate = (candidate / 2).max(1);
+    }
+    let rate_f = f64::from(rate);
+    encode::MP3_SAMPLE_RATES
+        .iter()
+        .copied()
+        .min_by(|a, b| {
+            let da = (f64::from(*a) / rate_f).log2().abs();
+            let db = (f64::from(*b) / rate_f).log2().abs();
+            da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .unwrap_or(rate)
+}
+
 fn normalize_export_bit_depth(bit_depth: u32) -> u32 {
     match bit_depth {
         16 | 24 | 32 => bit_depth,
@@ -1690,61 +1934,12 @@ fn normalize_export_bit_depth(bit_depth: u32) -> u32 {
     }
 }
 
-fn export_format_from_bit_depth(bit_depth: u32) -> crate::mixdown::ExportFormat {
-    match normalize_export_bit_depth(bit_depth) {
-        16 => crate::mixdown::ExportFormat::Wav16,
-        24 => crate::mixdown::ExportFormat::Wav24,
-        _ => crate::mixdown::ExportFormat::Wav32f,
-    }
-}
-
-fn try_apply_time_format(template: &str, time: chrono::DateTime<Local>) -> Result<String, String> {
-    let direct = std::panic::catch_unwind(|| time.format(template).to_string());
-    if let Ok(value) = direct {
-        return Ok(value);
-    }
-
-    let escaped = template.replace('%', "%%");
-    let escaped_try = std::panic::catch_unwind(|| time.format(&escaped).to_string());
-    if let Ok(value) = escaped_try {
-        return Ok(value);
-    }
-
-    Err("export_invalid_time_format".to_string())
-}
-
-fn resolve_project_folder(state: &AppState) -> PathBuf {
-    let project = state.project.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(path) = project.path.as_deref() {
-        let p = PathBuf::from(path);
-        if let Some(parent) = p.parent() {
-            return parent.to_path_buf();
-        }
-    }
-    resolve_documents_dir(state).unwrap_or_else(|| PathBuf::from("."))
-}
-
-fn resolve_documents_dir(state: &AppState) -> Option<PathBuf> {
-    if let Some(handle) = state.app_handle.get() {
-        if let Ok(dir) = handle.path().document_dir() {
-            return Some(dir);
-        }
-    }
-
-    if cfg!(target_os = "windows") {
-        if let Some(profile) = std::env::var_os("USERPROFILE") {
-            return Some(PathBuf::from(profile).join("Documents"));
-        }
-    }
-
-    std::env::var_os("HOME").map(PathBuf::from)
-}
-
 fn resolve_project_output_path(
     state: &AppState,
     request: &ExportAudioRequest,
     project_name: &str,
     export_start_time: chrono::DateTime<Local>,
+    format: encode::OutputFormat,
 ) -> Result<(PathBuf, String, String), String> {
     let project_folder = resolve_project_folder(state).display().to_string();
     let project_output_dir = request
@@ -1776,15 +1971,15 @@ fn resolve_project_output_path(
             .replace("<ProjectFolder>", &project_folder)
             .trim()
             .to_string();
-        let mut file_name = try_apply_time_format(&file_name_template, Local::now())?;
+        let mut file_name = apply_time_format(&file_name_template, Local::now()).0;
 
         file_name = sanitize_file_name_segment(&file_name);
         if file_name.is_empty() {
-            file_name = format!("{project_name}.wav");
+            file_name = project_name.to_string();
         }
-        if !file_name.to_ascii_lowercase().ends_with(".wav") {
-            file_name.push_str(".wav");
-        }
+        // Replace / complete the extension by the chosen format (wav/mp3/flac replaced in place,
+        // others appended).
+        file_name = encode::with_format_extension(&file_name, format);
 
         return Ok((
             Path::new(&output_dir).join(&file_name),
@@ -1826,7 +2021,7 @@ fn resolve_output_dir_template(
         .replace("<ProjectFolder>", project_folder)
         .trim()
         .to_string();
-    try_apply_time_format(&replaced, export_start_time)
+    Ok(apply_time_format(&replaced, export_start_time).0)
 }
 
 fn normalize_export_relative_path(path: &str) -> PathBuf {
@@ -1857,13 +2052,13 @@ fn persist_successful_export_settings(
     separated_output_dir: Option<String>,
     separated_file_name_pattern: Option<String>,
     sample_rate: Option<u32>,
-    bit_depth: Option<u32>,
+    output_spec: Option<&encode::OutputSpec>,
 ) {
     let Some(config_dir) = state.config_dir.get() else {
         return;
     };
 
-    let mut settings = crate::config::load_export_settings(config_dir);
+    let mut settings = config::load_export_settings(config_dir);
 
     if let Some(value) = project_output_dir {
         settings.project_output_dir = Some(value);
@@ -1880,11 +2075,11 @@ fn persist_successful_export_settings(
     if let Some(value) = sample_rate {
         settings.sample_rate = normalize_export_sample_rate(value);
     }
-    if let Some(value) = bit_depth {
-        settings.bit_depth = normalize_export_bit_depth(value);
+    if let Some(spec) = output_spec {
+        apply_output_spec_to_settings(&mut settings, spec);
     }
 
-    crate::config::save_export_settings(config_dir, &settings);
+    config::save_export_settings(config_dir, &settings);
 }
 
 fn build_unique_export_file_name(
@@ -1897,8 +2092,10 @@ fn build_unique_export_file_name(
     track_id: &str,
     project_name: &str,
     export_time: chrono::DateTime<Local>,
+    format: encode::OutputFormat,
     used_names: &mut HashSet<String>,
 ) -> Result<PathBuf, String> {
+    let extension = format.extension();
     let mut rendered = pattern.to_string();
     let index_token = format!("{:0width$}", track_index, width = index_width);
     let export_index_token = format!("{:0width$}", export_index, width = index_width);
@@ -1908,37 +2105,25 @@ fn build_unique_export_file_name(
     rendered = rendered.replace("<TrackType>", track_type);
     rendered = rendered.replace("<TrackId>", track_id);
     rendered = rendered.replace("<ProjectName>", project_name);
-    rendered = try_apply_time_format(&rendered, export_time)?;
+    rendered = apply_time_format(&rendered, export_time).0;
 
     let mut relative = normalize_export_relative_path(&rendered);
     if relative.as_os_str().is_empty() {
         relative.push(format!(
-            "{}_{}.wav",
+            "{}_{}.{extension}",
             export_index_token,
             sanitize_file_name_segment(track_name)
         ));
     }
-    if relative
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .map(|ext| ext.eq_ignore_ascii_case("wav"))
-        != Some(true)
+    // Replace / complete the final extension by format (wav/mp3/flac replaced in place, others
+    // appended).
     {
-        let stem = relative
+        let file_name = relative
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or("track")
             .to_string();
-        let mut new_file_name = sanitize_file_name_segment(&stem);
-        if new_file_name.is_empty() {
-            new_file_name = format!(
-                "{}_{}.wav",
-                export_index_token,
-                sanitize_file_name_segment(track_name)
-            );
-        } else if !new_file_name.to_ascii_lowercase().ends_with(".wav") {
-            new_file_name.push_str(".wav");
-        }
+        let new_file_name = encode::with_format_extension(&file_name, format);
         relative.set_file_name(new_file_name);
     }
 
@@ -1951,21 +2136,15 @@ fn build_unique_export_file_name(
         .parent()
         .map(|p| p.to_path_buf())
         .unwrap_or_default();
-    let file_name = PathBuf::from(&candidate)
-        .file_name()
+    let stem = relative
+        .file_stem()
         .and_then(|name| name.to_str())
-        .unwrap_or("track.wav")
+        .unwrap_or("track")
         .to_string();
-    let lower = file_name.to_ascii_lowercase();
-    let stem = if lower.ends_with(".wav") {
-        file_name[..file_name.len() - 4].to_string()
-    } else {
-        file_name
-    };
 
     let mut seq = 2usize;
     loop {
-        let file = format!("{}_{}.wav", stem, seq);
+        let file = format!("{stem}_{seq}.{extension}");
         let next = if parent.as_os_str().is_empty() {
             file
         } else {

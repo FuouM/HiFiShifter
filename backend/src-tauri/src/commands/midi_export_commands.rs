@@ -1,0 +1,30 @@
+// Command wrappers split out of the `commands.rs` facade; logic stays in commands/midi_export.rs.
+use super::*;
+use crate::state::AppState;
+use hifishifter_kernel::sync::MutexExt;
+use tauri::{Manager, State};
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn export_pitch_to_midi(
+    app: tauri::AppHandle,
+    request: midi_export::MidiExportRequest,
+) -> serde_json::Value {
+    // Pitch export may trigger FCPE analysis (minutes for long material): run on the blocking
+    // pool, or a sync command would hold the main thread and freeze the UI and other IPC.
+    match tauri::async_runtime::spawn_blocking(move || {
+        let state: State<'_, AppState> = app.state();
+        // Snapshot the timeline: clone under a short lock and **release immediately** (FCPE
+        // analysis can take minutes and would freeze all commands and UI polling under the lock).
+        // Poison recovery follows the repo-wide policy (see hifishifter-plugin-core/src/sync.rs).
+        let timeline = state.timeline.lock_or_recover().clone();
+        midi_export::export_pitch_to_midi(&timeline, request)
+    })
+    .await
+    {
+        Ok(payload) => payload,
+        Err(e) => serde_json::json!({
+            "ok": false,
+            "error": format!("export_pitch_to_midi join failed: {e}"),
+        }),
+    }
+}

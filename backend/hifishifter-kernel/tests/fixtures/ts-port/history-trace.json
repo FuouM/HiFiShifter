@@ -1,0 +1,4073 @@
+{
+  "script": [
+    {
+      "bpm": 100.0,
+      "label": "add_clip",
+      "notes": "n0",
+      "op": "checkpoint"
+    },
+    {
+      "bpm": 101.0,
+      "label": "move_clip",
+      "notes": null,
+      "op": "checkpoint"
+    },
+    {
+      "bpm": 102.0,
+      "label": "param_curve",
+      "notes": "n2",
+      "op": "checkpoint"
+    },
+    {
+      "after": [
+        [
+          2.0,
+          8.0
+        ]
+      ],
+      "before": [
+        [
+          0.0,
+          4.0
+        ]
+      ],
+      "op": "select"
+    },
+    {
+      "bpm": 103.0,
+      "label": "param_curve",
+      "notes": "n3",
+      "op": "checkpoint"
+    },
+    {
+      "after": [
+        [
+          10.0,
+          2.0
+        ]
+      ],
+      "before": [],
+      "op": "select"
+    },
+    {
+      "bpm": 104.0,
+      "intent": "undo",
+      "notes": "live",
+      "op": "jump",
+      "target": 3
+    },
+    {
+      "bpm": 103.0,
+      "intent": "undo",
+      "notes": "live2",
+      "op": "jump",
+      "target": 2
+    },
+    {
+      "bpm": 102.0,
+      "intent": "redo",
+      "notes": null,
+      "op": "jump",
+      "target": 3
+    },
+    {
+      "bpm": 103.0,
+      "intent": "jump",
+      "notes": null,
+      "op": "jump",
+      "target": 0
+    },
+    {
+      "bpm": 100.0,
+      "intent": "jump",
+      "notes": null,
+      "op": "jump",
+      "target": 4
+    },
+    {
+      "bpm": 104.0,
+      "intent": "jump",
+      "notes": null,
+      "op": "jump",
+      "target": 4
+    },
+    {
+      "bpm": 104.0,
+      "intent": "redo",
+      "notes": null,
+      "op": "jump",
+      "target": 9
+    },
+    {
+      "bpm": 104.0,
+      "intent": "undo",
+      "notes": null,
+      "op": "jump",
+      "target": 2
+    },
+    {
+      "bpm": 102.0,
+      "label": "edit_notes",
+      "notes": "before-notes",
+      "op": "checkpoint"
+    },
+    {
+      "bpm": 102.0,
+      "intent": "undo",
+      "notes": "after-notes",
+      "op": "jump",
+      "target": 2
+    },
+    {
+      "bpm": 102.0,
+      "intent": "redo",
+      "notes": null,
+      "op": "jump",
+      "target": 3
+    },
+    {
+      "bpm": 200.0,
+      "label": "batch",
+      "notes": "bulk0",
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 201.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 202.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 203.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 204.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 205.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 206.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 207.0,
+      "label": "batch",
+      "notes": "bulk7",
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 208.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 209.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 210.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 211.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 212.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 213.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 214.0,
+      "label": "batch",
+      "notes": "bulk14",
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 215.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 216.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 217.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 218.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 219.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 220.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 221.0,
+      "label": "batch",
+      "notes": "bulk21",
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 222.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 223.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 224.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 225.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 226.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 227.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 228.0,
+      "label": "batch",
+      "notes": "bulk28",
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 229.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 230.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 231.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 232.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 233.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 234.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 235.0,
+      "label": "batch",
+      "notes": "bulk35",
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 236.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 237.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 238.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 239.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 240.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 241.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 242.0,
+      "label": "batch",
+      "notes": "bulk42",
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 243.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 244.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 245.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 246.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 247.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 248.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 249.0,
+      "label": "batch",
+      "notes": "bulk49",
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 250.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 251.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 252.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 253.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 254.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 255.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 256.0,
+      "label": "batch",
+      "notes": "bulk56",
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 257.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 258.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 259.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 260.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 261.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 262.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 263.0,
+      "label": "batch",
+      "notes": "bulk63",
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 264.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 265.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 266.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 267.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 268.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 269.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 270.0,
+      "label": "batch",
+      "notes": "bulk70",
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 271.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 272.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 273.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 274.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 275.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 276.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 277.0,
+      "label": "batch",
+      "notes": "bulk77",
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 278.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 279.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 280.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 281.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 282.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 283.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 284.0,
+      "label": "batch",
+      "notes": "bulk84",
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 285.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 286.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 287.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 288.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 289.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 290.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 291.0,
+      "label": "batch",
+      "notes": "bulk91",
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 292.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 293.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 294.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 295.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 296.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 297.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": false
+    },
+    {
+      "bpm": 298.0,
+      "label": "batch",
+      "notes": "bulk98",
+      "op": "checkpoint",
+      "trace": true
+    },
+    {
+      "bpm": 299.0,
+      "label": "batch",
+      "notes": null,
+      "op": "checkpoint",
+      "trace": true
+    },
+    {
+      "bpm": 300.0,
+      "intent": "jump",
+      "notes": null,
+      "op": "jump",
+      "target": 0
+    },
+    {
+      "bpm": 0.0,
+      "intent": "redo",
+      "notes": null,
+      "op": "jump",
+      "target": 1
+    }
+  ],
+  "trace": [
+    {
+      "history": {
+        "position": 1,
+        "records": [
+          {
+            "bpm": 100.0,
+            "label": null,
+            "notes": "n0",
+            "selection": null
+          },
+          {
+            "bpm": null,
+            "label": "add_clip",
+            "notes": null,
+            "selection": null
+          }
+        ],
+        "redo_depth": 0,
+        "undo_depth": 1
+      },
+      "result": {
+        "evicted": 0
+      }
+    },
+    {
+      "history": {
+        "position": 2,
+        "records": [
+          {
+            "bpm": 100.0,
+            "label": null,
+            "notes": "n0",
+            "selection": null
+          },
+          {
+            "bpm": 101.0,
+            "label": "add_clip",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": null,
+            "label": "move_clip",
+            "notes": null,
+            "selection": null
+          }
+        ],
+        "redo_depth": 0,
+        "undo_depth": 2
+      },
+      "result": {
+        "evicted": 0
+      }
+    },
+    {
+      "history": {
+        "position": 3,
+        "records": [
+          {
+            "bpm": 100.0,
+            "label": null,
+            "notes": "n0",
+            "selection": null
+          },
+          {
+            "bpm": 101.0,
+            "label": "add_clip",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 102.0,
+            "label": "move_clip",
+            "notes": "n2",
+            "selection": null
+          },
+          {
+            "bpm": null,
+            "label": "param_curve",
+            "notes": null,
+            "selection": null
+          }
+        ],
+        "redo_depth": 0,
+        "undo_depth": 3
+      },
+      "result": {
+        "evicted": 0
+      }
+    },
+    {
+      "history": {
+        "position": 3,
+        "records": [
+          {
+            "bpm": 100.0,
+            "label": null,
+            "notes": "n0",
+            "selection": null
+          },
+          {
+            "bpm": 101.0,
+            "label": "add_clip",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 102.0,
+            "label": "move_clip",
+            "notes": "n2",
+            "selection": null
+          },
+          {
+            "bpm": null,
+            "label": "param_curve",
+            "notes": null,
+            "selection": {
+              "after": [
+                [
+                  2.0,
+                  8.0
+                ]
+              ],
+              "before": [
+                [
+                  0.0,
+                  4.0
+                ]
+              ]
+            }
+          }
+        ],
+        "redo_depth": 0,
+        "undo_depth": 3
+      },
+      "result": null
+    },
+    {
+      "history": {
+        "position": 4,
+        "records": [
+          {
+            "bpm": 100.0,
+            "label": null,
+            "notes": "n0",
+            "selection": null
+          },
+          {
+            "bpm": 101.0,
+            "label": "add_clip",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 102.0,
+            "label": "move_clip",
+            "notes": "n2",
+            "selection": null
+          },
+          {
+            "bpm": 103.0,
+            "label": "param_curve",
+            "notes": "n3",
+            "selection": null
+          },
+          {
+            "bpm": null,
+            "label": "param_curve",
+            "notes": null,
+            "selection": null
+          }
+        ],
+        "redo_depth": 0,
+        "undo_depth": 4
+      },
+      "result": {
+        "evicted": 0
+      }
+    },
+    {
+      "history": {
+        "position": 4,
+        "records": [
+          {
+            "bpm": 100.0,
+            "label": null,
+            "notes": "n0",
+            "selection": null
+          },
+          {
+            "bpm": 101.0,
+            "label": "add_clip",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 102.0,
+            "label": "move_clip",
+            "notes": "n2",
+            "selection": null
+          },
+          {
+            "bpm": 103.0,
+            "label": "param_curve",
+            "notes": "n3",
+            "selection": null
+          },
+          {
+            "bpm": null,
+            "label": "param_curve",
+            "notes": null,
+            "selection": {
+              "after": [
+                [
+                  10.0,
+                  2.0
+                ]
+              ],
+              "before": []
+            }
+          }
+        ],
+        "redo_depth": 0,
+        "undo_depth": 4
+      },
+      "result": null
+    },
+    {
+      "history": {
+        "position": 3,
+        "records": [
+          {
+            "bpm": 100.0,
+            "label": null,
+            "notes": "n0",
+            "selection": null
+          },
+          {
+            "bpm": 101.0,
+            "label": "add_clip",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 102.0,
+            "label": "move_clip",
+            "notes": "n2",
+            "selection": null
+          },
+          {
+            "bpm": 103.0,
+            "label": "param_curve",
+            "notes": "n3",
+            "selection": null
+          },
+          {
+            "bpm": 104.0,
+            "label": "param_curve",
+            "notes": "live",
+            "selection": {
+              "after": [
+                [
+                  10.0,
+                  2.0
+                ]
+              ],
+              "before": []
+            }
+          }
+        ],
+        "redo_depth": 1,
+        "undo_depth": 3
+      },
+      "result": {
+        "bpm": 103.0,
+        "notes": "n3",
+        "selection": []
+      }
+    },
+    {
+      "history": {
+        "position": 2,
+        "records": [
+          {
+            "bpm": 100.0,
+            "label": null,
+            "notes": "n0",
+            "selection": null
+          },
+          {
+            "bpm": 101.0,
+            "label": "add_clip",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 102.0,
+            "label": "move_clip",
+            "notes": "n2",
+            "selection": null
+          },
+          {
+            "bpm": 103.0,
+            "label": "param_curve",
+            "notes": "n3",
+            "selection": null
+          },
+          {
+            "bpm": 104.0,
+            "label": "param_curve",
+            "notes": "live",
+            "selection": {
+              "after": [
+                [
+                  10.0,
+                  2.0
+                ]
+              ],
+              "before": []
+            }
+          }
+        ],
+        "redo_depth": 2,
+        "undo_depth": 2
+      },
+      "result": {
+        "bpm": 102.0,
+        "notes": "n2",
+        "selection": null
+      }
+    },
+    {
+      "history": {
+        "position": 3,
+        "records": [
+          {
+            "bpm": 100.0,
+            "label": null,
+            "notes": "n0",
+            "selection": null
+          },
+          {
+            "bpm": 101.0,
+            "label": "add_clip",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 102.0,
+            "label": "move_clip",
+            "notes": "n2",
+            "selection": null
+          },
+          {
+            "bpm": 103.0,
+            "label": "param_curve",
+            "notes": "n3",
+            "selection": null
+          },
+          {
+            "bpm": 104.0,
+            "label": "param_curve",
+            "notes": "live",
+            "selection": {
+              "after": [
+                [
+                  10.0,
+                  2.0
+                ]
+              ],
+              "before": []
+            }
+          }
+        ],
+        "redo_depth": 1,
+        "undo_depth": 3
+      },
+      "result": {
+        "bpm": 103.0,
+        "notes": "n3",
+        "selection": null
+      }
+    },
+    {
+      "history": {
+        "position": 0,
+        "records": [
+          {
+            "bpm": 100.0,
+            "label": null,
+            "notes": "n0",
+            "selection": null
+          },
+          {
+            "bpm": 101.0,
+            "label": "add_clip",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 102.0,
+            "label": "move_clip",
+            "notes": "n2",
+            "selection": null
+          },
+          {
+            "bpm": 103.0,
+            "label": "param_curve",
+            "notes": "n3",
+            "selection": null
+          },
+          {
+            "bpm": 104.0,
+            "label": "param_curve",
+            "notes": "live",
+            "selection": {
+              "after": [
+                [
+                  10.0,
+                  2.0
+                ]
+              ],
+              "before": []
+            }
+          }
+        ],
+        "redo_depth": 4,
+        "undo_depth": 0
+      },
+      "result": {
+        "bpm": 100.0,
+        "notes": "n0",
+        "selection": null
+      }
+    },
+    {
+      "history": {
+        "position": 4,
+        "records": [
+          {
+            "bpm": 100.0,
+            "label": null,
+            "notes": "n0",
+            "selection": null
+          },
+          {
+            "bpm": 101.0,
+            "label": "add_clip",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 102.0,
+            "label": "move_clip",
+            "notes": "n2",
+            "selection": null
+          },
+          {
+            "bpm": 103.0,
+            "label": "param_curve",
+            "notes": "n3",
+            "selection": null
+          },
+          {
+            "bpm": 104.0,
+            "label": "param_curve",
+            "notes": "live",
+            "selection": {
+              "after": [
+                [
+                  10.0,
+                  2.0
+                ]
+              ],
+              "before": []
+            }
+          }
+        ],
+        "redo_depth": 0,
+        "undo_depth": 4
+      },
+      "result": {
+        "bpm": 104.0,
+        "notes": "live",
+        "selection": [
+          [
+            10.0,
+            2.0
+          ]
+        ]
+      }
+    },
+    {
+      "history": {
+        "position": 4,
+        "records": [
+          {
+            "bpm": 100.0,
+            "label": null,
+            "notes": "n0",
+            "selection": null
+          },
+          {
+            "bpm": 101.0,
+            "label": "add_clip",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 102.0,
+            "label": "move_clip",
+            "notes": "n2",
+            "selection": null
+          },
+          {
+            "bpm": 103.0,
+            "label": "param_curve",
+            "notes": "n3",
+            "selection": null
+          },
+          {
+            "bpm": 104.0,
+            "label": "param_curve",
+            "notes": "live",
+            "selection": {
+              "after": [
+                [
+                  10.0,
+                  2.0
+                ]
+              ],
+              "before": []
+            }
+          }
+        ],
+        "redo_depth": 0,
+        "undo_depth": 4
+      },
+      "result": null
+    },
+    {
+      "history": {
+        "position": 4,
+        "records": [
+          {
+            "bpm": 100.0,
+            "label": null,
+            "notes": "n0",
+            "selection": null
+          },
+          {
+            "bpm": 101.0,
+            "label": "add_clip",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 102.0,
+            "label": "move_clip",
+            "notes": "n2",
+            "selection": null
+          },
+          {
+            "bpm": 103.0,
+            "label": "param_curve",
+            "notes": "n3",
+            "selection": null
+          },
+          {
+            "bpm": 104.0,
+            "label": "param_curve",
+            "notes": "live",
+            "selection": {
+              "after": [
+                [
+                  10.0,
+                  2.0
+                ]
+              ],
+              "before": []
+            }
+          }
+        ],
+        "redo_depth": 0,
+        "undo_depth": 4
+      },
+      "result": null
+    },
+    {
+      "history": {
+        "position": 2,
+        "records": [
+          {
+            "bpm": 100.0,
+            "label": null,
+            "notes": "n0",
+            "selection": null
+          },
+          {
+            "bpm": 101.0,
+            "label": "add_clip",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 102.0,
+            "label": "move_clip",
+            "notes": "n2",
+            "selection": null
+          },
+          {
+            "bpm": 103.0,
+            "label": "param_curve",
+            "notes": "n3",
+            "selection": null
+          },
+          {
+            "bpm": 104.0,
+            "label": "param_curve",
+            "notes": "live",
+            "selection": {
+              "after": [
+                [
+                  10.0,
+                  2.0
+                ]
+              ],
+              "before": []
+            }
+          }
+        ],
+        "redo_depth": 2,
+        "undo_depth": 2
+      },
+      "result": {
+        "bpm": 102.0,
+        "notes": "n2",
+        "selection": null
+      }
+    },
+    {
+      "history": {
+        "position": 3,
+        "records": [
+          {
+            "bpm": 100.0,
+            "label": null,
+            "notes": "n0",
+            "selection": null
+          },
+          {
+            "bpm": 101.0,
+            "label": "add_clip",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 102.0,
+            "label": "move_clip",
+            "notes": "n2",
+            "selection": null
+          },
+          {
+            "bpm": null,
+            "label": "edit_notes",
+            "notes": null,
+            "selection": null
+          }
+        ],
+        "redo_depth": 0,
+        "undo_depth": 3
+      },
+      "result": {
+        "evicted": 0
+      }
+    },
+    {
+      "history": {
+        "position": 2,
+        "records": [
+          {
+            "bpm": 100.0,
+            "label": null,
+            "notes": "n0",
+            "selection": null
+          },
+          {
+            "bpm": 101.0,
+            "label": "add_clip",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 102.0,
+            "label": "move_clip",
+            "notes": "n2",
+            "selection": null
+          },
+          {
+            "bpm": 102.0,
+            "label": "edit_notes",
+            "notes": "after-notes",
+            "selection": null
+          }
+        ],
+        "redo_depth": 1,
+        "undo_depth": 2
+      },
+      "result": {
+        "bpm": 102.0,
+        "notes": "n2",
+        "selection": null
+      }
+    },
+    {
+      "history": {
+        "position": 3,
+        "records": [
+          {
+            "bpm": 100.0,
+            "label": null,
+            "notes": "n0",
+            "selection": null
+          },
+          {
+            "bpm": 101.0,
+            "label": "add_clip",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 102.0,
+            "label": "move_clip",
+            "notes": "n2",
+            "selection": null
+          },
+          {
+            "bpm": 102.0,
+            "label": "edit_notes",
+            "notes": "after-notes",
+            "selection": null
+          }
+        ],
+        "redo_depth": 0,
+        "undo_depth": 3
+      },
+      "result": {
+        "bpm": 102.0,
+        "notes": "after-notes",
+        "selection": null
+      }
+    },
+    {
+      "history": {
+        "position": 100,
+        "records": [
+          {
+            "bpm": 102.0,
+            "label": "move_clip",
+            "notes": "n2",
+            "selection": null
+          },
+          {
+            "bpm": 200.0,
+            "label": "edit_notes",
+            "notes": "after-notes",
+            "selection": null
+          },
+          {
+            "bpm": 201.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 202.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 203.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 204.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 205.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 206.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 207.0,
+            "label": "batch",
+            "notes": "bulk7",
+            "selection": null
+          },
+          {
+            "bpm": 208.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 209.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 210.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 211.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 212.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 213.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 214.0,
+            "label": "batch",
+            "notes": "bulk14",
+            "selection": null
+          },
+          {
+            "bpm": 215.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 216.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 217.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 218.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 219.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 220.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 221.0,
+            "label": "batch",
+            "notes": "bulk21",
+            "selection": null
+          },
+          {
+            "bpm": 222.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 223.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 224.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 225.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 226.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 227.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 228.0,
+            "label": "batch",
+            "notes": "bulk28",
+            "selection": null
+          },
+          {
+            "bpm": 229.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 230.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 231.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 232.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 233.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 234.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 235.0,
+            "label": "batch",
+            "notes": "bulk35",
+            "selection": null
+          },
+          {
+            "bpm": 236.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 237.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 238.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 239.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 240.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 241.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 242.0,
+            "label": "batch",
+            "notes": "bulk42",
+            "selection": null
+          },
+          {
+            "bpm": 243.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 244.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 245.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 246.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 247.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 248.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 249.0,
+            "label": "batch",
+            "notes": "bulk49",
+            "selection": null
+          },
+          {
+            "bpm": 250.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 251.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 252.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 253.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 254.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 255.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 256.0,
+            "label": "batch",
+            "notes": "bulk56",
+            "selection": null
+          },
+          {
+            "bpm": 257.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 258.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 259.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 260.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 261.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 262.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 263.0,
+            "label": "batch",
+            "notes": "bulk63",
+            "selection": null
+          },
+          {
+            "bpm": 264.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 265.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 266.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 267.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 268.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 269.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 270.0,
+            "label": "batch",
+            "notes": "bulk70",
+            "selection": null
+          },
+          {
+            "bpm": 271.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 272.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 273.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 274.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 275.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 276.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 277.0,
+            "label": "batch",
+            "notes": "bulk77",
+            "selection": null
+          },
+          {
+            "bpm": 278.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 279.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 280.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 281.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 282.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 283.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 284.0,
+            "label": "batch",
+            "notes": "bulk84",
+            "selection": null
+          },
+          {
+            "bpm": 285.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 286.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 287.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 288.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 289.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 290.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 291.0,
+            "label": "batch",
+            "notes": "bulk91",
+            "selection": null
+          },
+          {
+            "bpm": 292.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 293.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 294.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 295.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 296.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 297.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 298.0,
+            "label": "batch",
+            "notes": "bulk98",
+            "selection": null
+          },
+          {
+            "bpm": null,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          }
+        ],
+        "redo_depth": 0,
+        "undo_depth": 100
+      },
+      "result": {
+        "evicted": 1
+      }
+    },
+    {
+      "history": {
+        "position": 100,
+        "records": [
+          {
+            "bpm": 200.0,
+            "label": "edit_notes",
+            "notes": "after-notes",
+            "selection": null
+          },
+          {
+            "bpm": 201.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 202.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 203.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 204.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 205.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 206.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 207.0,
+            "label": "batch",
+            "notes": "bulk7",
+            "selection": null
+          },
+          {
+            "bpm": 208.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 209.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 210.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 211.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 212.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 213.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 214.0,
+            "label": "batch",
+            "notes": "bulk14",
+            "selection": null
+          },
+          {
+            "bpm": 215.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 216.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 217.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 218.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 219.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 220.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 221.0,
+            "label": "batch",
+            "notes": "bulk21",
+            "selection": null
+          },
+          {
+            "bpm": 222.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 223.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 224.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 225.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 226.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 227.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 228.0,
+            "label": "batch",
+            "notes": "bulk28",
+            "selection": null
+          },
+          {
+            "bpm": 229.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 230.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 231.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 232.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 233.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 234.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 235.0,
+            "label": "batch",
+            "notes": "bulk35",
+            "selection": null
+          },
+          {
+            "bpm": 236.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 237.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 238.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 239.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 240.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 241.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 242.0,
+            "label": "batch",
+            "notes": "bulk42",
+            "selection": null
+          },
+          {
+            "bpm": 243.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 244.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 245.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 246.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 247.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 248.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 249.0,
+            "label": "batch",
+            "notes": "bulk49",
+            "selection": null
+          },
+          {
+            "bpm": 250.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 251.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 252.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 253.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 254.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 255.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 256.0,
+            "label": "batch",
+            "notes": "bulk56",
+            "selection": null
+          },
+          {
+            "bpm": 257.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 258.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 259.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 260.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 261.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 262.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 263.0,
+            "label": "batch",
+            "notes": "bulk63",
+            "selection": null
+          },
+          {
+            "bpm": 264.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 265.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 266.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 267.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 268.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 269.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 270.0,
+            "label": "batch",
+            "notes": "bulk70",
+            "selection": null
+          },
+          {
+            "bpm": 271.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 272.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 273.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 274.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 275.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 276.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 277.0,
+            "label": "batch",
+            "notes": "bulk77",
+            "selection": null
+          },
+          {
+            "bpm": 278.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 279.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 280.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 281.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 282.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 283.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 284.0,
+            "label": "batch",
+            "notes": "bulk84",
+            "selection": null
+          },
+          {
+            "bpm": 285.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 286.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 287.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 288.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 289.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 290.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 291.0,
+            "label": "batch",
+            "notes": "bulk91",
+            "selection": null
+          },
+          {
+            "bpm": 292.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 293.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 294.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 295.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 296.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 297.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 298.0,
+            "label": "batch",
+            "notes": "bulk98",
+            "selection": null
+          },
+          {
+            "bpm": 299.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": null,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          }
+        ],
+        "redo_depth": 0,
+        "undo_depth": 100
+      },
+      "result": {
+        "evicted": 1
+      }
+    },
+    {
+      "history": {
+        "position": 0,
+        "records": [
+          {
+            "bpm": 200.0,
+            "label": "edit_notes",
+            "notes": "after-notes",
+            "selection": null
+          },
+          {
+            "bpm": 201.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 202.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 203.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 204.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 205.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 206.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 207.0,
+            "label": "batch",
+            "notes": "bulk7",
+            "selection": null
+          },
+          {
+            "bpm": 208.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 209.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 210.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 211.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 212.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 213.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 214.0,
+            "label": "batch",
+            "notes": "bulk14",
+            "selection": null
+          },
+          {
+            "bpm": 215.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 216.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 217.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 218.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 219.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 220.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 221.0,
+            "label": "batch",
+            "notes": "bulk21",
+            "selection": null
+          },
+          {
+            "bpm": 222.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 223.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 224.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 225.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 226.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 227.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 228.0,
+            "label": "batch",
+            "notes": "bulk28",
+            "selection": null
+          },
+          {
+            "bpm": 229.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 230.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 231.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 232.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 233.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 234.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 235.0,
+            "label": "batch",
+            "notes": "bulk35",
+            "selection": null
+          },
+          {
+            "bpm": 236.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 237.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 238.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 239.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 240.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 241.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 242.0,
+            "label": "batch",
+            "notes": "bulk42",
+            "selection": null
+          },
+          {
+            "bpm": 243.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 244.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 245.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 246.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 247.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 248.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 249.0,
+            "label": "batch",
+            "notes": "bulk49",
+            "selection": null
+          },
+          {
+            "bpm": 250.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 251.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 252.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 253.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 254.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 255.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 256.0,
+            "label": "batch",
+            "notes": "bulk56",
+            "selection": null
+          },
+          {
+            "bpm": 257.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 258.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 259.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 260.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 261.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 262.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 263.0,
+            "label": "batch",
+            "notes": "bulk63",
+            "selection": null
+          },
+          {
+            "bpm": 264.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 265.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 266.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 267.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 268.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 269.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 270.0,
+            "label": "batch",
+            "notes": "bulk70",
+            "selection": null
+          },
+          {
+            "bpm": 271.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 272.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 273.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 274.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 275.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 276.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 277.0,
+            "label": "batch",
+            "notes": "bulk77",
+            "selection": null
+          },
+          {
+            "bpm": 278.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 279.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 280.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 281.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 282.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 283.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 284.0,
+            "label": "batch",
+            "notes": "bulk84",
+            "selection": null
+          },
+          {
+            "bpm": 285.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 286.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 287.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 288.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 289.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 290.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 291.0,
+            "label": "batch",
+            "notes": "bulk91",
+            "selection": null
+          },
+          {
+            "bpm": 292.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 293.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 294.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 295.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 296.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 297.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 298.0,
+            "label": "batch",
+            "notes": "bulk98",
+            "selection": null
+          },
+          {
+            "bpm": 299.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 300.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          }
+        ],
+        "redo_depth": 100,
+        "undo_depth": 0
+      },
+      "result": {
+        "bpm": 200.0,
+        "notes": "after-notes",
+        "selection": null
+      }
+    },
+    {
+      "history": {
+        "position": 1,
+        "records": [
+          {
+            "bpm": 0.0,
+            "label": "edit_notes",
+            "notes": "after-notes",
+            "selection": null
+          },
+          {
+            "bpm": 201.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 202.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 203.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 204.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 205.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 206.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 207.0,
+            "label": "batch",
+            "notes": "bulk7",
+            "selection": null
+          },
+          {
+            "bpm": 208.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 209.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 210.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 211.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 212.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 213.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 214.0,
+            "label": "batch",
+            "notes": "bulk14",
+            "selection": null
+          },
+          {
+            "bpm": 215.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 216.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 217.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 218.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 219.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 220.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 221.0,
+            "label": "batch",
+            "notes": "bulk21",
+            "selection": null
+          },
+          {
+            "bpm": 222.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 223.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 224.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 225.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 226.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 227.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 228.0,
+            "label": "batch",
+            "notes": "bulk28",
+            "selection": null
+          },
+          {
+            "bpm": 229.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 230.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 231.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 232.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 233.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 234.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 235.0,
+            "label": "batch",
+            "notes": "bulk35",
+            "selection": null
+          },
+          {
+            "bpm": 236.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 237.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 238.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 239.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 240.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 241.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 242.0,
+            "label": "batch",
+            "notes": "bulk42",
+            "selection": null
+          },
+          {
+            "bpm": 243.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 244.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 245.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 246.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 247.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 248.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 249.0,
+            "label": "batch",
+            "notes": "bulk49",
+            "selection": null
+          },
+          {
+            "bpm": 250.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 251.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 252.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 253.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 254.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 255.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 256.0,
+            "label": "batch",
+            "notes": "bulk56",
+            "selection": null
+          },
+          {
+            "bpm": 257.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 258.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 259.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 260.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 261.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 262.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 263.0,
+            "label": "batch",
+            "notes": "bulk63",
+            "selection": null
+          },
+          {
+            "bpm": 264.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 265.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 266.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 267.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 268.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 269.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 270.0,
+            "label": "batch",
+            "notes": "bulk70",
+            "selection": null
+          },
+          {
+            "bpm": 271.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 272.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 273.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 274.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 275.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 276.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 277.0,
+            "label": "batch",
+            "notes": "bulk77",
+            "selection": null
+          },
+          {
+            "bpm": 278.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 279.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 280.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 281.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 282.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 283.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 284.0,
+            "label": "batch",
+            "notes": "bulk84",
+            "selection": null
+          },
+          {
+            "bpm": 285.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 286.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 287.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 288.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 289.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 290.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 291.0,
+            "label": "batch",
+            "notes": "bulk91",
+            "selection": null
+          },
+          {
+            "bpm": 292.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 293.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 294.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 295.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 296.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 297.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 298.0,
+            "label": "batch",
+            "notes": "bulk98",
+            "selection": null
+          },
+          {
+            "bpm": 299.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          },
+          {
+            "bpm": 300.0,
+            "label": "batch",
+            "notes": null,
+            "selection": null
+          }
+        ],
+        "redo_depth": 99,
+        "undo_depth": 1
+      },
+      "result": {
+        "bpm": 201.0,
+        "notes": null,
+        "selection": null
+      }
+    }
+  ]
+}

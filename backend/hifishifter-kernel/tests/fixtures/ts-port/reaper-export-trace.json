@@ -1,0 +1,824 @@
+{
+  "script": [
+    {
+      "first": 0,
+      "key": "pitch_orig",
+      "op": "curve",
+      "root": "track_bus",
+      "segments": [
+        [
+          180.0,
+          0.0,
+          0.0
+        ],
+        [
+          120.0,
+          60.0,
+          0.01
+        ],
+        [
+          4.0,
+          0.0,
+          0.0
+        ],
+        [
+          80.0,
+          61.5,
+          0.0
+        ],
+        [
+          40.0,
+          0.0,
+          0.0
+        ],
+        [
+          90.0,
+          61.0,
+          -0.003
+        ],
+        [
+          30.0,
+          0.0,
+          0.0
+        ],
+        [
+          160.0,
+          59.0,
+          0.02
+        ],
+        [
+          500.0,
+          60.0,
+          0.0
+        ]
+      ]
+    },
+    {
+      "first": 0,
+      "key": "pitch_edit",
+      "op": "curve",
+      "root": "track_bus",
+      "segments": [
+        [
+          180.0,
+          0.0,
+          0.0
+        ],
+        [
+          120.0,
+          62.0,
+          0.0
+        ],
+        [
+          4.0,
+          0.0,
+          0.0
+        ],
+        [
+          80.0,
+          61.0,
+          0.005
+        ],
+        [
+          40.0,
+          0.0,
+          0.0
+        ],
+        [
+          60.0,
+          61.5,
+          0.0
+        ],
+        [
+          30.0,
+          0.0,
+          0.0
+        ],
+        [
+          30.0,
+          58.0,
+          0.0
+        ],
+        [
+          160.0,
+          59.5,
+          0.02
+        ],
+        [
+          500.0,
+          64.0,
+          -0.004
+        ]
+      ]
+    },
+    {
+      "first": 0,
+      "key": "dyn_orig",
+      "op": "curve",
+      "root": "track_bus",
+      "segments": [
+        [
+          384.0,
+          0.5,
+          0.0
+        ],
+        [
+          40.0,
+          0.001,
+          0.0
+        ],
+        [
+          90.0,
+          0.5,
+          0.0
+        ],
+        [
+          30.0,
+          0.2,
+          0.0
+        ],
+        [
+          660.0,
+          0.4,
+          0.0
+        ]
+      ]
+    },
+    {
+      "first": 0,
+      "key": "extra:volume",
+      "op": "curve",
+      "root": "track_bus",
+      "segments": [
+        [
+          250.0,
+          1.0,
+          0.0
+        ],
+        [
+          300.0,
+          1.0,
+          -0.002
+        ],
+        [
+          300.0,
+          0.4,
+          0.004
+        ]
+      ]
+    },
+    {
+      "first": 0,
+      "key": "extra:pan",
+      "op": "curve",
+      "root": "track_bus",
+      "segments": [
+        [
+          400.0,
+          0.0,
+          0.0
+        ],
+        [
+          200.0,
+          -0.5,
+          0.0
+        ],
+        [
+          100.0,
+          0.25,
+          0.0
+        ]
+      ]
+    },
+    {
+      "clips": [
+        "clip_audio"
+      ],
+      "op": "export"
+    },
+    {
+      "id": "track_bus",
+      "kind": "track",
+      "op": "patch",
+      "patch": {
+        "compose_enabled": true
+      }
+    },
+    {
+      "mode": "zero",
+      "op": "fill"
+    },
+    {
+      "clips": [
+        "clip_audio",
+        "clip_loop"
+      ],
+      "op": "export"
+    },
+    {
+      "mode": "hold",
+      "op": "fill"
+    },
+    {
+      "clips": [
+        "clip_audio",
+        "clip_loop"
+      ],
+      "op": "export"
+    },
+    {
+      "mode": "dry",
+      "op": "fill"
+    },
+    {
+      "clips": [
+        "clip_audio"
+      ],
+      "op": "export"
+    },
+    {
+      "mode": "bridge",
+      "op": "fill"
+    },
+    {
+      "clips": [
+        "clip_loop",
+        "clip_ref",
+        "clip_bend",
+        "missing",
+        "clip_follow",
+        "clip_audio",
+        "clip_loop",
+        "clip_collapsed"
+      ],
+      "op": "export"
+    },
+    {
+      "first": 0,
+      "key": "extra:child_pitch_offset_degrees@track_vox",
+      "op": "curve",
+      "root": "track_bus",
+      "segments": [
+        [
+          300.0,
+          0.0,
+          0.0
+        ],
+        [
+          200.0,
+          1.0,
+          0.0
+        ],
+        [
+          100.0,
+          -2.5,
+          0.0
+        ]
+      ]
+    },
+    {
+      "first": 0,
+      "key": "extra:child_pitch_offset_cents@track_vox2",
+      "op": "curve",
+      "root": "track_bus",
+      "segments": [
+        [
+          1600.0,
+          35.0,
+          0.0
+        ]
+      ]
+    },
+    {
+      "first": 0,
+      "key": "extra:child_pitch_offset_degrees@track_vox2",
+      "op": "curve",
+      "root": "track_bus",
+      "segments": [
+        [
+          1400.0,
+          0.0,
+          0.0
+        ],
+        [
+          200.0,
+          1.5,
+          0.0
+        ]
+      ]
+    },
+    {
+      "op": "scale",
+      "point": 0,
+      "scale": {
+        "key": "Eb"
+      }
+    },
+    {
+      "op": "scale",
+      "point": 1,
+      "position": 2.75,
+      "scale": {
+        "notes": [
+          13,
+          3,
+          6,
+          8,
+          10,
+          3
+        ]
+      }
+    },
+    {
+      "clips": [
+        "clip_audio",
+        "clip_loop"
+      ],
+      "op": "export"
+    },
+    {
+      "id": "clip_audio",
+      "kind": "take",
+      "op": "patch",
+      "patch": {
+        "duration_sec": 6.0,
+        "reversed": true,
+        "source_end_sec": 3.5,
+        "source_start_sec": 0.5
+      },
+      "take": "take_a"
+    },
+    {
+      "id": "clip_audio",
+      "kind": "take",
+      "op": "patch",
+      "patch": {
+        "channel_mode": 3,
+        "duration_sec": 2.0,
+        "gain": 0.5,
+        "loop_enabled": true,
+        "reversed": true,
+        "source_end_sec": 5.25
+      },
+      "take": "take_b"
+    },
+    {
+      "id": "clip_audio",
+      "kind": "clip",
+      "op": "patch",
+      "patch": {
+        "auto_fade_out_sec": 0.05,
+        "clip_gain": 0.75,
+        "clip_playback_rate": 1.5,
+        "fade_in_sec": 0.25,
+        "fade_in_shape": 2.0,
+        "fade_out_dir": -0.5,
+        "fade_out_sec": 0.1,
+        "muted": true,
+        "snap_offset_sec": 0.125
+      }
+    },
+    {
+      "clips": [
+        "clip_audio"
+      ],
+      "op": "export"
+    },
+    {
+      "id": "clip_audio",
+      "kind": "clip",
+      "op": "patch",
+      "patch": {
+        "active_take_id": "take_b"
+      }
+    },
+    {
+      "clips": [
+        "clip_audio"
+      ],
+      "op": "export"
+    },
+    {
+      "id": "clip_loop",
+      "kind": "take",
+      "op": "patch",
+      "patch": {
+        "duration_frames": 96000,
+        "duration_sec": null,
+        "playback_rate": 0.8,
+        "source_end_sec": 0.0,
+        "source_path": "media/Clip.FLAC",
+        "source_sample_rate": 48000,
+        "source_start_sec": -0.75
+      },
+      "take": "take_loop"
+    },
+    {
+      "id": "clip_loop",
+      "kind": "take",
+      "op": "patch",
+      "patch": {
+        "reversed": true
+      },
+      "take": "take_loop"
+    },
+    {
+      "clips": [
+        "clip_loop"
+      ],
+      "op": "export"
+    },
+    {
+      "id": "clip_collapsed",
+      "kind": "clip",
+      "op": "patch",
+      "patch": {
+        "track_id": "track_ref"
+      }
+    },
+    {
+      "id": "track_ref",
+      "kind": "track",
+      "op": "patch",
+      "patch": {
+        "compose_enabled": true,
+        "volume": 20.0
+      }
+    },
+    {
+      "first": 1800,
+      "key": "extra:volume",
+      "op": "curve",
+      "root": "track_ref",
+      "segments": [
+        [
+          200.0,
+          0.5,
+          0.0
+        ]
+      ]
+    },
+    {
+      "first": 1790,
+      "key": "pending",
+      "op": "curve",
+      "root": "track_ref",
+      "segments": [
+        [
+          60.0,
+          0.0,
+          0.05
+        ],
+        [
+          100.0,
+          -1.0,
+          0.0
+        ]
+      ]
+    },
+    {
+      "id": "clip_collapsed",
+      "kind": "take",
+      "op": "patch",
+      "patch": {
+        "source_path": "c.Flac"
+      },
+      "take": "take_c"
+    },
+    {
+      "clips": [
+        "clip_collapsed"
+      ],
+      "op": "export"
+    },
+    {
+      "id": "clip_collapsed",
+      "kind": "take",
+      "op": "patch",
+      "patch": {
+        "source_path": "c.ogg"
+      },
+      "take": "take_c"
+    },
+    {
+      "clips": [
+        "clip_collapsed",
+        "clip_ref"
+      ],
+      "op": "export"
+    },
+    {
+      "id": "clip_collapsed",
+      "kind": "take",
+      "op": "patch",
+      "patch": {
+        "source_path": "  "
+      },
+      "take": "take_c"
+    },
+    {
+      "clips": [
+        "clip_collapsed",
+        "missing"
+      ],
+      "op": "export"
+    },
+    {
+      "clips": [],
+      "op": "export"
+    }
+  ],
+  "trace": [
+    {
+      "result": null,
+      "state_blake3": "63262daefceaa7f6a4a8e3f45c5af0613f831d5371d433cf712a5f90b0bf5347",
+      "summary": {
+        "clips": [
+          "clip_ref track=track_ref active=Some(\"clip_ref_take_1\")",
+          "clip_bend track=track_ref active=Some(\"take_bend\")",
+          "clip_follow track=track_vox active=Some(\"take_follow\")",
+          "clip_audio track=track_vox active=Some(\"take_a\")",
+          "clip_loop track=track_vox2 active=Some(\"take_loop\")",
+          "clip_collapsed track=track_orphan active=Some(\"take_c\")"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "4b11b51587412b109cadc89a5ec8aaf96c718b402b23b342b3a64f12515caf8e",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "4b11b51587412b109cadc89a5ec8aaf96c718b402b23b342b3a64f12515caf8e",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "b99295351c53bfffe271f550252c9e8a7e982e57c00183f57f4811108edbe4e2",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "9580ff91a76bd2a84a0e86abe0d2f4d9a91135e8ee67c97043e7e7dfc820c63a",
+      "summary": null
+    },
+    {
+      "result": {
+        "exported": 1,
+        "skipped": 0,
+        "text": "<ITEM\u0000POSITION 1 2.133333333333\u0000SNAPOFFS 0\u0000LENGTH 3 6.4\u0000LOOP 0\u0000ALLTAKES 0\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000MUTE 0 0\u0000SEL 0\u0000NAME \"a.wav\"\u0000VOLPAN 0.5 0 1 -1\u0000SOFFS 0\u0000PLAYRATE 1.650000095367 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE SECTION\u0000LENGTH 4.950000286102\u0000MODE 2\u0000STARTPOS 1.549999713898\u0000OVERLAP 0.01\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/hfs-fixture-media/a.wav\"\u0000>\u0000>\u0000TAKE\u0000NAME \"b.wav\"\u0000TAKEVOLPAN 0 1 -1\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000SOFFS 1\u0000PLAYRATE 1.349999904633 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/hfs-fixture-media/b.wav\"\u0000>\u0000>\u0000<ENVSEG PANENV2\u0000SEG_RANGE 1 4 2.133333333333 8.533333333333\u0000PT 1 0 0 0 0 0 0 2.133333333333\u0000PT 1.995 0 0 0 0 0 0 4.256\u0000PT 2 0.5 0 0 0 0 0 4.266666666667\u0000PT 2.995 0.5 0 0 0 0 0 6.389333333333\u0000PT 3 -0.25 0 0 0 0 0 6.4\u0000PT 3.495 -0.25 0 0 0 0 0 7.456\u0000PT 3.5 0 0 0 0 0 0 7.466666666667\u0000PT 4 0 0 0 0 0 0 8.533333333333\u0000>\u0000TRACKSKIP 1 1\u0000",
+        "tracks": 1
+      },
+      "state_blake3": "9580ff91a76bd2a84a0e86abe0d2f4d9a91135e8ee67c97043e7e7dfc820c63a",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "21a8a7342e80b3fa3d5cd7f9a039eddaa601f82fef59911215d168912acbfd36",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "21a8a7342e80b3fa3d5cd7f9a039eddaa601f82fef59911215d168912acbfd36",
+      "summary": null
+    },
+    {
+      "result": {
+        "exported": 2,
+        "skipped": 0,
+        "text": "<ITEM\u0000POSITION 1 2.133333333333\u0000SNAPOFFS 0\u0000LENGTH 3 6.4\u0000LOOP 0\u0000ALLTAKES 0\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000MUTE 0 0\u0000SEL 0\u0000NAME \"a.wav\"\u0000VOLPAN 0.5 0 1 -1\u0000SOFFS 0\u0000PLAYRATE 1.650000095367 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE SECTION\u0000LENGTH 4.950000286102\u0000MODE 2\u0000STARTPOS 1.549999713898\u0000OVERLAP 0.01\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/hfs-fixture-media/a.wav\"\u0000>\u0000>\u0000<PITCHENV\u0000ACT 1 -1\u0000VIS 1 1 1\u0000LANEHEIGHT 0 0\u0000ARM 0\u0000DEFSHAPE 0 4 -1\u0000PT 0 1.799999237061 0\u0000PT 0.816750047207 0.810001373291 0\u0000PT 0.825000047684 0 0\u0000PT 0.849750049114 0 0\u0000PT 0.858000049591 -0.5 0\u0000PT 1.509750087261 -0.104999542236 0\u0000PT 1.518000087738 0 0\u0000PT 1.839750106335 0 0\u0000PT 1.848000106812 0.5 0\u0000PT 2.334750134945 0.676998138428 0\u0000PT 2.343000135422 0 0\u0000PT 2.829750163555 0 0\u0000PT 2.838000164032 0.5 0\u0000PT 4.149750239849 0.5 0\u0000PT 4.158000240326 4 0\u0000PT 4.950000286102 3.619998931885 0\u0000>\u0000TAKE\u0000NAME \"b.wav\"\u0000TAKEVOLPAN 0 1 -1\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000SOFFS 1\u0000PLAYRATE 1.349999904633 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/hfs-fixture-media/b.wav\"\u0000>\u0000>\u0000<ENVSEG PANENV2\u0000SEG_RANGE 1 4 2.133333333333 8.533333333333\u0000PT 1 0 0 0 0 0 0 2.133333333333\u0000PT 1.995 0 0 0 0 0 0 4.256\u0000PT 2 0.5 0 0 0 0 0 4.266666666667\u0000PT 2.995 0.5 0 0 0 0 0 6.389333333333\u0000PT 3 -0.25 0 0 0 0 0 6.4\u0000PT 3.495 -0.25 0 0 0 0 0 7.456\u0000PT 3.5 0 0 0 0 0 0 7.466666666667\u0000PT 4 0 0 0 0 0 0 8.533333333333\u0000>\u0000TRACKSKIP 1 1\u0000<ITEM\u0000POSITION 0 0\u0000SNAPOFFS 0\u0000LENGTH 8 17.066666666667\u0000LOOP 1\u0000ALLTAKES 0\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000MUTE 0 0\u0000SEL 0\u0000NAME \"loop.wav\"\u0000VOLPAN 1 0 1 -1\u0000SOFFS 3\u0000PLAYRATE 1 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/hfs-fixture-media/loop.wav\"\u0000>\u0000<PITCHENV\u0000ACT 1 -1\u0000VIS 1 1 1\u0000LANEHEIGHT 0 0\u0000ARM 0\u0000DEFSHAPE 0 4 -1\u0000PT 0 0 0\u0000PT 0.895 0 0\u0000PT 0.9 2 0\u0000PT 1.495 0.810001373291 0\u0000PT 1.5 0 0\u0000PT 1.515 0 0\u0000PT 1.52 -0.5 0\u0000PT 1.915 -0.104999542236 0\u0000PT 1.92 0 0\u0000PT 2.115 0 0\u0000PT 2.12 0.5 0\u0000PT 2.415 0.676998138428 0\u0000PT 2.42 0 0\u0000PT 2.715 0 0\u0000PT 2.72 0.5 0\u0000PT 3.515 0.5 0\u0000PT 3.52 4 0\u0000PT 6.015 2.004001617432 0\u0000PT 6.02 0 0\u0000PT 8 0 0\u0000>\u0000>\u0000<ENVSEG VOLENV2\u0000SEG_RANGE 0 8 0 17.066666666667\u0000PT 0 1 0 0 0 0 0 0\u0000PT 1.26 0.995999991894 0 0 0 0 0 2.688\u0000PT 2.75 0.40000000596 0 0 0 0 0 5.866666666667\u0000PT 4.245 1.595999956131 0 0 0 0 0 9.056\u0000PT 4.25 1 0 0 0 0 0 9.066666666667\u0000PT 8 1 0 0 0 0 0 17.066666666667\u0000>\u0000<ENVSEG PANENV2\u0000SEG_RANGE 0 8 0 17.066666666667\u0000PT 0 0 0 0 0 0 0 0\u0000PT 1.995 0 0 0 0 0 0 4.256\u0000PT 2 0.5 0 0 0 0 0 4.266666666667\u0000PT 2.995 0.5 0 0 0 0 0 6.389333333333\u0000PT 3 -0.25 0 0 0 0 0 6.4\u0000PT 3.495 -0.25 0 0 0 0 0 7.456\u0000PT 3.5 0 0 0 0 0 0 7.466666666667\u0000PT 8 0 0 0 0 0 0 17.066666666667\u0000>\u0000TRACKSKIP 1 1\u0000",
+        "tracks": 2
+      },
+      "state_blake3": "21a8a7342e80b3fa3d5cd7f9a039eddaa601f82fef59911215d168912acbfd36",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "21a8a7342e80b3fa3d5cd7f9a039eddaa601f82fef59911215d168912acbfd36",
+      "summary": null
+    },
+    {
+      "result": {
+        "exported": 2,
+        "skipped": 0,
+        "text": "<ITEM\u0000POSITION 1 2.133333333333\u0000SNAPOFFS 0\u0000LENGTH 3 6.4\u0000LOOP 0\u0000ALLTAKES 0\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000MUTE 0 0\u0000SEL 0\u0000NAME \"a.wav\"\u0000VOLPAN 0.5 0 1 -1\u0000SOFFS 0\u0000PLAYRATE 1.650000095367 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE SECTION\u0000LENGTH 4.950000286102\u0000MODE 2\u0000STARTPOS 1.549999713898\u0000OVERLAP 0.01\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/hfs-fixture-media/a.wav\"\u0000>\u0000>\u0000<PITCHENV\u0000ACT 1 -1\u0000VIS 1 1 1\u0000LANEHEIGHT 0 0\u0000ARM 0\u0000DEFSHAPE 0 4 -1\u0000PT 0 1.799999237061 0\u0000PT 0.833250048161 0.810001373291 0\u0000PT 0.849750049114 0.810001373291 0\u0000PT 0.858000049591 -0.5 0\u0000PT 1.526250088215 -0.075487367809 0\u0000PT 1.856250107288 0.502998352051 0\u0000PT 2.334750134945 0.676998138428 0\u0000PT 2.343000135422 0 0\u0000PT 2.829750163555 0 0\u0000PT 2.838000164032 0.5 0\u0000PT 4.149750239849 0.5 0\u0000PT 4.158000240326 4 0\u0000PT 4.950000286102 3.619998931885 0\u0000>\u0000TAKE\u0000NAME \"b.wav\"\u0000TAKEVOLPAN 0 1 -1\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000SOFFS 1\u0000PLAYRATE 1.349999904633 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/hfs-fixture-media/b.wav\"\u0000>\u0000>\u0000<ENVSEG PANENV2\u0000SEG_RANGE 1 4 2.133333333333 8.533333333333\u0000PT 1 0 0 0 0 0 0 2.133333333333\u0000PT 1.995 0 0 0 0 0 0 4.256\u0000PT 2 0.5 0 0 0 0 0 4.266666666667\u0000PT 2.995 0.5 0 0 0 0 0 6.389333333333\u0000PT 3 -0.25 0 0 0 0 0 6.4\u0000PT 3.495 -0.25 0 0 0 0 0 7.456\u0000PT 3.5 0 0 0 0 0 0 7.466666666667\u0000PT 4 0 0 0 0 0 0 8.533333333333\u0000>\u0000TRACKSKIP 1 1\u0000<ITEM\u0000POSITION 0 0\u0000SNAPOFFS 0\u0000LENGTH 8 17.066666666667\u0000LOOP 1\u0000ALLTAKES 0\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000MUTE 0 0\u0000SEL 0\u0000NAME \"loop.wav\"\u0000VOLPAN 1 0 1 -1\u0000SOFFS 3\u0000PLAYRATE 1 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/hfs-fixture-media/loop.wav\"\u0000>\u0000<PITCHENV\u0000ACT 1 -1\u0000VIS 1 1 1\u0000LANEHEIGHT 0 0\u0000ARM 0\u0000DEFSHAPE 0 4 -1\u0000PT 0 2 0\u0000PT 0.91 1.979999542236 0\u0000PT 1.505 0.810001373291 0\u0000PT 1.515 0.810001373291 0\u0000PT 1.52 -0.5 0\u0000PT 1.935 -0.104999542236 0\u0000PT 2.115 -0.104999542236 0\u0000PT 2.12 0.5 0\u0000PT 2.415 0.676998138428 0\u0000PT 2.42 0 0\u0000PT 2.715 0 0\u0000PT 2.72 0.5 0\u0000PT 3.515 0.5 0\u0000PT 3.52 4 0\u0000PT 6.04 2.004001617432 0\u0000PT 8 2.004001617432 0\u0000>\u0000>\u0000<ENVSEG VOLENV2\u0000SEG_RANGE 0 8 0 17.066666666667\u0000PT 0 1 0 0 0 0 0 0\u0000PT 1.26 0.995999991894 0 0 0 0 0 2.688\u0000PT 2.75 0.40000000596 0 0 0 0 0 5.866666666667\u0000PT 4.245 1.595999956131 0 0 0 0 0 9.056\u0000PT 4.25 1 0 0 0 0 0 9.066666666667\u0000PT 8 1 0 0 0 0 0 17.066666666667\u0000>\u0000<ENVSEG PANENV2\u0000SEG_RANGE 0 8 0 17.066666666667\u0000PT 0 0 0 0 0 0 0 0\u0000PT 1.995 0 0 0 0 0 0 4.256\u0000PT 2 0.5 0 0 0 0 0 4.266666666667\u0000PT 2.995 0.5 0 0 0 0 0 6.389333333333\u0000PT 3 -0.25 0 0 0 0 0 6.4\u0000PT 3.495 -0.25 0 0 0 0 0 7.456\u0000PT 3.5 0 0 0 0 0 0 7.466666666667\u0000PT 8 0 0 0 0 0 0 17.066666666667\u0000>\u0000TRACKSKIP 1 1\u0000",
+        "tracks": 2
+      },
+      "state_blake3": "21a8a7342e80b3fa3d5cd7f9a039eddaa601f82fef59911215d168912acbfd36",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "21a8a7342e80b3fa3d5cd7f9a039eddaa601f82fef59911215d168912acbfd36",
+      "summary": null
+    },
+    {
+      "result": {
+        "exported": 1,
+        "skipped": 0,
+        "text": "<ITEM\u0000POSITION 1 2.133333333333\u0000SNAPOFFS 0\u0000LENGTH 3 6.4\u0000LOOP 0\u0000ALLTAKES 0\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000MUTE 0 0\u0000SEL 0\u0000NAME \"a.wav\"\u0000VOLPAN 0.5 0 1 -1\u0000SOFFS 0\u0000PLAYRATE 1.650000095367 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE SECTION\u0000LENGTH 4.950000286102\u0000MODE 2\u0000STARTPOS 1.549999713898\u0000OVERLAP 0.01\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/hfs-fixture-media/a.wav\"\u0000>\u0000>\u0000<PITCHENV\u0000ACT 1 -1\u0000VIS 1 1 1\u0000LANEHEIGHT 0 0\u0000ARM 0\u0000DEFSHAPE 0 4 -1\u0000PT 0 1.799999237061 0\u0000PT 0.816750047207 0.810001373291 0\u0000PT 0.825000047684 0 0\u0000PT 0.849750049114 0 0\u0000PT 0.858000049591 -0.5 0\u0000PT 1.526250088215 -0.075487367809 0\u0000PT 1.856250107288 0.502998352051 0\u0000PT 2.334750134945 0.676998138428 0\u0000PT 2.343000135422 0 0\u0000PT 2.829750163555 0 0\u0000PT 2.838000164032 0.5 0\u0000PT 4.149750239849 0.5 0\u0000PT 4.158000240326 4 0\u0000PT 4.950000286102 3.619998931885 0\u0000>\u0000TAKE\u0000NAME \"b.wav\"\u0000TAKEVOLPAN 0 1 -1\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000SOFFS 1\u0000PLAYRATE 1.349999904633 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/hfs-fixture-media/b.wav\"\u0000>\u0000>\u0000<ENVSEG PANENV2\u0000SEG_RANGE 1 4 2.133333333333 8.533333333333\u0000PT 1 0 0 0 0 0 0 2.133333333333\u0000PT 1.995 0 0 0 0 0 0 4.256\u0000PT 2 0.5 0 0 0 0 0 4.266666666667\u0000PT 2.995 0.5 0 0 0 0 0 6.389333333333\u0000PT 3 -0.25 0 0 0 0 0 6.4\u0000PT 3.495 -0.25 0 0 0 0 0 7.456\u0000PT 3.5 0 0 0 0 0 0 7.466666666667\u0000PT 4 0 0 0 0 0 0 8.533333333333\u0000>\u0000TRACKSKIP 1 1\u0000",
+        "tracks": 1
+      },
+      "state_blake3": "21a8a7342e80b3fa3d5cd7f9a039eddaa601f82fef59911215d168912acbfd36",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "21a8a7342e80b3fa3d5cd7f9a039eddaa601f82fef59911215d168912acbfd36",
+      "summary": null
+    },
+    {
+      "result": {
+        "exported": 6,
+        "skipped": 1,
+        "text": "<ITEM\u0000POSITION 9 33.066666666667\u0000SNAPOFFS 0\u0000LENGTH 2 32\u0000LOOP 0\u0000ALLTAKES 0\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000MUTE 0 0\u0000SEL 0\u0000NAME \"c.wav\"\u0000VOLPAN 1 0 1 -1\u0000SOFFS 99.211\u0000PLAYRATE 2 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/media/c.wav\"\u0000>\u0000>\u0000TRACKSKIP 2 1\u0000<ITEM\u0000POSITION 1 2.133333333333\u0000SNAPOFFS 0\u0000LENGTH 3 6.4\u0000LOOP 0\u0000ALLTAKES 0\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000MUTE 0 0\u0000SEL 0\u0000NAME \"a.wav\"\u0000VOLPAN 0.5 0 1 -1\u0000SOFFS 0\u0000PLAYRATE 1.650000095367 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE SECTION\u0000LENGTH 4.950000286102\u0000MODE 2\u0000STARTPOS 1.549999713898\u0000OVERLAP 0.01\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/hfs-fixture-media/a.wav\"\u0000>\u0000>\u0000<PITCHENV\u0000ACT 1 -1\u0000VIS 1 1 1\u0000LANEHEIGHT 0 0\u0000ARM 0\u0000DEFSHAPE 0 4 -1\u0000PT 0 1.799999237061 0\u0000PT 0.833250048161 0.810001373291 0\u0000PT 0.849750049114 0.810001373291 0\u0000PT 0.858000049591 -0.5 0\u0000PT 1.526250088215 -0.075487367809 0\u0000PT 1.856250107288 0.502998352051 0\u0000PT 2.334750134945 0.676998138428 0\u0000PT 2.343000135422 0 0\u0000PT 2.829750163555 0 0\u0000PT 2.838000164032 0.5 0\u0000PT 4.149750239849 0.5 0\u0000PT 4.158000240326 4 0\u0000PT 4.950000286102 3.619998931885 0\u0000>\u0000TAKE\u0000NAME \"b.wav\"\u0000TAKEVOLPAN 0 1 -1\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000SOFFS 1\u0000PLAYRATE 1.349999904633 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/hfs-fixture-media/b.wav\"\u0000>\u0000>\u0000<ITEM\u0000POSITION 6 12.8\u0000SNAPOFFS 0\u0000LENGTH 1 2.133333333333\u0000LOOP 0\u0000ALLTAKES 0\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000MUTE 0 0\u0000SEL 0\u0000NAME \"\"\u0000VOLPAN 1 0 1 -1\u0000SOFFS 0\u0000PLAYRATE 1 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE MIDI\u0000HASDATA 1 24 QN\u0000CCINTERP 32\u0000IGNTEMPO 0 128 4 4\u0000E 0 90 3C 40\u0000E 51 80 3C 00\u0000>\u0000>\u0000<ENVSEG PANENV2\u0000SEG_RANGE 1 4 2.133333333333 8.533333333333\u0000PT 1 0 0 0 0 0 0 2.133333333333\u0000PT 1.995 0 0 0 0 0 0 4.256\u0000PT 2 0.5 0 0 0 0 0 4.266666666667\u0000PT 2.995 0.5 0 0 0 0 0 6.389333333333\u0000PT 3 -0.25 0 0 0 0 0 6.4\u0000PT 3.495 -0.25 0 0 0 0 0 7.456\u0000PT 3.5 0 0 0 0 0 0 7.466666666667\u0000PT 4 0 0 0 0 0 0 8.533333333333\u0000>\u0000TRACKSKIP 1 1\u0000<ITEM\u0000POSITION 0 0\u0000SNAPOFFS 0\u0000LENGTH 8 17.066666666667\u0000LOOP 1\u0000ALLTAKES 0\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000MUTE 0 0\u0000SEL 0\u0000NAME \"loop.wav\"\u0000VOLPAN 1 0 1 -1\u0000SOFFS 3\u0000PLAYRATE 1 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/hfs-fixture-media/loop.wav\"\u0000>\u0000<PITCHENV\u0000ACT 1 -1\u0000VIS 1 1 1\u0000LANEHEIGHT 0 0\u0000ARM 0\u0000DEFSHAPE 0 4 -1\u0000PT 0 2 0\u0000PT 0.91 1.979999542236 0\u0000PT 1.505 0.810001373291 0\u0000PT 1.515 0.810001373291 0\u0000PT 1.52 -0.5 0\u0000PT 1.935 -0.104999542236 0\u0000PT 2.115 -0.104999542236 0\u0000PT 2.12 0.5 0\u0000PT 2.415 0.676998138428 0\u0000PT 2.42 0 0\u0000PT 2.715 0 0\u0000PT 2.72 0.5 0\u0000PT 3.515 0.5 0\u0000PT 3.52 4 0\u0000PT 6.04 2.004001617432 0\u0000PT 8 2.004001617432 0\u0000>\u0000>\u0000<ENVSEG VOLENV2\u0000SEG_RANGE 0 8 0 17.066666666667\u0000PT 0 1 0 0 0 0 0 0\u0000PT 1.26 0.995999991894 0 0 0 0 0 2.688\u0000PT 2.75 0.40000000596 0 0 0 0 0 5.866666666667\u0000PT 4.245 1.595999956131 0 0 0 0 0 9.056\u0000PT 4.25 1 0 0 0 0 0 9.066666666667\u0000PT 8 1 0 0 0 0 0 17.066666666667\u0000>\u0000<ENVSEG PANENV2\u0000SEG_RANGE 0 8 0 17.066666666667\u0000PT 0 0 0 0 0 0 0 0\u0000PT 1.995 0 0 0 0 0 0 4.256\u0000PT 2 0.5 0 0 0 0 0 4.266666666667\u0000PT 2.995 0.5 0 0 0 0 0 6.389333333333\u0000PT 3 -0.25 0 0 0 0 0 6.4\u0000PT 3.495 -0.25 0 0 0 0 0 7.456\u0000PT 3.5 0 0 0 0 0 0 7.466666666667\u0000PT 8 0 0 0 0 0 0 17.066666666667\u0000>\u0000TRACKSKIP 1 1\u0000<ITEM\u0000POSITION 0 0\u0000SNAPOFFS 0\u0000LENGTH 4 8.533333333333\u0000LOOP 0\u0000ALLTAKES 0\u0000FADEIN 2 0.2 0 2 0 0 0\u0000FADEOUT 5 0.4 0 5 0 0 0\u0000MUTE 0 0\u0000SEL 0\u0000NAME \"melody.mid\"\u0000VOLPAN 1 0 1 -1\u0000SOFFS 0\u0000PLAYRATE 1 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE MIDI\u0000HASDATA 1 24 QN\u0000CCINTERP 32\u0000IGNTEMPO 0 128 4 4\u0000E 0 90 3C 64\u0000E 51 80 3C 00\u0000E 0 91 3F 5A\u0000E 77 81 3F 00\u0000>\u0000>\u0000<ITEM\u0000POSITION 4 8.533333333333\u0000SNAPOFFS 0\u0000LENGTH 2 4.266666666667\u0000LOOP 0\u0000ALLTAKES 0\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000MUTE 0 0\u0000SEL 0\u0000NAME \"bend take\"\u0000VOLPAN 1 0 1 -1\u0000SOFFS 0\u0000PLAYRATE 1 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE MIDI\u0000HASDATA 1 24 QN\u0000CCINTERP 32\u0000IGNTEMPO 0 128 4 4\u0000E 0 93 41 46\u0000E 13 83 41 00\u0000E 0 93 35 46\u0000E 0 E3 00 00\u0000E 13 93 37 46\u0000E 12 83 35 00\u0000E 0 83 37 00\u0000E 0 93 47 46\u0000E 0 93 49 46\u0000E 0 E3 00 60\u0000E 13 83 47 00\u0000E 26 83 49 00\u0000>\u0000TAKE\u0000NAME \"pure\"\u0000TAKEVOLPAN 0 1 -1\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000SOFFS 0\u0000PLAYRATE 1 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE MIDI\u0000HASDATA 1 24 QN\u0000CCINTERP 32\u0000IGNTEMPO 0 128 4 4\u0000E 0 90 48 40\u0000E 26 80 48 00\u0000>\u0000>\u0000TRACKSKIP 1 1\u0000",
+        "tracks": 4
+      },
+      "state_blake3": "21a8a7342e80b3fa3d5cd7f9a039eddaa601f82fef59911215d168912acbfd36",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "306d699debb22ee699208418d8ba8f6a571be37aa3850d2dd7af2836a4e6c15f",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "d88fcd047efa5870e1f9207aedf76d897d4894b5d30cd2337c4bcf308c696b66",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "e16584b5c3d89c241ad55e27386470fafcfead638b2b08566c67b49594c574a3",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "db7f59877df8799217c041470f1c4f3b067fde4292900efe93ad787457d16879",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "2ac5d19e11a7fd0dac8e6b03b0c540d66209bc1c9b9121c639dd2b2117527106",
+      "summary": null
+    },
+    {
+      "result": {
+        "exported": 2,
+        "skipped": 0,
+        "text": "<ITEM\u0000POSITION 1 2.133333333333\u0000SNAPOFFS 0\u0000LENGTH 3 23.733333333333\u0000LOOP 0\u0000ALLTAKES 0\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000MUTE 0 0\u0000SEL 0\u0000NAME \"a.wav\"\u0000VOLPAN 0.5 0 1 -1\u0000SOFFS 0\u0000PLAYRATE 1.650000095367 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE SECTION\u0000LENGTH 4.950000286102\u0000MODE 2\u0000STARTPOS 1.549999713898\u0000OVERLAP 0.01\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/hfs-fixture-media/a.wav\"\u0000>\u0000>\u0000<PITCHENV\u0000ACT 1 -1\u0000VIS 1 1 1\u0000LANEHEIGHT 0 0\u0000ARM 0\u0000DEFSHAPE 0 6 -1\u0000PT 0 1.799999237061 0\u0000PT 0.816750047207 0.810001373291 0\u0000PT 0.858000049591 1 0\u0000PT 1.518000087738 1.210975885391 0\u0000PT 1.864500107765 1.756000518799 0\u0000PT 2.334750134945 1.926998138428 0\u0000PT 2.343000135422 0 0\u0000PT 2.829750163555 0 0\u0000PT 2.838000164032 -3.875 0\u0000PT 2.879250166416 -3.89999961853 0\u0000PT 2.887500166893 -5.269999980927 0\u0000PT 3.291750190258 -5.433332920074 0\u0000PT 3.300000190735 0.5 0\u0000PT 4.149750239849 0.5 0\u0000PT 4.158000240326 4 0\u0000PT 4.950000286102 3.619998931885 0\u0000>\u0000TAKE\u0000NAME \"b.wav\"\u0000TAKEVOLPAN 0 1 -1\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000SOFFS 1\u0000PLAYRATE 1.349999904633 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/hfs-fixture-media/b.wav\"\u0000>\u0000>\u0000<ENVSEG PANENV2\u0000SEG_RANGE 1 4 2.133333333333 25.866666666667\u0000PT 1 0 0 0 0 0 0 2.133333333333\u0000PT 1.995 0 0 0 0 0 0 4.256\u0000PT 2 0.5 0 0 0 0 0 4.266666666667\u0000PT 2.995 0.5 0 0 0 0 0 9.786666666667\u0000PT 3 -0.25 0 0 0 0 0 9.866666666667\u0000PT 3.495 -0.25 0 0 0 0 0 17.786666666667\u0000PT 3.5 0 0 0 0 0 0 17.866666666667\u0000PT 4 0 0 0 0 0 0 25.866666666667\u0000>\u0000TRACKSKIP 1 1\u0000<ITEM\u0000POSITION 0 0\u0000SNAPOFFS 0\u0000LENGTH 8 89.866666666667\u0000LOOP 1\u0000ALLTAKES 0\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000MUTE 0 0\u0000SEL 0\u0000NAME \"loop.wav\"\u0000VOLPAN 1 0 1 -1\u0000SOFFS 3\u0000PLAYRATE 1 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/hfs-fixture-media/loop.wav\"\u0000>\u0000<PITCHENV\u0000ACT 1 -1\u0000VIS 1 1 1\u0000LANEHEIGHT 0 0\u0000ARM 0\u0000DEFSHAPE 0 5 -1\u0000PT 0 2.349999904633 0\u0000PT 0.91 2.329999446869 0\u0000PT 1.505 1.160001397133 0\u0000PT 1.515 1.160001397133 0\u0000PT 1.52 -0.15000000596 0\u0000PT 1.935 0.245000451803 0\u0000PT 2.115 0.245000451803 0\u0000PT 2.12 0.850000023842 0\u0000PT 2.415 1.02699816227 0\u0000PT 2.42 0 0\u0000PT 2.715 0 0\u0000PT 2.72 0.850000023842 0\u0000PT 3.515 0.850000023842 0\u0000PT 3.52 4.349999904633 0\u0000PT 6.04 2.354001522064 0\u0000PT 8 2.354001522064 0\u0000>\u0000>\u0000<ENVSEG VOLENV2\u0000SEG_RANGE 0 8 0 89.866666666667\u0000PT 0 1 0 0 0 0 0 0\u0000PT 1.26 0.995999991894 0 0 0 0 0 2.688\u0000PT 2.75 0.40000000596 0 0 0 0 0 5.866666666667\u0000PT 4.245 1.595999956131 0 0 0 0 0 29.786666666667\u0000PT 4.25 1 0 0 0 0 0 29.866666666667\u0000PT 8 1 0 0 0 0 0 89.866666666667\u0000>\u0000<ENVSEG PANENV2\u0000SEG_RANGE 0 8 0 89.866666666667\u0000PT 0 0 0 0 0 0 0 0\u0000PT 1.995 0 0 0 0 0 0 4.256\u0000PT 2 0.5 0 0 0 0 0 4.266666666667\u0000PT 2.995 0.5 0 0 0 0 0 9.786666666667\u0000PT 3 -0.25 0 0 0 0 0 9.866666666667\u0000PT 3.495 -0.25 0 0 0 0 0 17.786666666667\u0000PT 3.5 0 0 0 0 0 0 17.866666666667\u0000PT 8 0 0 0 0 0 0 89.866666666667\u0000>\u0000TRACKSKIP 1 1\u0000",
+        "tracks": 2
+      },
+      "state_blake3": "2ac5d19e11a7fd0dac8e6b03b0c540d66209bc1c9b9121c639dd2b2117527106",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "f07ab5f0bfc418e0e38839a18544a7a47b21b5e569eff8ec9ccfd67fb20243fd",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "e01175280beab384b42072c22dc9d15b20f8274fbe4f5ff986f5e4a2d2cca853",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "c41857a0dc8869c757ac2fdeaf25f3ba77a2ece41e2d18a7299394a4d7e875fe",
+      "summary": null
+    },
+    {
+      "result": {
+        "exported": 1,
+        "skipped": 0,
+        "text": "<ITEM\u0000POSITION 1 2.133333333333\u0000SNAPOFFS 0.125\u0000LENGTH 3 23.733333333333\u0000LOOP 0\u0000ALLTAKES 0\u0000FADEIN 2 0.25 0 2 0 0 0\u0000FADEOUT 0 0.1 0.05 0 1 -0.5 0\u0000MUTE 1 0\u0000SEL 0\u0000NAME \"a.wav\"\u0000VOLPAN 0.75 0 1 -1\u0000SOFFS 2.5\u0000PLAYRATE 1.650000095367 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE SECTION\u0000LENGTH 3\u0000MODE 3\u0000STARTPOS 0\u0000OVERLAP 0.01\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/hfs-fixture-media/a.wav\"\u0000>\u0000>\u0000<PITCHENV\u0000ACT 1 -1\u0000VIS 1 1 1\u0000LANEHEIGHT 0 0\u0000ARM 0\u0000DEFSHAPE 0 6 -1\u0000PT 0 1.799999237061 0\u0000PT 0.816750047207 0.810001373291 0\u0000PT 0.858000049591 1 0\u0000PT 1.518000087738 1.210975885391 0\u0000PT 1.864500107765 1.756000518799 0\u0000PT 2.334750134945 1.926998138428 0\u0000PT 2.343000135422 0 0\u0000PT 2.829750163555 0 0\u0000PT 2.838000164032 -3.875 0\u0000PT 2.879250166416 -3.89999961853 0\u0000PT 2.887500166893 -5.269999980927 0\u0000PT 3.291750190258 -5.433332920074 0\u0000PT 3.300000190735 0.5 0\u0000PT 4.149750239849 0.5 0\u0000PT 4.158000240326 4 0\u0000PT 4.950000286102 3.619998931885 0\u0000>\u0000TAKE\u0000NAME \"b.wav\"\u0000TAKEVOLPAN 0 0.5 -1\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000SOFFS 0\u0000PLAYRATE 1.349999904633 1 0 -1 0 0.0025\u0000CHANMODE 3\u0000<SOURCE SECTION\u0000LENGTH 0\u0000MODE 3\u0000STARTPOS 0\u0000OVERLAP 0.01\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/hfs-fixture-media/b.wav\"\u0000>\u0000>\u0000>\u0000<ENVSEG PANENV2\u0000SEG_RANGE 1 4 2.133333333333 25.866666666667\u0000PT 1 0 0 0 0 0 0 2.133333333333\u0000PT 1.995 0 0 0 0 0 0 4.256\u0000PT 2 0.5 0 0 0 0 0 4.266666666667\u0000PT 2.995 0.5 0 0 0 0 0 9.786666666667\u0000PT 3 -0.25 0 0 0 0 0 9.866666666667\u0000PT 3.495 -0.25 0 0 0 0 0 17.786666666667\u0000PT 3.5 0 0 0 0 0 0 17.866666666667\u0000PT 4 0 0 0 0 0 0 25.866666666667\u0000>\u0000TRACKSKIP 1 1\u0000",
+        "tracks": 1
+      },
+      "state_blake3": "c41857a0dc8869c757ac2fdeaf25f3ba77a2ece41e2d18a7299394a4d7e875fe",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "1f311e5002fc6ef41abbc5b35ab80df989f79c1306cb00decdcbb1e6e33736ee",
+      "summary": {
+        "clips": [
+          "clip_ref track=track_ref active=Some(\"clip_ref_take_1\")",
+          "clip_bend track=track_ref active=Some(\"take_bend\")",
+          "clip_follow track=track_vox active=Some(\"take_follow\")",
+          "clip_audio track=track_vox active=Some(\"take_b\")",
+          "clip_loop track=track_vox2 active=Some(\"take_loop\")",
+          "clip_collapsed track=track_orphan active=Some(\"take_c\")"
+        ]
+      }
+    },
+    {
+      "result": {
+        "exported": 1,
+        "skipped": 0,
+        "text": "<ITEM\u0000POSITION 1 2.133333333333\u0000SNAPOFFS 0.125\u0000LENGTH 3 23.733333333333\u0000LOOP 1\u0000ALLTAKES 0\u0000FADEIN 2 0.25 0 2 0 0 0\u0000FADEOUT 0 0.1 0.05 0 1 -0.5 0\u0000MUTE 1 0\u0000SEL 0\u0000NAME \"b.wav\"\u0000VOLPAN 0.75 0 0.5 -1\u0000SOFFS 0\u0000PLAYRATE 1.349999904633 1 0 -1 0 0.0025\u0000CHANMODE 3\u0000<SOURCE SECTION\u0000LENGTH 0\u0000MODE 3\u0000STARTPOS 0\u0000OVERLAP 0.01\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/hfs-fixture-media/b.wav\"\u0000>\u0000>\u0000<PITCHENV\u0000ACT 1 -1\u0000VIS 1 1 1\u0000LANEHEIGHT 0 0\u0000ARM 0\u0000DEFSHAPE 0 6 -1\u0000PT 0 1.799999237061 0\u0000PT 0.668249952793 0.810001373291 0\u0000PT 0.701999950409 1 0\u0000PT 1.241999912262 1.210975885391 0\u0000PT 1.525499892235 1.756000518799 0\u0000PT 1.910249865055 1.926998138428 0\u0000PT 1.916999864578 0 0\u0000PT 2.315249836445 0 0\u0000PT 2.321999835968 -3.875 0\u0000PT 2.355749833584 -3.89999961853 0\u0000PT 2.362499833107 -5.269999980927 0\u0000PT 2.693249809742 -5.433332920074 0\u0000PT 2.699999809265 0.5 0\u0000PT 3.395249760151 0.5 0\u0000PT 3.401999759674 4 0\u0000PT 4.049999713898 3.619998931885 0\u0000>\u0000TAKE\u0000NAME \"a.wav\"\u0000TAKEVOLPAN 0 1 -1\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000SOFFS 2.5\u0000PLAYRATE 1.650000095367 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE SECTION\u0000LENGTH 3\u0000MODE 3\u0000STARTPOS 0\u0000OVERLAP 0.01\u0000<SOURCE WAVE\u0000FILE \"<fixtures>/projects/hfs-fixture-media/a.wav\"\u0000>\u0000>\u0000>\u0000<ENVSEG PANENV2\u0000SEG_RANGE 1 4 2.133333333333 25.866666666667\u0000PT 1 0 0 0 0 0 0 2.133333333333\u0000PT 1.995 0 0 0 0 0 0 4.256\u0000PT 2 0.5 0 0 0 0 0 4.266666666667\u0000PT 2.995 0.5 0 0 0 0 0 9.786666666667\u0000PT 3 -0.25 0 0 0 0 0 9.866666666667\u0000PT 3.495 -0.25 0 0 0 0 0 17.786666666667\u0000PT 3.5 0 0 0 0 0 0 17.866666666667\u0000PT 4 0 0 0 0 0 0 25.866666666667\u0000>\u0000TRACKSKIP 1 1\u0000",
+        "tracks": 1
+      },
+      "state_blake3": "1f311e5002fc6ef41abbc5b35ab80df989f79c1306cb00decdcbb1e6e33736ee",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "d778e56139329b4fc7df961f170b9af6ede692694b291c7ff54789456b481948",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "d71a56697b448a1aefc4bdb519c000b31d66ce54d61d342112ddc5a741271c4e",
+      "summary": null
+    },
+    {
+      "result": {
+        "exported": 1,
+        "skipped": 0,
+        "text": "<ITEM\u0000POSITION 0 0\u0000SNAPOFFS 0\u0000LENGTH 8 89.866666666667\u0000LOOP 1\u0000ALLTAKES 0\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000MUTE 0 0\u0000SEL 0\u0000NAME \"loop.wav\"\u0000VOLPAN 1 0 1 -1\u0000SOFFS 0\u0000PLAYRATE 0.800000011921 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE SECTION\u0000LENGTH 0\u0000MODE 3\u0000STARTPOS 0\u0000OVERLAP 0.01\u0000<SOURCE WAVE\u0000FILE \"media/Clip.FLAC\"\u0000>\u0000>\u0000<PITCHENV\u0000ACT 1 -1\u0000VIS 1 1 1\u0000LANEHEIGHT 0 0\u0000ARM 0\u0000DEFSHAPE 0 5 -1\u0000PT 0 2.349999904633 0\u0000PT 0.728000010848 2.329999446869 0\u0000PT 1.204000017941 1.160001397133 0\u0000PT 1.21200001806 1.160001397133 0\u0000PT 1.21600001812 -0.15000000596 0\u0000PT 1.548000023067 0.245000451803 0\u0000PT 1.692000025213 0.245000451803 0\u0000PT 1.696000025272 0.850000023842 0\u0000PT 1.932000028789 1.02699816227 0\u0000PT 1.936000028849 0 0\u0000PT 2.172000032365 0 0\u0000PT 2.176000032425 0.850000023842 0\u0000PT 2.812000041902 0.850000023842 0\u0000PT 2.816000041962 4.349999904633 0\u0000PT 4.832000072002 2.354001522064 0\u0000PT 6.400000095367 2.354001522064 0\u0000>\u0000>\u0000<ENVSEG VOLENV2\u0000SEG_RANGE 0 8 0 89.866666666667\u0000PT 0 1 0 0 0 0 0 0\u0000PT 1.26 0.995999991894 0 0 0 0 0 2.688\u0000PT 2.75 0.40000000596 0 0 0 0 0 5.866666666667\u0000PT 4.245 1.595999956131 0 0 0 0 0 29.786666666667\u0000PT 4.25 1 0 0 0 0 0 29.866666666667\u0000PT 8 1 0 0 0 0 0 89.866666666667\u0000>\u0000<ENVSEG PANENV2\u0000SEG_RANGE 0 8 0 89.866666666667\u0000PT 0 0 0 0 0 0 0 0\u0000PT 1.995 0 0 0 0 0 0 4.256\u0000PT 2 0.5 0 0 0 0 0 4.266666666667\u0000PT 2.995 0.5 0 0 0 0 0 9.786666666667\u0000PT 3 -0.25 0 0 0 0 0 9.866666666667\u0000PT 3.495 -0.25 0 0 0 0 0 17.786666666667\u0000PT 3.5 0 0 0 0 0 0 17.866666666667\u0000PT 8 0 0 0 0 0 0 89.866666666667\u0000>\u0000TRACKSKIP 1 1\u0000",
+        "tracks": 1
+      },
+      "state_blake3": "d71a56697b448a1aefc4bdb519c000b31d66ce54d61d342112ddc5a741271c4e",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "aee6a53b92b34e4ea5671c3b34d9b4361bf548049e81a98e302470b9d34580ca",
+      "summary": {
+        "clips": [
+          "clip_ref track=track_ref active=Some(\"clip_ref_take_1\")",
+          "clip_bend track=track_ref active=Some(\"take_bend\")",
+          "clip_follow track=track_vox active=Some(\"take_follow\")",
+          "clip_audio track=track_vox active=Some(\"take_b\")",
+          "clip_loop track=track_vox2 active=Some(\"take_loop\")",
+          "clip_collapsed track=track_ref active=Some(\"take_c\")"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "9330548d6f4abe45cecc70218e0fcaa4a8fe04da40ddb5d804a71d1709342dec",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "d60b13e90e99e3d4fd44dff343e0ab981d8e87e0717209b26caca13abc00d693",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "d60b13e90e99e3d4fd44dff343e0ab981d8e87e0717209b26caca13abc00d693",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "8e57056b299834b241e5b956b0b0cc8aec2fd19d6e985f6cacf833968b883c81",
+      "summary": null
+    },
+    {
+      "result": {
+        "exported": 1,
+        "skipped": 0,
+        "text": "<ITEM\u0000POSITION 9 105.866666666667\u0000SNAPOFFS 0\u0000LENGTH 2 32\u0000LOOP 0\u0000ALLTAKES 0\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000MUTE 0 0\u0000SEL 0\u0000NAME \"c.wav\"\u0000VOLPAN 1 0 1 -1\u0000SOFFS 99.211\u0000PLAYRATE 2 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE FLAC\u0000FILE \"c.Flac\"\u0000>\u0000>\u0000<ENVSEG VOLENV2\u0000SEG_RANGE 9 11 105.866666666667 137.866666666667\u0000PT 9 8 0 0 0 0 0 105.866666666667\u0000PT 9.995 8 0 0 0 0 0 121.786666666667\u0000PT 10 16 0 0 0 0 0 121.866666666667\u0000PT 11 16 0 0 0 0 0 137.866666666667\u0000>\u0000TRACKSKIP 1 1\u0000",
+        "tracks": 1
+      },
+      "state_blake3": "8e57056b299834b241e5b956b0b0cc8aec2fd19d6e985f6cacf833968b883c81",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "5bf87f228065230cbb6041868d32622e7c959e914dfdca337c0212964fe57c16",
+      "summary": null
+    },
+    {
+      "result": {
+        "exported": 2,
+        "skipped": 0,
+        "text": "<ITEM\u0000POSITION 0 0\u0000SNAPOFFS 0\u0000LENGTH 4 25.866666666667\u0000LOOP 0\u0000ALLTAKES 0\u0000FADEIN 2 0.2 0 2 0 0 0\u0000FADEOUT 5 0.4 0 5 0 0 0\u0000MUTE 0 0\u0000SEL 0\u0000NAME \"melody.mid\"\u0000VOLPAN 1 0 1 -1\u0000SOFFS 0\u0000PLAYRATE 1 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE MIDI\u0000HASDATA 1 24 QN\u0000CCINTERP 32\u0000IGNTEMPO 0 128 4 4\u0000E 0 90 3C 64\u0000E 51 80 3C 00\u0000E 0 91 3F 5A\u0000E 77 81 3F 00\u0000>\u0000>\u0000<ITEM\u0000POSITION 9 105.866666666667\u0000SNAPOFFS 0\u0000LENGTH 2 32\u0000LOOP 0\u0000ALLTAKES 0\u0000FADEIN 0 0 0 0 0 0 0\u0000FADEOUT 0 0 0 0 0 0 0\u0000MUTE 0 0\u0000SEL 0\u0000NAME \"c.wav\"\u0000VOLPAN 1 0 1 -1\u0000SOFFS 99.211\u0000PLAYRATE 2 1 0 -1 0 0.0025\u0000CHANMODE 0\u0000<SOURCE VIDEO\u0000FILE \"c.ogg\"\u0000>\u0000>\u0000<ENVSEG VOLENV2\u0000SEG_RANGE 9 11 105.866666666667 137.866666666667\u0000PT 9 8 0 0 0 0 0 105.866666666667\u0000PT 9.995 8 0 0 0 0 0 121.786666666667\u0000PT 10 16 0 0 0 0 0 121.866666666667\u0000PT 11 16 0 0 0 0 0 137.866666666667\u0000>\u0000TRACKSKIP 1 1\u0000",
+        "tracks": 1
+      },
+      "state_blake3": "5bf87f228065230cbb6041868d32622e7c959e914dfdca337c0212964fe57c16",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "5525531fe2606d311f89ede61d7d735521ac1fcf675b7976737e9a0495b0fae3",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "reaper_export_no_supported_clips"
+      },
+      "state_blake3": "5525531fe2606d311f89ede61d7d735521ac1fcf675b7976737e9a0495b0fae3",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "reaper_export_no_supported_clips"
+      },
+      "state_blake3": "5525531fe2606d311f89ede61d7d735521ac1fcf675b7976737e9a0495b0fae3",
+      "summary": null
+    }
+  ]
+}

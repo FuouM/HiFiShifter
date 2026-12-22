@@ -1,0 +1,248 @@
+{
+  "script": [
+    {
+      "baked": null,
+      "clips": [
+        "clip_audio"
+      ],
+      "op": "glue"
+    },
+    {
+      "baked": null,
+      "clips": [
+        "clip_audio",
+        "no_such"
+      ],
+      "op": "glue"
+    },
+    {
+      "baked": null,
+      "clips": [
+        "clip_audio",
+        "clip_loop"
+      ],
+      "op": "glue"
+    },
+    {
+      "clip": "clip_audio",
+      "op": "geom",
+      "set": {
+        "group_id": "g-1",
+        "loop_enabled": true
+      }
+    },
+    {
+      "baked": null,
+      "clips": [
+        "clip_follow",
+        "clip_audio"
+      ],
+      "op": "glue"
+    },
+    {
+      "clip": "clip_collapsed",
+      "op": "geom",
+      "set": {
+        "length_sec": 3.25,
+        "start_sec": 7.5,
+        "track_id": "track_vox2"
+      }
+    },
+    {
+      "baked": {
+        "info": {
+          "channels": 2,
+          "duration_sec": 4.0,
+          "preview": [
+            0.0,
+            0.25,
+            -0.5,
+            1.0
+          ],
+          "sample_rate": 44100,
+          "total_frames": 176400
+        },
+        "path": "/tmp/hfs/glue_0001.wav"
+      },
+      "clips": [
+        "clip_loop",
+        "clip_collapsed"
+      ],
+      "op": "glue"
+    },
+    {
+      "baked": null,
+      "clips": [],
+      "op": "glue"
+    },
+    {
+      "clip": "clip_bend",
+      "op": "geom",
+      "set": {
+        "start_sec": 2.5005
+      }
+    },
+    {
+      "clip": "clip_ref",
+      "op": "geom",
+      "set": {
+        "group_id": "g-2"
+      }
+    },
+    {
+      "baked": {
+        "info": null,
+        "path": "/tmp/hfs/never.wav"
+      },
+      "clips": [
+        "clip_ref",
+        "clip_bend"
+      ],
+      "op": "glue"
+    }
+  ],
+  "trace": [
+    {
+      "result": {
+        "plan": null
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 0+4 src=None takes=1 notes=2 [0..1 60][1..2.5 62.5]",
+          "clip_bend on track_ref 4+2 src=None takes=2 notes=4 [0..0.25 65][0.25..0.5 53][0.5..0.75 55][0.75..1.5 73]",
+          "clip_follow on track_vox 6+1 src=None takes=1 notes=1 [0..1 60]",
+          "clip_audio on track_vox 1+3 src=Some(\"a.wav\") takes=2 notes=0 ",
+          "clip_loop on track_vox2 0+8 src=Some(\"loop.wav\") takes=1 notes=0 ",
+          "clip_collapsed on track_orphan 9+2 src=Some(\"c.wav\") takes=1 notes=0 "
+        ],
+        "project_sec": 64.0,
+        "selected": "clip_audio"
+      }
+    },
+    {
+      "result": {
+        "plan": null
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "plan": null
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "7c18d6d3c572975c125f52319a3a68b1225275e73c6ec66bf75b46be7838f9c9",
+      "summary": null
+    },
+    {
+      "result": {
+        "plan": {
+          "clips": [
+            "clip_audio",
+            "clip_follow"
+          ],
+          "end_sec": 7.0,
+          "start_sec": 1.0,
+          "track": "track_vox"
+        }
+      },
+      "state_blake3": "34ab3a20089c79f0223f0b4c8fad766fe8190f3a8ccc71835ae2ebdf574fd053",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 0+4 src=None takes=1 notes=2 [0..1 60][1..2.5 62.5]",
+          "clip_bend on track_ref 4+2 src=None takes=2 notes=4 [0..0.25 65][0.25..0.5 53][0.5..0.75 55][0.75..1.5 73]",
+          "clip_loop on track_vox2 0+8 src=Some(\"loop.wav\") takes=1 notes=0 ",
+          "clip_collapsed on track_orphan 9+2 src=Some(\"c.wav\") takes=1 notes=0 ",
+          "clip#1 on track_vox 1+6 src=Some(\"a.wav\") takes=1 notes=0 "
+        ],
+        "project_sec": 64.0,
+        "selected": "clip#1"
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "0e1c7038eb45a343fd085be017c20db0ff02e043ca4eb0056ced621f4f82c596",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 0+4 src=None takes=1 notes=2 [0..1 60][1..2.5 62.5]",
+          "clip_bend on track_ref 4+2 src=None takes=2 notes=4 [0..0.25 65][0.25..0.5 53][0.5..0.75 55][0.75..1.5 73]",
+          "clip_loop on track_vox2 0+8 src=Some(\"loop.wav\") takes=1 notes=0 ",
+          "clip_collapsed on track_vox2 7.5+3.25 src=Some(\"c.wav\") takes=1 notes=0 ",
+          "clip#1 on track_vox 1+6 src=Some(\"a.wav\") takes=1 notes=0 "
+        ],
+        "project_sec": 64.0,
+        "selected": "clip#1"
+      }
+    },
+    {
+      "result": {
+        "plan": {
+          "clips": [
+            "clip_collapsed",
+            "clip_loop"
+          ],
+          "end_sec": 10.75,
+          "start_sec": 0.0,
+          "track": "track_vox2"
+        }
+      },
+      "state_blake3": "e002d284d1abedea879dcf529135667fc706ab2d3d9de3bec025b4c46f67a070",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 0+4 src=None takes=1 notes=2 [0..1 60][1..2.5 62.5]",
+          "clip_bend on track_ref 4+2 src=None takes=2 notes=4 [0..0.25 65][0.25..0.5 53][0.5..0.75 55][0.75..1.5 73]",
+          "clip#1 on track_vox 1+6 src=Some(\"a.wav\") takes=1 notes=0 ",
+          "clip#2 on track_vox2 0+10.75 src=Some(\"glue_0001.wav\") takes=1 notes=0 "
+        ],
+        "project_sec": 64.0,
+        "selected": "clip#2"
+      }
+    },
+    {
+      "result": {
+        "plan": null
+      },
+      "state_blake3": "e002d284d1abedea879dcf529135667fc706ab2d3d9de3bec025b4c46f67a070",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "ebc1af485af1462006ef88f39cd844edc83156de32b600db6210068a5a42ae47",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref 0+4 src=None takes=1 notes=2 [0..1 60][1..2.5 62.5]",
+          "clip_bend on track_ref 2.5005+2 src=None takes=2 notes=4 [0..0.25 65][0.25..0.5 53][0.5..0.75 55][0.75..1.5 73]",
+          "clip#1 on track_vox 1+6 src=Some(\"a.wav\") takes=1 notes=0 ",
+          "clip#2 on track_vox2 0+10.75 src=Some(\"glue_0001.wav\") takes=1 notes=0 "
+        ],
+        "project_sec": 64.0,
+        "selected": "clip#2"
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "c1ba1572af1b999542f5ff744b66b854aac4359989969836b209d8269f35f9c9",
+      "summary": null
+    },
+    {
+      "result": {
+        "plan": null
+      },
+      "state_blake3": "8048066b01e9e9f20ef3b5e33b7f926b0beb8a111a45ca54485c9513308331cf",
+      "summary": {
+        "clips": [
+          "clip#1 on track_vox 1+6 src=Some(\"a.wav\") takes=1 notes=0 ",
+          "clip#2 on track_vox2 0+10.75 src=Some(\"glue_0001.wav\") takes=1 notes=0 ",
+          "clip#3 on track_ref 0+4.500500000000001 src=None takes=1 notes=7 [0..1 60][1..2.5 62.5][2.5005..2.7505 65][2.7505..3.0005 53][3.0005..3.2505 55][3.2505..4.000500000000001 73][4.000500000000001..4.500500000000001 0]"
+        ],
+        "project_sec": 64.0,
+        "selected": "clip#3"
+      }
+    }
+  ]
+}

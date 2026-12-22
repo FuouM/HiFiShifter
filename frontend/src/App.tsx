@@ -1,1754 +1,249 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Flex, Box, Text, Dialog, Button } from "@radix-ui/themes";
+/**
+ * Main-window composition: wires the shell hooks (boot, backend events,
+ * project lifecycle, commands, polling, dock persistence) and lays out the
+ * chrome (menu, toolbar, status bar), the dock workspace and the dialogs.
+ */
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MenuBar } from "./components/layout/MenuBar";
 import { ActionBar } from "./components/layout/ActionBar";
-import { TimelinePanel } from "./components/layout/TimelinePanel";
-import { PianoRollPanel } from "./components/layout/PianoRollPanel";
-import { useAppDispatch, useAppSelector } from "./app/hooks";
-import {
-    closeVocalShifterSkippedFilesDialog,
-    closeReaperSkippedFilesDialog,
-    fetchTimeline,
-    refreshRuntime,
-    loadUiSettings,
-    syncPlaybackState,
-    stopAudioPlayback,
-    playOriginal,
-    undoRemote,
-    redoRemote,
-    newProjectRemote,
-    openProjectFromDialog,
-    openProjectFromPath,
-    openVocalShifterFromPath,
-    openReaperFromPath,
-    importAudioFromPath,
-    saveProjectRemote,
-    saveProjectAsRemote,
-    setTrackMeters,
-    setToolMode,
-    checkpointHistory,
-    addTrackRemote,
-} from "./features/session/sessionSlice";
+import { ToolbarStrip } from "./components/layout/toolbar/ToolbarStrip";
+import { HostAudioNotice } from "./features/ara/HostAudioNotice";
+import { UiHealthNotice } from "./features/health/UiHealthNotice";
+import { useGestureSessionWatchdog } from "./features/session/gestureWatchdog";
+import { installUiStallWatchdog } from "./services/uiStallWatchdog";
+import { usePluginModeBridges } from "./features/ara/usePluginModeBridges";
+import { useAppSelector } from "./app/hooks";
+import { useSaveProjectAsNotice } from "./features/session/useSaveProjectAsNotice";
+import { useSourceFileMonitor } from "./features/session/useSourceFileMonitor";
+import { useTransportPolling } from "./features/session/useTransportPolling";
 import { useI18n } from "./i18n/I18nProvider";
-import { useClipPitchDataListener } from "./hooks/useClipPitchDataListener";
-import { PitchAnalysisProvider, usePitchAnalysis } from "./contexts/PitchAnalysisContext";
-import { PianoRollStatusProvider, usePianoRollStatus } from "./contexts/PianoRollStatusContext";
-import { FileBrowserPanel } from "./components/layout/FileBrowserPanel";
-import { NotebookPanel } from "./components/layout/NotebookPanel";
-import { QuickSearchPopup } from "./components/layout/QuickSearchPopup";
-import { useKeybindings } from "./features/keybindings/useKeybindings";
-import type { ActionId } from "./features/keybindings/types";
-import { store } from "./app/store";
-import { resolveRootTrackId } from "./features/session/trackUtils";
-import { getParamShiftStep } from "./components/layout/pianoRoll/paramShiftStep";
-import { runConfirmedExitClose } from "./confirmedExitClose";
-import { paramsApi } from "./services/api";
-import { coreApi } from "./services/api/core";
-import { projectApi, type AutoBackupSettings } from "./services/api/project";
-import type { ParamFramesPayload, ProcessorParamDescriptor } from "./types/api";
-import { MISSING_FILE_CONFIRM_EVENT } from "./features/session/thunks/missingFilePrompt";
+import { PitchAnalysisProvider } from "./contexts/PitchAnalysisContext";
+import { DockRoot } from "./components/dock/DockRoot";
+import { registerBuiltinPanels } from "./components/dock/registerBuiltinPanels";
+import { attachBuiltinPanelComponents } from "./components/dock/attachBuiltinPanelComponents";
+import { useDockPersistence } from "./features/dock/useDockPersistence";
+import { useAppCommands } from "./features/commands/useAppCommands";
+import { AppCommandRunnerContext } from "./features/commands/AppCommandRunner";
+import { isPluginMode } from "./services/hostCapabilities";
+import { AppChrome } from "./shell/AppChrome";
+import { AppDialogHost } from "./shell/AppDialogHost";
+import { DesktopStatusBar, MobileStatusBar } from "./shell/AppStatusBar";
+import { DesktopChrome } from "./shell/DesktopChrome";
+import { useAppPanelRenderers } from "./shell/appPanels";
+import { useBackendEvents } from "./shell/backendEvents/useBackendEvents";
+import { useAppBoot } from "./shell/useAppBoot";
+import { useEditTelemetryFlush } from "./shell/useEditTelemetryFlush";
+import { useImportPreferences } from "./shell/useImportPreferences";
+import { useProjectLifecycle } from "./shell/useProjectLifecycle";
+import { useStatusNotice } from "./shell/useStatusNotice";
+import { selectHostAudio, selectProject } from "./features/session/selectors/document";
 import {
-    OPEN_PROJECT_PATH_EVENT,
-    type ExternalFileActionDetail,
-    type ExternalFileActionKind,
-} from "./features/session/projectOpenEvents";
-import type { MessageKey } from "./i18n/messages";
-import type { CloseRequestedEvent } from "@tauri-apps/api/window";
-import { useAutoBackupScheduler } from "./hooks/useAutoBackupScheduler";
-import { useClipFormantStatusListener } from "./hooks/useClipFormantStatusListener";
+    selectHistoryRedoDepth,
+    selectHistoryUndoDepth,
+} from "./features/session/selectors/editPipeline";
+import { selectStatus } from "./features/session/selectors/jobs";
+import { selectIsPlaying } from "./features/session/selectors/transport";
 
-const statusKey: Record<string, string> = {
-    Ready: "status_ready",
-    Failed: "status_failed",
-    "Runtime updated": "status_runtime_updated",
-    "Runtime update failed": "status_runtime_update_failed",
-    "Clear waveform cache failed": "status_clear_waveform_cache_failed",
-    "Import canceled": "status_import_canceled",
-    "Pick output canceled": "status_pick_output_canceled",
-    "Output path selected": "status_output_path_selected",
-    "New project": "status_new_project",
-    "Open canceled": "status_open_canceled",
-    "Opening project...": "status_opening_project",
-    "Open failed": "status_open_failed",
-    "Project opened": "status_project_opened",
-    "Save canceled": "status_save_canceled",
-    "Save failed": "status_save_failed",
-    "Save As canceled": "status_save_as_canceled",
-    "Save As failed": "status_save_as_failed",
-    "Project saved": "status_project_saved",
-    "Clips created": "status_clips_created",
-    "Glue done": "status_glue_done",
-    "Export done": "status_export_done",
-    "Export failed": "status_export_failed",
-    "Export separated done": "status_export_separated_done",
-    "Export separated failed": "status_export_separated_failed",
-    "VocalShifter imported with skipped files": "vs_import_skipped_header",
-};
-
-// 后端返回的错误码 → i18n key 映射
-const errorCodeKey: Record<string, string> = {
-    clipboard_not_found: "vs_paste_clipboard_not_found",
-    clipboard_invalid_format: "vs_paste_clipboard_invalid_format",
-    clipboard_io_error: "vs_paste_clipboard_io_error",
-    no_pitch_line_selected: "vs_paste_no_pitch_line",
-    import_read_failed: "vs_import_read_failed",
-    import_parse_failed: "vs_import_parse_failed",
-};
-
-const DEFAULT_AUTO_BACKUP_SETTINGS: AutoBackupSettings = {
-    saveOnSaveEnabled: true,
-    timedBackupEnabled: false,
-    timedBackupIntervalSec: 300,
-    timedBackupPathTemplate:
-        "<ProjectFolder>/HiFiShifter Backup/<ProjectName>_%Y-%m-%d-%H-%M-%S.hshp",
-};
-
-function detectExternalActionKindFromPath(path: string): ExternalFileActionKind | null {
-    const normalized = String(path ?? "").trim();
-    if (!normalized) return null;
-    if (/\.(hshp|hsp|json)$/i.test(normalized)) return "openProject";
-    if (/\.rpp$/i.test(normalized)) return "importReaper";
-    if (/\.(vshp|vsp)$/i.test(normalized)) return "importVocalShifter";
-    if (/\.(wav|flac|mp3|ogg|m4a|aac|aif|aiff|wma|opus)$/i.test(normalized)) {
-        return "importAudio";
-    }
-    return null;
-}
+// 面板注册必须在首次渲染前完成：布局归一化要按注册表判定"这个面板还在不在"。
+registerBuiltinPanels();
+attachBuiltinPanelComponents();
 
 function AppInner() {
-    const dispatch = useAppDispatch();
+    // 手势会话看门狗：把窗口失焦 / 页面隐藏 / pointercancel 映射成一次显式收尾。
+    // 挂一次就够 —— 会话深度是全局状态，不区分是哪个画布开的会。
+    useGestureSessionWatchdog();
+    /*
+     * 主线程卡顿探针：心跳晚到多少，主线程就被占住了多久。没有它，
+     * 「拖一下就整窗卡死」在日志里连一行都不会留下（见 services/uiStallWatchdog）。
+     *
+     * 【它只覆盖"卡了但活过来了"】心跳定时器跑在主线程上：主线程**永久**阻塞时
+     * 它自己也不会触发。永久挂起由 `main.tsx` 里的看门狗负责（Worker 线程 +
+     * 落盘，下次启动读出来上报）；两处都装会得到两份 Worker、两份日志本。
+     */
+    useEffect(() => installUiStallWatchdog(), []);
     const { t } = useI18n();
-    const pitchAnalysis = usePitchAnalysis();
-    const pianoRollStatus = usePianoRollStatus();
+    const notice = useStatusNotice();
+    const { showNotice } = notice;
 
-    const status = useAppSelector((state) => state.session.status);
-    const error = useAppSelector((state) => state.session.error);
+    const runtimeIsPlaying = useAppSelector(selectIsPlaying);
+    const projectDirty = useAppSelector((state) => selectProject(state).dirty);
+    // 移动外壳的顶栏标题：工程名。空名按 "Untitled" 显示（与窗口标题同一口径）。
+    const projectName = useAppSelector((state) => selectProject(state).name || "Untitled");
+    // 撤销/重做可用性。移动端没有菜单栏，按钮的置灰状态是**唯一**的可用性提示 ——
+    // 桌面还能靠菜单项灰掉来表达，移动端只能靠这两枚按钮。
+    const historyUndoDepth = useAppSelector(selectHistoryUndoDepth);
+    const historyRedoDepth = useAppSelector(selectHistoryRedoDepth);
+    const status = useAppSelector(selectStatus);
+    // 注意（订阅纪律）：
+    // - playbackPositionSec 以 ~30Hz 持续变化，不能订阅 —— 需要它的地方（录音
+    //   自动停止）在回调内经 store.getState() 同步读取最新值。
+    // - selectedClipId / multiSelectedClipIds / session.clips 同理：clips 是拖拽
+    //   热路径（pointermove 每帧写），它们的唯一消费方（录音自动停止看门狗）也在
+    //   回调内现读。订阅它们会让 AppInner 连同 MenuBar/对话框/全部面板每帧重渲。
+    // - 音高分析进度经独立的 <PitchAnalysisStatusChip /> 订阅（逐 clip 高频流）。
+    /*
+     * 宿主音频读数（仅插件模式产生）。它只在"插件挂在 REAPER 轨道组父轨上"时
+     * 变成一条可见提示，因此这里订阅的代价只有一次浅比较。
+     */
+    const hostAudio = useAppSelector(selectHostAudio);
+    // 参数/曲线恢复读数：恢复失败时必须连同真因一起显示（见 `HostAudioNotice`）。
+    const hostAudioRestore = useAppSelector((state) => selectHostAudio(state)?.restore ?? null);
 
-    const runtimeIsPlaying = useAppSelector((state) => state.session.runtime.isPlaying);
-    const runtimeHasSynthesized = useAppSelector((state) => state.session.runtime.hasSynthesized);
-    const fileBrowserVisible = useAppSelector((state) => state.fileBrowser.visible);
-    const notebookVisible = useAppSelector((state) => state.notebook.visible);
-    const toolMode = useAppSelector((state) => state.session.toolMode);
-    const drawToolMode = useAppSelector((state) => state.session.drawToolMode);
-    const projectDirty = useAppSelector((state) => state.session.project.dirty);
-    const playheadSec = useAppSelector((state) => state.session.playheadSec);
-    const selectedTrackId = useAppSelector((state) => state.session.selectedTrackId);
-    const paramsEpoch = useAppSelector((state) => state.session.paramsEpoch);
-    // 使用 ref 桥接最新的工程修改状态
-    const projectDirtyRef = useRef(projectDirty);
-    useEffect(() => {
-        projectDirtyRef.current = projectDirty;
-    }, [projectDirty]);
-    const projectPath = useAppSelector((state) => state.session.project.path);
-    const vocalShifterSkippedFilesDialog = useAppSelector(
-        (state) => state.session.vocalShifterSkippedFilesDialog,
-    );
-    const reaperSkippedFilesDialog = useAppSelector(
-        (state) => state.session.reaperSkippedFilesDialog,
-    );
-
-    const containerRef = useRef<HTMLDivElement | null>(null);
-    const dragRef = useRef<{ pointerId: number } | null>(null);
-    const [splitRatio, setSplitRatio] = useState(() => {
-        const stored = Number(localStorage.getItem("hifishifter.splitRatio"));
-        return Number.isFinite(stored) ? Math.min(0.85, Math.max(0.15, stored)) : 0.6;
-    });
-    const splitRatioRef = useRef(splitRatio);
-    const [isDragging, setIsDragging] = useState(false);
+    // 当前会话中已忽略的缺失媒体路径集合（用户点击"忽略"后不再重复弹窗）
+    const ignoredSourcePathsRef = useRef<Set<string>>(new Set());
     const [quickSearchOpen, setQuickSearchOpen] = useState(false);
-    const [autoBackupSettings, setAutoBackupSettings] = useState<AutoBackupSettings>(
-        DEFAULT_AUTO_BACKUP_SETTINGS,
-    );
-    const [unsavedDialog, setUnsavedDialog] = useState<{
-        open: boolean;
-        mode: "switch" | "exit";
-    }>({ open: false, mode: "switch" });
-    const [missingFileDialog, setMissingFileDialog] = useState<{
-        open: boolean;
-        missingPath: string;
-    }>({ open: false, missingPath: "" });
-    const pendingUnsavedActionRef = useRef<null | (() => Promise<void>)>(null);
-    const allowWindowCloseRef = useRef(false);
-    const missingFileResolverRef = useRef<((shouldPick: boolean) => void) | null>(null);
-    const processorParamCacheRef = useRef(new Map<string, ProcessorParamDescriptor[]>());
 
-    // MIDI clip import dialog state (lifted from TimelinePanel)
-    const [midiClipDialogOpen, setMidiClipDialogOpen] = useState(false);
-    const [midiClipPath, setMidiClipPath] = useState<string | null>(null);
-    const [midiClipStartSec, setMidiClipStartSec] = useState(0);
-    const [midiClipTrackId, setMidiClipTrackId] = useState<string | null>(null);
-    const [midiClipClipboardGuid, setMidiClipClipboardGuid] = useState<string | null>(null);
-    const [fillGaps, setFillGaps] = useState(false);
-    const [multiTrackMerge, setMultiTrackMerge] = useState(true);
-    const [importBpmAsProject, setImportBpmAsProject] = useState(false);
-    const [noteBpmMode, setNoteBpmMode] = useState<string>("midi");
-    const [specifiedBpm, setSpecifiedBpm] = useState<number>(120);
-    const [importPosition, setImportPosition] = useState<string>("selection");
-    const [closeLeadingGap, setCloseLeadingGap] = useState(true);
-    const [midiImportTargetMenu, setMidiImportTargetMenu] = useState<string>("pitchRef");
-    const [midiImportTargetDragDrop, setMidiImportTargetDragDrop] = useState<string>("pitchRef");
-    const [midiDialogSource, setMidiDialogSource] = useState<"menu" | "dragDrop">("menu");
-
-    // 加载 MIDI 相关设置
-    useEffect(() => {
-        import("./services/api/settings").then(({ settingsApi }) => {
-            settingsApi.getUiSettings().then((s) => {
-                if (s?.midiFillGaps != null) {
-                    setFillGaps(s.midiFillGaps);
-                }
-                if (s?.midiMultiTrackMerge != null) {
-                    setMultiTrackMerge(s.midiMultiTrackMerge);
-                }
-                if (s?.midiImportBpmAsProject != null) {
-                    setImportBpmAsProject(s.midiImportBpmAsProject);
-                }
-                if (s?.midiNoteBpmMode != null) {
-                    setNoteBpmMode(s.midiNoteBpmMode);
-                }
-                if (s?.midiSpecifiedBpm != null) {
-                    setSpecifiedBpm(s.midiSpecifiedBpm);
-                }
-                if (s?.midiImportPosition != null) {
-                    setImportPosition(s.midiImportPosition);
-                }
-                if (s?.midiCloseLeadingGap != null) {
-                    setCloseLeadingGap(s.midiCloseLeadingGap);
-                }
-                if (s?.midiImportTargetMenu != null) {
-                    setMidiImportTargetMenu(s.midiImportTargetMenu);
-                } else if ((s as any)?.midiImportTarget != null) {
-                    setMidiImportTargetMenu((s as any).midiImportTarget);
-                }
-                if (s?.midiImportTargetDragDrop != null) {
-                    setMidiImportTargetDragDrop(s.midiImportTargetDragDrop);
-                } else if ((s as any)?.midiImportTarget != null) {
-                    setMidiImportTargetDragDrop((s as any).midiImportTarget);
-                }
-            });
-        });
-    }, []);
-
-    const handleImportMidiFromMenu = useCallback(() => {
-        setMidiDialogSource("menu");
-        setMidiClipPath(null);
-        setMidiClipClipboardGuid(null);
-        setMidiClipStartSec(playheadSec ?? 0);
-        setMidiClipTrackId(selectedTrackId ?? null);
-        setMidiClipDialogOpen(true);
-    }, [playheadSec, selectedTrackId]);
-
-    const handleFillGapsChange = useCallback((v: boolean) => {
-        setFillGaps(v);
-        void import("./services/api/settings").then(({ settingsApi }) =>
-            settingsApi.saveUiSettings({ midiFillGaps: v } as any),
-        );
-    }, []);
-
-    const handleMultiTrackMergeChange = useCallback((v: boolean) => {
-        setMultiTrackMerge(v);
-        void import("./services/api/settings").then(({ settingsApi }) =>
-            settingsApi.saveUiSettings({ midiMultiTrackMerge: v } as any),
-        );
-    }, []);
-
-    const handleImportBpmAsProjectChange = useCallback((v: boolean) => {
-        setImportBpmAsProject(v);
-        void import("./services/api/settings").then(({ settingsApi }) =>
-            settingsApi.saveUiSettings({ midiImportBpmAsProject: v } as any),
-        );
-    }, []);
-
-    const handleNoteBpmModeChange = useCallback((v: string) => {
-        setNoteBpmMode(v);
-        void import("./services/api/settings").then(({ settingsApi }) =>
-            settingsApi.saveUiSettings({ midiNoteBpmMode: v } as any),
-        );
-    }, []);
-
-    const handleSpecifiedBpmChange = useCallback((v: number) => {
-        setSpecifiedBpm(v);
-        void import("./services/api/settings").then(({ settingsApi }) =>
-            settingsApi.saveUiSettings({ midiSpecifiedBpm: v } as any),
-        );
-    }, []);
-
-    const handleImportPositionChange = useCallback((position: string) => {
-        setImportPosition(position);
-        void import("./services/api/settings").then(({ settingsApi }) =>
-            settingsApi.saveUiSettings({ midiImportPosition: position } as any),
-        );
-    }, []);
-
-    const handleCloseLeadingGapChange = useCallback((v: boolean) => {
-        setCloseLeadingGap(v);
-        void import("./services/api/settings").then(({ settingsApi }) =>
-            settingsApi.saveUiSettings({ midiCloseLeadingGap: v } as any),
-        );
-    }, []);
-
-    const handleImportTargetMenuChange = useCallback((v: string) => {
-        setMidiImportTargetMenu(v);
-        void import("./services/api/settings").then(({ settingsApi }) =>
-            settingsApi.saveUiSettings({ midiImportTargetMenu: v } as any),
-        );
-    }, []);
-
-    const handleImportTargetDragDropChange = useCallback((v: string) => {
-        setMidiImportTargetDragDrop(v);
-        void import("./services/api/settings").then(({ settingsApi }) =>
-            settingsApi.saveUiSettings({ midiImportTargetDragDrop: v } as any),
-        );
-    }, []);
-
-    const splitter = useMemo(() => {
-        const minTopPx = 200;
-        const minBottomPx = 150;
-        const handlePx = 8;
-
-        function clamp(v: number, minV: number, maxV: number) {
-            return Math.min(maxV, Math.max(minV, v));
-        }
-
-        // 提取纯计算逻辑，不在此处触发 React 状态更新
-        function calculateRatio(clientY: number) {
-            const el = containerRef.current;
-            if (!el) return null;
-            const rect = el.getBoundingClientRect();
-            const total = rect.height;
-            if (!Number.isFinite(total) || total <= minTopPx + minBottomPx + handlePx) {
-                return null;
-            }
-            const y = clientY - rect.top;
-            const maxTop = total - handlePx - minBottomPx;
-            const nextTop = clamp(y, minTopPx, maxTop);
-            return clamp(nextTop / total, 0.15, 0.85);
-        }
-
-        function onPointerMove(e: PointerEvent) {
-            if (!dragRef.current) return;
-            const nextRatio = calculateRatio(e.clientY);
-            if (nextRatio === null) return;
-
-            // 拖拽时直接修改 DOM 的 flexGrow，绕过 React 重绘
-            const container = containerRef.current;
-            if (container && container.children.length >= 3) {
-                const topPanel = container.children[0] as HTMLElement;
-                const bottomPanel = container.children[2] as HTMLElement;
-                topPanel.style.flexGrow = String(nextRatio);
-                bottomPanel.style.flexGrow = String(1 - nextRatio);
-            }
-
-            splitRatioRef.current = nextRatio;
-        }
-
-        function endDrag() {
-            if (!dragRef.current) return;
-            dragRef.current = null;
-            setIsDragging(false);
-
-            // 只在松开鼠标的最后一刻，才把最终状态同步给 React 并持久化
-            setSplitRatio(splitRatioRef.current);
-            localStorage.setItem("hifishifter.splitRatio", String(splitRatioRef.current));
-
-            window.removeEventListener("pointermove", onPointerMove);
-            window.removeEventListener("pointerup", endDrag);
-            window.removeEventListener("pointercancel", endDrag);
-        }
-
-        function startDrag(e: React.PointerEvent<HTMLDivElement>) {
-            if (e.button !== 0) return;
-            dragRef.current = { pointerId: e.pointerId };
-            setIsDragging(true);
-            (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
-
-            // 按下的瞬间也走一次 DOM 直通更新
-            const nextRatio = calculateRatio(e.clientY);
-            if (nextRatio !== null) {
-                splitRatioRef.current = nextRatio;
-                const container = containerRef.current;
-                if (container && container.children.length >= 3) {
-                    const topPanel = container.children[0] as HTMLElement;
-                    const bottomPanel = container.children[2] as HTMLElement;
-                    topPanel.style.flexGrow = String(nextRatio);
-                    bottomPanel.style.flexGrow = String(1 - nextRatio);
-                }
-            }
-
-            window.addEventListener("pointermove", onPointerMove);
-            window.addEventListener("pointerup", endDrag);
-            window.addEventListener("pointercancel", endDrag);
-        }
-
-        return { startDrag };
-    }, []);
-
-    const statusText = useMemo(() => {
-        // 精确匹配
-        if (statusKey[status]) return t(statusKey[status] as MessageKey);
-        // 前缀匹配：支持 "Export done — path" 等带后缀的状态
-        for (const key of Object.keys(statusKey)) {
-            if (status.startsWith(key) && status.length > key.length) {
-                const suffix = status.slice(key.length);
-                return t(statusKey[key] as MessageKey) + suffix;
-            }
-        }
-        return status;
-    }, [status, t]);
-
-    // 监听后端 clip_pitch_data 事件，将 per-clip MIDI 曲线存入 store
-    useClipPitchDataListener();
-    useClipFormantStatusListener();
-
-    // 阻止浏览器默认的 Ctrl+F 搜索、右键菜单和 Alt 键
-
-    // 改用 useRef，取消重绘
-    const isModifierRef = useRef(false);
-
-    useEffect(() => {
-        function preventBrowserFind(e: KeyboardEvent) {
-            const isMac = navigator.platform?.toLowerCase().includes("mac");
-            const mod = isMac ? e.metaKey : e.ctrlKey;
-            if (mod && e.key.toLowerCase() === "f") {
-                e.preventDefault();
-            }
-            if (mod && e.key.toLowerCase() === "p") {
-                e.preventDefault();
-            }
-        }
-        function preventContextMenu(e: MouseEvent) {
-            const target = e.target as HTMLElement | null;
-            if (target?.tagName === "INPUT" || target?.tagName === "TEXTAREA") return;
-            if (target?.closest?.("[data-hs-context-menu]")) return;
-            e.preventDefault();
-        }
-
-        function altKeyDown(e: KeyboardEvent) {
-            if (e.key !== "Alt") isModifierRef.current = true;
-        }
-
-        function altKeyUp(e: KeyboardEvent) {
-            if (e.key === "Alt" && !isModifierRef.current) {
-                e.preventDefault();
-            }
-            isModifierRef.current = false;
-        }
-
-        window.addEventListener("keydown", altKeyDown, true);
-        window.addEventListener("keyup", altKeyUp, true);
-        window.addEventListener("keydown", preventBrowserFind, true);
-        document.addEventListener("contextmenu", preventContextMenu, true);
-        return () => {
-            window.removeEventListener("keydown", preventBrowserFind, true);
-            window.removeEventListener("keydown", altKeyDown, true);
-            window.removeEventListener("keyup", altKeyUp, true);
-            document.removeEventListener("contextmenu", preventContextMenu, true);
-        };
-    }, []);
-
-    const errorText = error
-        ? `${t("status_error_prefix")}：${errorCodeKey[error] ? t(errorCodeKey[error] as MessageKey) : error}`
-        : statusText;
-
-    // 构建 pitch 分析进度文本（分析中时显示在状态栏左侧）
-    const pitchAnalysisText = pitchAnalysis.pending
-        ? (() => {
-              const parts: string[] = [t("status_analyzing_pitch")];
-              if (pitchAnalysis.currentClip) {
-                  parts.push(`"${pitchAnalysis.currentClip}"`);
-              }
-              if (pitchAnalysis.totalClips != null && pitchAnalysis.totalClips > 0) {
-                  parts.push(`(${pitchAnalysis.completedClips ?? 0}/${pitchAnalysis.totalClips})`);
-              }
-              if (pitchAnalysis.progress != null && Number.isFinite(pitchAnalysis.progress)) {
-                  parts.push(`${Math.round(pitchAnalysis.progress * 100)}%`);
-              }
-              return parts.join(" ");
-          })()
-        : null;
-
-    const [rendering, setRendering] = useState<{
-        active: boolean;
-        progress: number | null;
-        target: string | null;
-    }>({ active: false, progress: null, target: null });
-
-    const [stretching, setStretching] = useState<{
-        active: boolean;
-        clipName: string | null;
-    }>({ active: false, clipName: null });
-
-    // 波形分析进度状态
-    const [waveformAnalysis, setWaveformAnalysis] = useState<{
-        active: boolean;
-        sourcePath: string | null;
-        progress: number | null;
-    }>({ active: false, sourcePath: null, progress: null });
-
-    // Listen for backend stretch progress notifications (Tauri only).
-    useEffect(() => {
-        let disposed = false;
-        let unlisten: null | (() => void) = null;
-
-        async function setup() {
-            try {
-                const mod = await import("@tauri-apps/api/event");
-                unlisten = await mod.listen("stretch_progress", (event: any) => {
-                    if (disposed) return;
-                    const payload = (event?.payload ?? {}) as {
-                        active?: boolean;
-                        clipName?: string | null;
-                    };
-                    const active = Boolean(payload?.active);
-                    const clipName =
-                        typeof payload?.clipName === "string" ? payload.clipName : null;
-                    setStretching({ active, clipName });
-                });
-            } catch {
-                // Safe no-op for non-Tauri builds.
-            }
-        }
-
-        void setup();
-        return () => {
-            disposed = true;
-            if (unlisten) unlisten();
-        };
-    }, []);
-
-    useEffect(() => {
-        let disposed = false;
-        let unlisten: null | (() => void) = null;
-
-        async function setup() {
-            try {
-                const mod = await import("@tauri-apps/api/event");
-                unlisten = await mod.listen("track_meter", (event: any) => {
-                    if (disposed) return;
-                    const payload = (event?.payload ?? {}) as {
-                        tracks?: Array<{
-                            trackId?: string;
-                            peakLinear?: number;
-                            maxPeakLinear?: number;
-                            clipped?: boolean;
-                        }>;
-                    };
-                    const next: Record<
-                        string,
-                        {
-                            peakLinear: number;
-                            maxPeakLinear: number;
-                            clipped: boolean;
-                        }
-                    > = {};
-
-                    for (const entry of payload?.tracks ?? []) {
-                        if (typeof entry?.trackId !== "string" || !entry.trackId) {
-                            continue;
-                        }
-                        next[entry.trackId] = {
-                            peakLinear:
-                                typeof entry.peakLinear === "number" &&
-                                Number.isFinite(entry.peakLinear)
-                                    ? Math.max(0, entry.peakLinear)
-                                    : 0,
-                            maxPeakLinear:
-                                typeof entry.maxPeakLinear === "number" &&
-                                Number.isFinite(entry.maxPeakLinear)
-                                    ? Math.max(0, entry.maxPeakLinear)
-                                    : 0,
-                            clipped: Boolean(entry.clipped),
-                        };
-                    }
-
-                    dispatch(setTrackMeters(next));
-                });
-            } catch {
-                // Safe no-op for non-Tauri builds.
-            }
-        }
-
-        void setup();
-        return () => {
-            disposed = true;
-            if (unlisten) unlisten();
-        };
-    }, [dispatch]);
-
-    // 监听后端波形分析进度事件 (waveform_analysis_progress)
-    useEffect(() => {
-        let disposed = false;
-        let unlisten: null | (() => void) = null;
-        let fadeOutTimer: ReturnType<typeof setTimeout> | null = null;
-        // 跟踪当前显示的进度值，用于防止进度回退导致的跳动
-        let currentProgress = -1;
-        // 跟踪当前正在 computing 的 sourcePath，用于判断是否为同一文件
-        let currentComputingPath: string | null = null;
-
-        async function setup() {
-            try {
-                const mod = await import("@tauri-apps/api/event");
-                unlisten = await mod.listen("waveform_analysis_progress", (event: any) => {
-                    if (disposed) return;
-                    const payload = (event?.payload ?? {}) as {
-                        sourcePath?: string;
-                        progress?: number;
-                        status?: string;
-                    };
-                    const status = payload?.status ?? "";
-                    const sourcePath =
-                        typeof payload?.sourcePath === "string" ? payload.sourcePath : null;
-                    const p =
-                        typeof payload?.progress === "number" && Number.isFinite(payload.progress)
-                            ? Math.max(0, Math.min(1, payload.progress))
-                            : null;
-
-                    if (status === "computing") {
-                        // 如果已在显示进度且新进度比当前低，忽略（防止并发去重后
-                        // 残留的事件或不同触发点导致进度回退）
-                        if (
-                            currentProgress > 0 &&
-                            p !== null &&
-                            p < currentProgress &&
-                            // 同一文件的进度回退才忽略；不同文件的 0 是正常的
-                            currentComputingPath === sourcePath
-                        ) {
-                            return;
-                        }
-
-                        // 清除之前的淡出定时器
-                        if (fadeOutTimer) {
-                            clearTimeout(fadeOutTimer);
-                            fadeOutTimer = null;
-                        }
-                        currentProgress = p ?? 0;
-                        currentComputingPath = sourcePath;
-                        // 提取文件名（不含路径和扩展名）
-                        const fileName = sourcePath
-                            ? (sourcePath
-                                  .replace(/\\/g, "/")
-                                  .split("/")
-                                  .pop()
-                                  ?.replace(/\.[^.]+$/, "") ?? sourcePath)
-                            : null;
-                        setWaveformAnalysis({
-                            active: true,
-                            sourcePath: fileName,
-                            progress: p,
-                        });
-                    } else if (status === "done" || status === "cached") {
-                        // 完成后延迟 1.5 秒隐藏，让用户有时间看到 100%
-                        if (status === "done") {
-                            currentProgress = 1.0;
-                            currentComputingPath = null;
-                            setWaveformAnalysis({
-                                active: true,
-                                sourcePath: null,
-                                progress: 1.0,
-                            });
-                            fadeOutTimer = setTimeout(() => {
-                                if (!disposed) {
-                                    currentProgress = -1;
-                                    setWaveformAnalysis({
-                                        active: false,
-                                        sourcePath: null,
-                                        progress: null,
-                                    });
-                                }
-                            }, 1500);
-                        }
-                        // cached 状态不显示进度条
-                    }
-                });
-            } catch {
-                // Safe no-op for non-Tauri builds.
-            }
-        }
-
-        void setup();
-        return () => {
-            disposed = true;
-            if (unlisten) unlisten();
-            if (fadeOutTimer) clearTimeout(fadeOutTimer);
-        };
-    }, []);
-
-    // Listen for backend playback priming notifications (Tauri only).
-    useEffect(() => {
-        let disposed = false;
-        let unlisten: null | (() => void) = null;
-
-        async function setup() {
-            try {
-                const mod = await import("@tauri-apps/api/event");
-                unlisten = await mod.listen("playback_rendering_state", (event: any) => {
-                    if (disposed) return;
-                    const payload = (event?.payload ?? {}) as {
-                        active?: boolean;
-                        progress?: number | null;
-                        target?: string | null;
-                    };
-                    const active = Boolean(payload?.active);
-                    const pRaw = payload?.progress;
-                    const p =
-                        typeof pRaw === "number" && Number.isFinite(pRaw)
-                            ? Math.max(0, Math.min(1, pRaw))
-                            : null;
-                    const target = typeof payload?.target === "string" ? payload.target : null;
-
-                    setRendering({ active, progress: p, target });
-
-                    // 渲染从 active→inactive（完成）时，延迟同步一次播放状态，
-                    // 使前端能感知后端已真正开始播放。
-                    if (!active && renderingWasActiveRef.current) {
-                        setTimeout(() => {
-                            dispatch(syncPlaybackState());
-                        }, 200);
-                    }
-                    renderingWasActiveRef.current = active;
-                });
-            } catch {
-                // Safe no-op for non-Tauri builds.
-            }
-        }
-
-        void setup();
-        return () => {
-            disposed = true;
-            if (unlisten) unlisten();
-        };
-    }, []);
-
-    const runtimeRef = useRef({
-        isPlaying: false,
-        hasSynthesized: false,
-        toolMode: "draw" as import("./features/session/sessionTypes").ToolMode,
-        drawToolMode: "draw" as import("./features/session/sessionTypes").DrawToolMode,
-    });
-
-    const playbackSyncInFlightRef = useRef(false);
-    const renderingWasActiveRef = useRef(false);
-
-    const closeWindowNow = useCallback(async () => {
-        try {
-            await runConfirmedExitClose({
-                markAllowClose: () => {
-                    allowWindowCloseRef.current = true;
-                },
-                destroyWindow: async () => {
-                    const mod = await import("@tauri-apps/api/window");
-                    const currentWindow = mod.getCurrentWindow();
-                    await currentWindow.destroy();
-                },
-                closeWindow: async () => {
-                    await coreApi.closeWindow();
-                },
-            });
-        } catch (error) {
-            allowWindowCloseRef.current = false;
-            throw error;
-        }
-    }, []);
-
-    const promptUnsavedAction = useCallback(
-        (mode: "switch" | "exit", action: () => Promise<void>) => {
-            pendingUnsavedActionRef.current = action;
-            setUnsavedDialog({ open: true, mode });
-        },
-        [],
-    );
-
-    const runOrPromptUnsavedAction = useCallback(
-        (mode: "switch" | "exit", action: () => Promise<void>) => {
-            if (!projectDirty) {
-                void action();
-                return;
-            }
-            promptUnsavedAction(mode, action);
-        },
-        [projectDirty, promptUnsavedAction],
-    );
-
-    const executePendingUnsavedAction = useCallback(async () => {
-        const action = pendingUnsavedActionRef.current;
-        const mode = unsavedDialog.mode;
-        pendingUnsavedActionRef.current = null;
-        setUnsavedDialog((current) => ({ ...current, open: false }));
-        if (action) {
-            try {
-                await action();
-            } catch (error) {
-                pendingUnsavedActionRef.current = action;
-                setUnsavedDialog({ open: true, mode });
-                throw error;
-            }
-        }
-    }, [unsavedDialog.mode]);
-
-    const cancelUnsavedAction = useCallback(() => {
-        pendingUnsavedActionRef.current = null;
-        setUnsavedDialog((current) => ({ ...current, open: false }));
-    }, []);
-
-    const discardUnsavedAndContinue = useCallback(() => {
-        void executePendingUnsavedAction().catch(() => {});
-    }, [executePendingUnsavedAction]);
-
-    const saveUnsavedAndContinue = useCallback(() => {
-        void (async () => {
-            try {
-                const result = await dispatch(
-                    projectPath ? saveProjectRemote() : saveProjectAsRemote(),
-                ).unwrap();
-                if ((result as { canceled?: boolean } | undefined)?.canceled) {
-                    return;
-                }
-                await executePendingUnsavedAction();
-            } catch {
-                // Keep the dialog open so the user can retry or cancel.
-            }
-        })();
-    }, [dispatch, executePendingUnsavedAction, projectPath]);
-
-    const handleNewProject = useCallback(() => {
-        runOrPromptUnsavedAction("switch", async () => {
-            await dispatch(newProjectRemote()).unwrap();
-        });
-    }, [dispatch, runOrPromptUnsavedAction]);
-
-    const handleOpenProject = useCallback(() => {
-        runOrPromptUnsavedAction("switch", async () => {
-            await dispatch(openProjectFromDialog()).unwrap();
-        });
-    }, [dispatch, runOrPromptUnsavedAction]);
-
-    const handleOpenRecentProject = useCallback(
-        (path: string) => {
-            runOrPromptUnsavedAction("switch", async () => {
-                await dispatch(openProjectFromPath(path)).unwrap();
-            });
-        },
-        [dispatch, runOrPromptUnsavedAction],
-    );
-
-    const handleExternalFileAction = useCallback(
-        (kind: ExternalFileActionKind, path: string) => {
-            const normalized = String(path ?? "").trim();
-            if (!normalized) return;
-            if (kind === "openProject") {
-                runOrPromptUnsavedAction("switch", async () => {
-                    await dispatch(openProjectFromPath(normalized)).unwrap();
-                });
-                return;
-            }
-            if (kind === "importVocalShifter") {
-                void dispatch(openVocalShifterFromPath(normalized));
-                return;
-            }
-            if (kind === "importReaper") {
-                void dispatch(openReaperFromPath(normalized));
-                return;
-            }
-            if (kind === "importAudio") {
-                void dispatch(importAudioFromPath(normalized));
-            }
-        },
-        [dispatch, runOrPromptUnsavedAction],
-    );
-
-    const handleExitApp = useCallback(() => {
-        runOrPromptUnsavedAction("exit", closeWindowNow);
-    }, [closeWindowNow, runOrPromptUnsavedAction]);
-
-    const handleAutoBackupSettingsSaved = useCallback((settings: AutoBackupSettings) => {
-        const interval = Number(settings.timedBackupIntervalSec);
-        setAutoBackupSettings({
-            ...DEFAULT_AUTO_BACKUP_SETTINGS,
-            ...settings,
-            timedBackupIntervalSec: Number.isFinite(interval)
-                ? Math.max(1, Math.floor(interval))
-                : DEFAULT_AUTO_BACKUP_SETTINGS.timedBackupIntervalSec,
-            timedBackupPathTemplate:
-                String(settings.timedBackupPathTemplate ?? "").trim() ||
-                DEFAULT_AUTO_BACKUP_SETTINGS.timedBackupPathTemplate,
-        });
-    }, []);
-
-    useAutoBackupScheduler({
-        settings: autoBackupSettings,
-        paramsEpoch,
-        projectDirty,
+    // MIDI import entry points + persisted import preferences (owns the single startup UI-settings load).
+    const importPrefs = useImportPreferences();
+    // Startup loads and background services (vslib probe, auto backup, background render).
+    const { autoBackupSettings, handleAutoBackupSettingsSaved } = useAppBoot();
+    // Dock layout: load at startup, debounced save afterwards.
+    useDockPersistence();
+    // 另存为失败统一走状态栏提示（见 hook 内的说明）。
+    useSaveProjectAsNotice(showNotice);
+    // Backend event listeners, one hook per event family (shell/backendEvents).
+    useBackendEvents({ ignoredSourcePathsRef, showNotice });
+    // New / open / import / exit behind the unsaved-changes prompt, external open entry points.
+    const project = useProjectLifecycle({ onImportMidi: importPrefs.openMidiImportForFile });
+    // 编辑链路埋点的唯一出口（快照被丢弃 / 被推迟都会在这里留下证据）。
+    useEditTelemetryFlush();
+
+    // 源文件监控（缺失/被外部修改的媒体）：状态、检测触发与对话框动作，见 useSourceFileMonitor。
+    const sourceFileMonitor = useSourceFileMonitor({
         status,
+        autoReloadModifiedMedia: importPrefs.autoReloadModifiedMedia,
+        ignoredSourcePathsRef,
     });
 
-    useEffect(() => {
-        void dispatch(fetchTimeline());
-        void dispatch(refreshRuntime());
-        void dispatch(loadUiSettings());
-    }, [dispatch]);
+    const openQuickSearch = useCallback(() => setQuickSearchOpen(true), []);
+    // The single action dispatcher (shortcuts / detached-window relays / mobile drawer).
+    const { handleKeybindingAction, handleMobileAction } = useAppCommands({
+        showNotice,
+        t,
+        newProject: project.handleNewProject,
+        openProject: project.handleOpenProject,
+        importMidi: importPrefs.openMidiImportFromMenu,
+        importProject: project.handleImportProject,
+        openQuickSearch,
+    });
 
-    useEffect(() => {
-        let cancelled = false;
+    // Plugin-only bridges (all no-ops in the standalone app).
+    usePluginModeBridges({ showNotice, t });
+    // Always-on transport sampling and recording auto-stop.
+    useTransportPolling();
 
-        async function loadAutoBackupSettings() {
-            try {
-                const settings = await projectApi.getAutoBackupSettings();
-                if (cancelled || !settings) return;
-                handleAutoBackupSettingsSaved(settings);
-            } catch {
-                // 保持默认配置。
-            }
-        }
+    useAppPanelRenderers({ projectDirty });
 
-        void loadAutoBackupSettings();
-        return () => {
-            cancelled = true;
-        };
-    }, [handleAutoBackupSettingsSaved]);
-
-    useEffect(() => {
-        let canceled = false;
-
-        async function consumeStartupProjectPath() {
-            try {
-                const result = await projectApi.consumeStartupProjectPath();
-                const startupPath = String(result?.path ?? "").trim();
-                const kind = detectExternalActionKindFromPath(startupPath);
-                if (!canceled && startupPath && kind) {
-                    handleExternalFileAction(kind, startupPath);
-                }
-            } catch {
-                // no-op
-            }
-        }
-
-        void consumeStartupProjectPath();
-        return () => {
-            canceled = true;
-        };
-    }, [handleExternalFileAction]);
-
-    useEffect(() => {
-        function onOpenProjectPath(event: Event) {
-            const detail = (event as CustomEvent<ExternalFileActionDetail>).detail;
-            const path = String(detail?.path ?? "").trim();
-            const kind = detail?.kind ?? detectExternalActionKindFromPath(path);
-            if (!path || !kind) return;
-            handleExternalFileAction(kind, path);
-        }
-
-        window.addEventListener(OPEN_PROJECT_PATH_EVENT, onOpenProjectPath as EventListener);
-        return () => {
-            window.removeEventListener(OPEN_PROJECT_PATH_EVENT, onOpenProjectPath as EventListener);
-        };
-    }, [handleExternalFileAction]);
-
-    useEffect(() => {
-        runtimeRef.current = {
-            isPlaying: Boolean(runtimeIsPlaying),
-            hasSynthesized: Boolean(runtimeHasSynthesized),
-            toolMode,
-            drawToolMode,
-        };
-    }, [runtimeIsPlaying, runtimeHasSynthesized, toolMode, drawToolMode]);
-
-    useEffect(() => {
-        const handler = (event: Event) => {
-            const detail = (
-                event as CustomEvent<{
-                    missingPath?: string;
-                    resolve?: (shouldPick: boolean) => void;
-                }>
-            ).detail;
-            if (!detail || typeof detail.resolve !== "function") return;
-            missingFileResolverRef.current = detail.resolve;
-            setMissingFileDialog({
-                open: true,
-                missingPath: typeof detail.missingPath === "string" ? detail.missingPath : "",
-            });
-        };
-        window.addEventListener(MISSING_FILE_CONFIRM_EVENT, handler as EventListener);
-        return () => {
-            window.removeEventListener(MISSING_FILE_CONFIRM_EVENT, handler as EventListener);
-            if (missingFileResolverRef.current) {
-                missingFileResolverRef.current(false);
-                missingFileResolverRef.current = null;
-            }
-        };
-    }, []);
-
-    useEffect(() => {
-        let disposed = false;
-        let unlisten: null | (() => void) = null;
-
-        async function setup() {
-            try {
-                const mod = await import("@tauri-apps/api/window");
-                const currentWindow = mod.getCurrentWindow();
-                unlisten = await currentWindow.onCloseRequested((event: CloseRequestedEvent) => {
-                    if (allowWindowCloseRef.current) {
-                        allowWindowCloseRef.current = false;
-                        return;
-                    }
-                    // 读取 ref 的值，无需重建整个监听器
-                    if (!projectDirtyRef.current) {
-                        return;
-                    }
-                    event.preventDefault();
-                    if (!disposed) {
-                        promptUnsavedAction("exit", closeWindowNow);
-                    }
-                });
-            } catch {}
-        }
-
-        void setup();
-        return () => {
-            disposed = true;
-            if (unlisten) unlisten();
-        };
-    }, [closeWindowNow, promptUnsavedAction]); // 剔除 projectDirty 依赖，只绑定一次
-
-    // 统一快捷键处理（通过 keybindings 模块管理，用户可自定义）
-    const handleKeybindingAction = useCallback(
-        (actionId: ActionId) => {
-            switch (actionId) {
-                case "playback.toggle":
-                    if (runtimeRef.current.isPlaying) {
-                        void dispatch(stopAudioPlayback());
-                    } else {
-                        void dispatch(playOriginal());
-                    }
-                    break;
-                case "playback.stop":
-                    if (runtimeRef.current.isPlaying) {
-                        void dispatch(stopAudioPlayback({ restoreAnchor: true }));
-                    } else {
-                        void dispatch(playOriginal());
-                    }
-                    break;
-                case "playback.focusCursor":
-                    window.dispatchEvent(new CustomEvent("hifi:focusCursor"));
-                    break;
-                case "playback.seekLeft":
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:nudgePlayhead", {
-                            detail: { direction: -1 },
-                        }),
-                    );
-                    break;
-                case "playback.seekRight":
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:nudgePlayhead", {
-                            detail: { direction: 1 },
-                        }),
-                    );
-                    break;
-                case "timeline.zoomIn":
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:zoomTimelineFocus", {
-                            detail: { factor: 1.1 },
-                        }),
-                    );
-                    break;
-                case "timeline.zoomOut":
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:zoomTimelineFocus", {
-                            detail: { factor: 0.9 },
-                        }),
-                    );
-                    break;
-                case "edit.undo":
-                    void dispatch(undoRemote());
-                    break;
-                case "edit.redo":
-                    void dispatch(redoRemote());
-                    break;
-                case "edit.selectAll":
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:editOp", {
-                            detail: { op: "selectAll" },
-                        }),
-                    );
-                    break;
-                case "edit.deselect":
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:editOp", {
-                            detail: { op: "deselect" },
-                        }),
-                    );
-                    break;
-                case "project.new":
-                    handleNewProject();
-                    break;
-                case "project.open":
-                    handleOpenProject();
-                    break;
-                case "project.save":
-                    void dispatch(saveProjectRemote());
-                    break;
-                case "project.saveAs":
-                    void dispatch(saveProjectAsRemote());
-                    break;
-                case "project.export":
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:openEditDialog", {
-                            detail: { dialog: "exportAudio" },
-                        }),
-                    );
-                    break;
-                case "mode.toggle": {
-                    const cur = runtimeRef.current.toolMode;
-                    if (cur === "select") {
-                        dispatch(setToolMode(runtimeRef.current.drawToolMode));
-                    } else {
-                        dispatch(setToolMode("select"));
-                    }
-                    break;
-                }
-                case "mode.selectTool":
-                    dispatch(setToolMode("select"));
-                    break;
-                case "mode.drawTool":
-                    dispatch(setToolMode("draw"));
-                    break;
-                case "mode.lineTool":
-                    dispatch(setToolMode("vibrato"));
-                    break;
-                case "quickSearch.open":
-                    setQuickSearchOpen(true);
-                    break;
-                case "track.add": {
-                    const ss = store.getState().session;
-                    const parentId = ss.selectedTrackId ?? null;
-                    void dispatch(addTrackRemote({ parentTrackId: parentId }));
-                    break;
-                }
-                case "track.selectUp":
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:selectAdjacentTrack", {
-                            detail: { direction: -1 },
-                        }),
-                    );
-                    break;
-                case "track.selectDown":
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:selectAdjacentTrack", {
-                            detail: { direction: 1 },
-                        }),
-                    );
-                    break;
-                case "pianoRoll.shiftParamUp":
-                case "pianoRoll.shiftParamDown": {
-                    const isUp = actionId === "pianoRoll.shiftParamUp";
-                    const ss = store.getState().session;
-                    const rootTrkId = resolveRootTrackId(ss.tracks, ss.selectedTrackId);
-                    if (!rootTrkId) break;
-                    const editP = ss.editParam;
-                    const rootTrk = ss.tracks.find((tr) => tr.id === rootTrkId);
-                    // pitch 参数需要 pitch 分析可用才能操作
-                    if (editP === "pitch") {
-                        if (!rootTrk?.composeEnabled || rootTrk.pitchAnalysisAlgo === "none") break;
-                    }
-                    const selClipId = ss.selectedClipId;
-                    // 优先使用多选 clip 列表，否则 fallback 到单选
-                    const multiIds = ss.multiSelectedClipIds;
-                    const clipIds = multiIds.length >= 1 ? multiIds : selClipId ? [selClipId] : [];
-                    if (clipIds.length === 0) break;
-                    const selClips = ss.clips.filter((c) => clipIds.includes(c.id));
-                    if (selClips.length === 0) break;
-                    const minSec = Math.min(...selClips.map((c) => c.startSec));
-                    const maxSec = Math.max(...selClips.map((c) => c.startSec + c.lengthSec));
-                    // 默认 framePeriodMs = 5
-                    const fp = 5;
-                    const startFrame = Math.max(0, Math.floor((minSec * 1000) / fp));
-                    const frameCount = Math.max(
-                        1,
-                        Math.min(200_000, Math.ceil(((maxSec - minSec) * 1000) / fp)),
-                    );
-                    void (async () => {
-                        let descriptor: ProcessorParamDescriptor | undefined;
-                        if (editP !== "pitch" && rootTrk?.pitchAnalysisAlgo) {
-                            const algo = rootTrk.pitchAnalysisAlgo;
-                            let descriptors = processorParamCacheRef.current.get(algo);
-                            if (!descriptors) {
-                                try {
-                                    descriptors = await paramsApi.getProcessorParams(algo);
-                                    processorParamCacheRef.current.set(algo, descriptors);
-                                } catch {
-                                    descriptors = undefined;
-                                }
-                            }
-                            descriptor = descriptors?.find((param) => param.id === editP);
-                        }
-                        const step = getParamShiftStep(editP, descriptor);
-                        const delta = isUp ? step : -step;
-                        const clampNum = (v: number, minV: number, maxV: number) =>
-                            Math.min(maxV, Math.max(minV, v));
-                        const smoothness = clampNum(Number(ss.edgeSmoothnessPercent) || 0, 0, 100);
-                        const maxTransitionFrames = Math.floor(frameCount / 2);
-                        const transitionFrames =
-                            smoothness > 0 && maxTransitionFrames > 0
-                                ? Math.round((smoothness / 100) * maxTransitionFrames)
-                                : 0;
-                        const halfSpan = transitionFrames > 0 ? transitionFrames / 2 : 0;
-                        const extend = Math.max(0, Math.ceil(halfSpan));
-                        const extStart = Math.max(0, startFrame - extend);
-                        const extCount = frameCount + Math.max(0, startFrame - extStart) + extend;
-                        const selOffset = startFrame - extStart;
-
-                        const extRes = await paramsApi.getParamFrames(
-                            rootTrkId,
-                            editP,
-                            extStart,
-                            extCount,
-                            1,
-                        );
-                        if (!extRes?.ok) return;
-                        const extPayload = extRes as ParamFramesPayload;
-                        const beforeDense = (extPayload.edit ?? []).map((v) => Number(v) || 0);
-                        if (beforeDense.length === 0) return;
-
-                        const selEnd = Math.min(beforeDense.length - 1, selOffset + frameCount - 1);
-                        if (
-                            selOffset < 0 ||
-                            selOffset >= beforeDense.length ||
-                            selEnd < selOffset
-                        ) {
-                            return;
-                        }
-                        const actualSelLen = selEnd - selOffset + 1;
-                        const editedDense = beforeDense.slice();
-                        for (let i = 0; i < actualSelLen; i += 1) {
-                            const orig = beforeDense[selOffset + i] ?? 0;
-                            editedDense[selOffset + i] = orig + delta;
-                        }
-
-                        if (smoothness > 0 && transitionFrames > 0) {
-                            const calcMean = (arr: number[]) => {
-                                let sum = 0;
-                                let count = 0;
-                                for (let i = 0; i < actualSelLen; i += 1) {
-                                    const v = Number(arr[selOffset + i] ?? 0);
-                                    if (editP === "pitch" && v === 0) continue;
-                                    sum += v;
-                                    count += 1;
-                                }
-                                return { sum, count };
-                            };
-
-                            const beforeMean = calcMean(beforeDense);
-                            const afterMean = calcMean(editedDense);
-                            const meanDelta =
-                                beforeMean.count > 0 && afterMean.count > 0
-                                    ? Math.abs(
-                                          afterMean.sum / afterMean.count -
-                                              beforeMean.sum / beforeMean.count,
-                                      )
-                                    : 0;
-
-                            let boundaryDelta = 0;
-                            let boundaryCount = 0;
-                            if (selOffset > 0) {
-                                boundaryDelta += Math.abs(
-                                    Number(beforeDense[selOffset] ?? 0) -
-                                        Number(beforeDense[selOffset - 1] ?? 0),
-                                );
-                                boundaryCount += 1;
-                            }
-                            if (selEnd < beforeDense.length - 1) {
-                                boundaryDelta += Math.abs(
-                                    Number(beforeDense[selEnd] ?? 0) -
-                                        Number(beforeDense[selEnd + 1] ?? 0),
-                                );
-                                boundaryCount += 1;
-                            }
-                            const boundaryMean =
-                                boundaryCount > 0 ? boundaryDelta / boundaryCount : 0;
-                            const changeFactor = clampNum(
-                                meanDelta / (meanDelta + boundaryMean + 1e-6),
-                                0,
-                                1,
-                            );
-
-                            if (changeFactor > 0) {
-                                const snapshot = editedDense.slice();
-                                const span = Math.max(1e-9, 2 * halfSpan);
-                                if (selOffset > 0) {
-                                    const left = Math.max(0, Math.floor(selOffset - halfSpan));
-                                    const right = Math.min(
-                                        editedDense.length - 1,
-                                        Math.ceil(selOffset + halfSpan),
-                                    );
-                                    for (let idx = left; idx <= right; idx += 1) {
-                                        const t = clampNum(
-                                            (idx - (selOffset - halfSpan)) / span,
-                                            0,
-                                            1,
-                                        );
-                                        const outsideIdx = Math.min(selOffset - 1, idx);
-                                        const insideIdx = Math.max(selOffset, idx);
-                                        const outsideVal = snapshot[outsideIdx] ?? editedDense[idx];
-                                        const insideVal = snapshot[insideIdx] ?? editedDense[idx];
-                                        const smoothed = outsideVal + (insideVal - outsideVal) * t;
-                                        editedDense[idx] =
-                                            snapshot[idx] +
-                                            (smoothed - snapshot[idx]) * changeFactor;
-                                    }
-                                }
-                                if (selEnd < editedDense.length - 1) {
-                                    const left = Math.max(0, Math.floor(selEnd - halfSpan));
-                                    const right = Math.min(
-                                        editedDense.length - 1,
-                                        Math.ceil(selEnd + halfSpan),
-                                    );
-                                    for (let idx = left; idx <= right; idx += 1) {
-                                        const t = clampNum(
-                                            (idx - (selEnd - halfSpan)) / span,
-                                            0,
-                                            1,
-                                        );
-                                        const insideIdx = Math.min(selEnd, idx);
-                                        const outsideIdx = Math.max(selEnd + 1, idx);
-                                        const insideVal = snapshot[insideIdx] ?? editedDense[idx];
-                                        const outsideVal = snapshot[outsideIdx] ?? editedDense[idx];
-                                        const smoothed = insideVal + (outsideVal - insideVal) * t;
-                                        editedDense[idx] =
-                                            snapshot[idx] +
-                                            (smoothed - snapshot[idx]) * changeFactor;
-                                    }
-                                }
-                            }
-                        }
-
-                        await paramsApi.setParamFrames(
-                            rootTrkId,
-                            editP,
-                            extStart,
-                            editedDense,
-                            true,
-                        );
-                        // 通知 PianoRoll 刷新曲线
-                        dispatch(checkpointHistory());
-                    })();
-                    break;
-                }
-                case "pianoRoll.shiftParamUpSelection":
-                case "pianoRoll.shiftParamDownSelection": {
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:editOp", {
-                            detail: {
-                                op:
-                                    actionId === "pianoRoll.shiftParamUpSelection"
-                                        ? "shiftParamUpSelection"
-                                        : "shiftParamDownSelection",
-                            },
-                        }),
-                    );
-                    break;
-                }
-                case "edit.pasteReaper":
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:editOp", {
-                            detail: { op: "pasteReaper" },
-                        }),
-                    );
-                    break;
-                case "edit.pasteVocalShifter":
-                    window.dispatchEvent(
-                        new CustomEvent("hifi:editOp", {
-                            detail: { op: "pasteVocalShifter" },
-                        }),
-                    );
-                    break;
-                // clip.* 操作由 TimelinePanel 的 useKeyboardShortcuts 处理
-                default:
-                    break;
-            }
-        },
-        [dispatch, handleNewProject, handleOpenProject],
+    /*
+     * 菜单栏节点**只构造一次**，桌面与移动共用同一个实例。
+     *
+     * 【为什么必须是同一个实例】`MenuBar` 内部持有十几套对话框的开关状态，并在
+     * `useEffect` 里监听 `hifi:openEditDialog` / `hifi:importMediaFromMenu`。
+     * 渲染两份会让同一个事件触发两次、同一个对话框被打开两次；而移动端此前
+     * `display:none` 挂载它的理由（对话框宿主）也要求它只有一份。
+     *
+     * 桌面把它放进 `DesktopChrome` 的菜单槽位；移动端把它放进菜单 sheet
+     * （见 `AppChrome` 的 `mobileMenu`）—— 同一时刻只会出现在其中一处。
+     */
+    const menuBarNode = (
+        <MenuBar
+            onNewProject={project.handleNewProject}
+            onOpenProject={project.handleOpenProject}
+            onOpenRecentProject={project.handleOpenRecentProject}
+            onRecaptureMissingMedia={sourceFileMonitor.handleRecaptureMissingMedia}
+            onImportProject={project.handleImportProject}
+            onExit={project.handleExitApp}
+            onImportMidiFromMenu={importPrefs.openMidiImportFromMenu}
+            onImportMidiTempoMapFromMenu={importPrefs.openMidiTempoMapImport}
+            autoBackupSettings={autoBackupSettings}
+            onAutoBackupSettingsSaved={handleAutoBackupSettingsSaved}
+            autoReloadModifiedMedia={importPrefs.autoReloadModifiedMedia}
+            onAutoReloadModifiedMediaChange={importPrefs.onAutoReloadModifiedMediaChange}
+            loopNewClips={importPrefs.loopNewClips}
+            onLoopNewClipsChange={importPrefs.onLoopNewClipsChange}
+        />
     );
-
-    useKeybindings(handleKeybindingAction);
-
-    useEffect(() => {
-        if (!runtimeIsPlaying) return;
-        // Keep playhead following backend audio clock.
-        // 用 in-flight guard 防止轮询请求堆积；并适度降频以降低 Redux/React 压力。
-        // Increase playhead sync frequency to ~30Hz for smoother playhead updates
-        const intervalMs = 33;
-        const id = window.setInterval(() => {
-            // 预渲染阶段后端还未真正进入 playing，
-            // 若此时同步会把前端“准备播放”状态误判为停止，导致 stop 锚点丢失。
-            if (rendering.active) return;
-            if (playbackSyncInFlightRef.current) return;
-            playbackSyncInFlightRef.current = true;
-            const p = dispatch(syncPlaybackState()) as unknown as Promise<unknown>;
-            p.finally(() => {
-                playbackSyncInFlightRef.current = false;
-            });
-        }, intervalMs);
-        return () => window.clearInterval(id);
-    }, [dispatch, runtimeIsPlaying, rendering.active]);
-
-    useEffect(() => {
-        splitRatioRef.current = splitRatio;
-    }, [splitRatio]);
-
-    useEffect(() => {
-        if (!isDragging) return;
-        const prevCursor = document.body.style.cursor;
-        const prevSelect = document.body.style.userSelect;
-        document.body.style.cursor = "ns-resize";
-        document.body.style.userSelect = "none";
-        return () => {
-            document.body.style.cursor = prevCursor;
-            document.body.style.userSelect = prevSelect;
-        };
-    }, [isDragging]);
 
     return (
-        <Flex
-            direction="column"
-            className="h-screen w-screen bg-qt-window text-qt-text overflow-hidden font-sans text-sm selection:bg-qt-highlight selection:text-white"
-        >
-            <Dialog.Root
-                open={Boolean(vocalShifterSkippedFilesDialog?.length)}
-                onOpenChange={(open) => {
-                    if (!open) {
-                        dispatch(closeVocalShifterSkippedFilesDialog());
-                    }
-                }}
-            >
-                <Dialog.Content maxWidth="620px">
-                    <Dialog.Title>{t("status_error_prefix")}</Dialog.Title>
-                    <Dialog.Description>{t("vs_import_skipped_header")}</Dialog.Description>
-                    <div className="mt-2 max-h-[240px] overflow-auto rounded border border-qt-border bg-qt-base p-2 text-xs">
-                        {(vocalShifterSkippedFilesDialog ?? []).map((file) => (
-                            <div key={file} className="truncate" title={file}>
-                                • {file}
-                            </div>
-                        ))}
-                    </div>
-                    <Flex justify="end" mt="3">
-                        <Button onClick={() => dispatch(closeVocalShifterSkippedFilesDialog())}>
-                            {"OK"}
-                        </Button>
-                    </Flex>
-                </Dialog.Content>
-            </Dialog.Root>
-
-            <Dialog.Root
-                open={Boolean(reaperSkippedFilesDialog?.length)}
-                onOpenChange={(open) => {
-                    if (!open) {
-                        dispatch(closeReaperSkippedFilesDialog());
-                    }
-                }}
-            >
-                <Dialog.Content maxWidth="620px">
-                    <Dialog.Title>{t("status_error_prefix")}</Dialog.Title>
-                    <Dialog.Description>{t("reaper_import_skipped_header")}</Dialog.Description>
-                    <div className="mt-2 max-h-[240px] overflow-auto rounded border border-qt-border bg-qt-base p-2 text-xs">
-                        {(reaperSkippedFilesDialog ?? []).map((file) => (
-                            <div key={file} className="truncate" title={file}>
-                                • {file}
-                            </div>
-                        ))}
-                    </div>
-                    <Flex justify="end" mt="3">
-                        <Button onClick={() => dispatch(closeReaperSkippedFilesDialog())}>
-                            {"OK"}
-                        </Button>
-                    </Flex>
-                </Dialog.Content>
-            </Dialog.Root>
-
-            <Dialog.Root
-                open={unsavedDialog.open}
-                onOpenChange={(open) => {
-                    if (!open) {
-                        cancelUnsavedAction();
-                    }
-                }}
-            >
-                <Dialog.Content maxWidth="460px">
-                    <Dialog.Title>{t("unsaved_changes_title")}</Dialog.Title>
-                    <Dialog.Description>
-                        {t(
-                            unsavedDialog.mode === "exit"
-                                ? "unsaved_changes_exit_desc"
-                                : "unsaved_changes_switch_desc",
-                        )}
-                    </Dialog.Description>
-                    <Flex justify="end" gap="2" mt="4">
-                        <Button variant="soft" color="gray" onClick={cancelUnsavedAction}>
-                            {t("progress_cancel")}
-                        </Button>
-                        <Button variant="soft" color="gray" onClick={discardUnsavedAndContinue}>
-                            {t("unsaved_changes_discard")}
-                        </Button>
-                        <Button onClick={saveUnsavedAndContinue}>{t("menu_save_project")}</Button>
-                    </Flex>
-                </Dialog.Content>
-            </Dialog.Root>
-
-            <Dialog.Root
-                open={missingFileDialog.open}
-                onOpenChange={(open) => {
-                    if (!open) {
-                        setMissingFileDialog((prev) => ({
-                            ...prev,
-                            open: false,
-                        }));
-                        if (missingFileResolverRef.current) {
-                            missingFileResolverRef.current(false);
-                            missingFileResolverRef.current = null;
+        // Menus run app commands through the same dispatcher as the shortcuts.
+        <AppCommandRunnerContext.Provider value={handleKeybindingAction}>
+            <AppChrome
+                /*
+                 * 【为什么外壳只有一个装配点】见 `shell/AppChrome.tsx` 的说明：
+                 * 形态分支、根容器度量（dvh / 安全区 / overflow）、抽屉生命周期必须同时
+                 * 成立。分散在三处时，漏掉任何一条的症状都是"底部工具栏被手势条盖住 8px"
+                 * 这种肉眼要盯很久才发现的问题。
+                 */
+                mobileMenu={menuBarNode}
+                /*
+                 * 工具栏的两个宿主：桌面在 `DesktopChrome` 的第二层（菜单与宿主提示条之间），
+                 * 移动端在工具栏 sheet 里。**同一个组件**，只是 `variant` 不同 —— 控件定义
+                 * 只有一份，所以"桌面有、手机没有"这类分叉不可能再长出来。
+                 */
+                mobileToolbar={<ToolbarStrip variant="sheet" />}
+                desktopHeader={
+                    <DesktopChrome
+                        menuBar={menuBarNode}
+                        actionBar={<ActionBar />}
+                        notice={
+                            // 【为什么界面卡顿的横幅排在宿主音频之前】它说的是"这一屏刚才
+                            // 不能动"，比任何一条具体成因都更根本。它独立于插件形态
+                            // （独立 App 也会卡），所以不在 `isPluginMode()` 里面。
+                            <>
+                                <UiHealthNotice />
+                                {isPluginMode() ? (
+                                    <HostAudioNotice
+                                        status={hostAudio}
+                                        restore={hostAudioRestore}
+                                    />
+                                ) : null}
+                            </>
                         }
-                    }
-                }}
-            >
-                <Dialog.Content maxWidth="560px">
-                    <Dialog.Title>{t("missing_file_replace_title")}</Dialog.Title>
-                    <Dialog.Description>{t("missing_file_replace_desc")}</Dialog.Description>
-                    <div className="mt-2 rounded border border-qt-border bg-qt-base p-2 text-xs break-all">
-                        {missingFileDialog.missingPath}
-                    </div>
-                    <Flex justify="end" gap="2" mt="4">
-                        <Button
-                            variant="soft"
-                            color="gray"
-                            onClick={() => {
-                                setMissingFileDialog((prev) => ({
-                                    ...prev,
-                                    open: false,
-                                }));
-                                if (missingFileResolverRef.current) {
-                                    missingFileResolverRef.current(false);
-                                    missingFileResolverRef.current = null;
-                                }
-                            }}
-                        >
-                            {t("cancel")}
-                        </Button>
-                        <Button
-                            onClick={() => {
-                                setMissingFileDialog((prev) => ({
-                                    ...prev,
-                                    open: false,
-                                }));
-                                if (missingFileResolverRef.current) {
-                                    missingFileResolverRef.current(true);
-                                    missingFileResolverRef.current = null;
-                                }
-                            }}
-                        >
-                            {t("missing_file_replace_pick")}
-                        </Button>
-                    </Flex>
-                </Dialog.Content>
-            </Dialog.Root>
-
-            <MenuBar
-                onNewProject={handleNewProject}
-                onOpenProject={handleOpenProject}
-                onOpenRecentProject={handleOpenRecentProject}
-                onExit={handleExitApp}
-                onImportMidiFromMenu={handleImportMidiFromMenu}
-                autoBackupSettings={autoBackupSettings}
-                onAutoBackupSettingsSaved={handleAutoBackupSettingsSaved}
-            />
-            <ActionBar />
-
-            {/* Main Content Area: Splitter + optional right-side panels */}
-            <Flex className="flex-1 min-h-0">
-                {/* Left: Timeline / PianoRoll vertical splitter */}
-                <div ref={containerRef} className="flex-1 min-w-0 min-h-0 flex flex-col">
-                    {/* Top: Timeline / Tracks */}
-                    <Box
-                        className="min-h-[200px] border-b border-qt-border relative bg-qt-base"
-                        style={{ flexGrow: splitRatio, flexBasis: 0 }}
-                    >
-                        <TimelinePanel
-                            midiClipDialogOpen={midiClipDialogOpen}
-                            midiClipPath={midiClipPath}
-                            midiClipStartSec={midiClipStartSec}
-                            midiClipTrackId={midiClipTrackId}
-                            midiClipClipboardGuid={midiClipClipboardGuid}
-                            fillGaps={fillGaps}
-                            multiTrackMerge={multiTrackMerge}
-                            importBpmAsProject={importBpmAsProject}
-                            noteBpmMode={noteBpmMode}
-                            specifiedBpm={specifiedBpm}
-                            importPosition={importPosition}
-                            closeLeadingGap={closeLeadingGap}
-                            onMidiClipDialogOpenChange={setMidiClipDialogOpen}
-                            onMidiClipPathChange={setMidiClipPath}
-                            onMidiClipStartSecChange={setMidiClipStartSec}
-                            onMidiClipTrackIdChange={setMidiClipTrackId}
-                            onFillGapsChange={handleFillGapsChange}
-                            onMultiTrackMergeChange={handleMultiTrackMergeChange}
-                            onImportBpmAsProjectChange={handleImportBpmAsProjectChange}
-                            onNoteBpmModeChange={handleNoteBpmModeChange}
-                            onSpecifiedBpmChange={handleSpecifiedBpmChange}
-                            onImportPositionChange={handleImportPositionChange}
-                            onCloseLeadingGapChange={handleCloseLeadingGapChange}
-                            midiDialogSource={midiDialogSource}
-                            onMidiDialogSourceChange={setMidiDialogSource}
-                            importTargetMenu={midiImportTargetMenu}
-                            onImportTargetMenuChange={handleImportTargetMenuChange}
-                            importTargetDragDrop={midiImportTargetDragDrop}
-                            onImportTargetDragDropChange={handleImportTargetDragDropChange}
-                        />
-                    </Box>
-
-                    {/* Splitter */}
-                    <div
-                        className="h-2 bg-qt-window border-y border-qt-border cursor-ns-resize shrink-0"
-                        onPointerDown={splitter.startDrag}
-                        role="separator"
-                        aria-orientation="horizontal"
-                        aria-label={t("aria_resize_panels")}
                     />
-
-                    {/* Bottom: Parameter / Piano Roll */}
-                    <Box
-                        className="min-h-[150px] relative bg-qt-base"
-                        style={{ flexGrow: 1 - splitRatio, flexBasis: 0 }}
-                    >
-                        <PianoRollPanel />
-                    </Box>
-                </div>
-
-                {(fileBrowserVisible || notebookVisible) && (
-                    <Flex className="shrink-0 min-h-0 border-l border-qt-border bg-qt-window">
-                        {fileBrowserVisible ? (
-                            <div className="w-[280px] shrink-0 border-r border-qt-border bg-qt-window flex flex-col">
-                                <FileBrowserPanel />
-                            </div>
-                        ) : null}
-                        {notebookVisible ? (
-                            <div className="w-[320px] shrink-0 bg-qt-window flex flex-col">
-                                <NotebookPanel />
-                            </div>
-                        ) : null}
-                    </Flex>
-                )}
-            </Flex>
-
-            {/* Quick Search Popup */}
-            <QuickSearchPopup open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} />
-
-            {/* Status Bar */}
-            <Flex
-                align="center"
-                justify="between"
-                className="h-6 bg-qt-window border-t border-qt-border px-1 select-none gap-2"
+                }
+                desktopFooter={<DesktopStatusBar {...notice} />}
+                mobileTitle={projectName}
+                mobileDirty={projectDirty}
+                canUndo={historyUndoDepth > 0}
+                canRedo={historyRedoDepth > 0}
+                isPlaying={Boolean(runtimeIsPlaying)}
+                onTogglePlay={() => handleMobileAction("playback.toggle")}
+                onStop={() => handleMobileAction("playback.stop")}
+                onMobileAction={handleMobileAction}
+                mobileStatusBar={<MobileStatusBar {...notice} />}
             >
-                <Flex align="center" gap="1" className="truncate min-w-0">
-                    {stretching.active ? (
-                        <span
-                            className="shrink-0 rounded px-1 py-0 text-xs font-medium"
-                            style={{
-                                background: "var(--accent-3)",
-                                color: "var(--accent-11)",
-                                fontSize: "11px",
-                                lineHeight: "16px",
-                            }}
-                        >
-                            {t("status_stretching")}
-                            {stretching.clipName ? ` "${stretching.clipName}"` : ""}
-                        </span>
-                    ) : null}
-                    {waveformAnalysis.active ? (
-                        <span
-                            className="shrink-0 rounded px-1 py-0 text-xs font-medium"
-                            style={{
-                                background: "var(--accent-3)",
-                                color: "var(--accent-11)",
-                                fontSize: "11px",
-                                lineHeight: "16px",
-                            }}
-                        >
-                            {"Analyzing waveform"}
-                            {waveformAnalysis.sourcePath ? ` "${waveformAnalysis.sourcePath}"` : ""}
-                            {waveformAnalysis.progress != null
-                                ? ` ${Math.round(waveformAnalysis.progress * 100)}%`
-                                : ""}
-                        </span>
-                    ) : null}
-                    {pitchAnalysisText ? (
-                        <span
-                            className="shrink-0 rounded px-1 py-0 text-xs font-medium"
-                            style={{
-                                background: "var(--accent-3)",
-                                color: "var(--accent-11)",
-                                fontSize: "11px",
-                                lineHeight: "16px",
-                            }}
-                        >
-                            {pitchAnalysisText}
-                        </span>
-                    ) : null}
-                    {pianoRollStatus.dataLoading ? (
-                        <span
-                            className="shrink-0 rounded px-1 py-0 text-xs font-medium"
-                            style={{
-                                background: "var(--accent-3)",
-                                color: "var(--accent-11)",
-                                fontSize: "11px",
-                                lineHeight: "16px",
-                            }}
-                        >
-                            {t("loading")}
-                        </span>
-                    ) : null}
-                    {pianoRollStatus.asyncRefreshActive ? (
-                        <span
-                            className="shrink-0 rounded px-1 py-0 text-xs font-medium"
-                            style={{
-                                background: "var(--accent-3)",
-                                color: "var(--accent-11)",
-                                fontSize: "11px",
-                                lineHeight: "16px",
-                            }}
-                        >
-                            {t("refreshing_pitch_data") || "Refreshing pitch data"}
-                            {pianoRollStatus.asyncRefreshProgress > 0
-                                ? ` ${Math.round(pianoRollStatus.asyncRefreshProgress)}%`
-                                : ""}
-                        </span>
-                    ) : null}
-                    {rendering.active ? (
-                        <span
-                            className="shrink-0 rounded px-1 py-0 text-xs font-medium"
-                            style={{
-                                background: "var(--accent-3)",
-                                color: "var(--accent-11)",
-                                fontSize: "11px",
-                                lineHeight: "16px",
-                            }}
-                        >
-                            {t("rendering")}
-                            {rendering.progress != null
-                                ? ` ${Math.round(rendering.progress * 100)}%`
-                                : ""}
-                        </span>
-                    ) : null}
-                    <Text size="1" color={error ? "red" : "gray"} className="truncate">
-                        {errorText}
-                    </Text>
-                </Flex>
-            </Flex>
-        </Flex>
+                {/*
+                 * 菜单栏 / 动作栏 / 宿主提示条已经搬到 `desktopHeader`（见 return 处）。
+                 * 移动形态根本不渲染它们 —— 移动端的外壳是顶栏 + 抽屉 + 底栏。
+                 */}
+                <AppDialogHost
+                    project={project}
+                    sourceFiles={sourceFileMonitor}
+                    importPrefs={importPrefs}
+                    quickSearchOpen={quickSearchOpen}
+                    onCloseQuickSearch={() => setQuickSearchOpen(false)}
+                >
+                    {/*
+                     * 工作区：全部可停靠窗体由布局树驱动。
+                     *
+                     * 这里取代了原先写死的"时间轴 / 分隔条 / 参数编辑器 + 右侧固定宽度栏"
+                     * 结构。每个面板的组件实例只挂载一次，靠搬 DOM 宿主换位置（见
+                     * `components/dock/panelHostRegistry`），因此停靠重排不会重建
+                     * WebGL 上下文、不会丢滚动位置。面板自己的 props 由
+                     * `useAppPanelRenderers` 注入，App 仍是这些状态的唯一所有者。
+                     */}
+                    <DockRoot />
+                </AppDialogHost>
+                {/* 状态栏内容已上移到 `desktopFooter` / `mobileStatusBar`（见 return 处）。 */}
+            </AppChrome>
+        </AppCommandRunnerContext.Provider>
     );
 }
 
 function App() {
     return (
         <PitchAnalysisProvider>
-            <PianoRollStatusProvider>
-                <AppInner />
-            </PianoRollStatusProvider>
+            <AppInner />
         </PitchAnalysisProvider>
     );
 }

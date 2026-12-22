@@ -1,0 +1,139 @@
+{
+  "version": 5,
+  "name": "v5-takes",
+  "notes_markdown": "# Session notes\n\nComp from take 2.",
+  "timeline": {
+    "tracks": [
+      {
+        "id": "track_main",
+        "name": "Main",
+        "parent_id": null,
+        "order": 0,
+        "muted": false,
+        "solo": false,
+        "volume": 1.0,
+        "compose_enabled": false,
+        "pitch_analysis_algo": "nsf_hifigan_onnx",
+        "color": "#74787e"
+      },
+      {
+        "id": "track_bgv",
+        "name": "BGV",
+        "parent_id": null,
+        "order": 1,
+        "muted": false,
+        "solo": false,
+        "volume": 0.7,
+        "compose_enabled": false,
+        "pitch_analysis_algo": "nsf_hifigan_onnx",
+        "color": "#4f7cac"
+      }
+    ],
+    "clips": [
+      {
+        "id": "clip_comp",
+        "track_id": "track_main",
+        "name": "take-2.wav",
+        "start_sec": 0.0,
+        "length_sec": 3.0,
+        "color": "blue",
+        "takes": [
+          {
+            "id": "take_1",
+            "name": "take-1.wav",
+            "gain": 0.9,
+            "source_path": "hfs-fixture-media/take-1.wav",
+            "duration_sec": 3.0,
+            "duration_frames": 132300,
+            "source_sample_rate": 44100,
+            "source_start_sec": 0.0,
+            "source_end_sec": 3.0,
+            "playback_rate": 1.0,
+            "reversed": false,
+            "loop_enabled": false,
+            "channel_mode": 0,
+            "source_channels": 1
+          },
+          {
+            "id": "take_2",
+            "name": "take-2.wav",
+            "gain": 0.6,
+            "source_path": "hfs-fixture-media/take-2.wav",
+            "duration_sec": 3.5,
+            "duration_frames": 154350,
+            "source_sample_rate": 44100,
+            "source_start_sec": 0.25,
+            "source_end_sec": 3.25,
+            "playback_rate": 1.0,
+            "reversed": false,
+            "loop_enabled": false,
+            "channel_mode": 2,
+            "source_channels": 2,
+            "channel_decision": { "origin": 1, "verdict": 0, "policySig": 0 }
+          }
+        ],
+        "active_take_id": "take_2",
+        "clip_playback_rate": 1.0,
+        "muted": false,
+        "snap_offset_sec": 0.0,
+        "fade_in_sec": 0.05,
+        "fade_out_sec": 0.3
+      },
+      {
+        "id": "clip_bgv",
+        "track_id": "track_bgv",
+        "name": "bgv.wav",
+        "start_sec": 1.0,
+        "length_sec": 2.0,
+        "color": "emerald",
+        "takes": [
+          {
+            "id": "take_bgv",
+            "name": "bgv.wav",
+            "gain": 1.0,
+            "source_path": "hfs-fixture-media/bgv.wav",
+            "duration_sec": 2.0,
+            "duration_frames": 96000,
+            "source_sample_rate": 48000,
+            "source_start_sec": 0.0,
+            "source_end_sec": 2.0,
+            "playback_rate": 1.0,
+            "reversed": false,
+            "loop_enabled": true,
+            "channel_mode": 3,
+            "source_channels": 2,
+            "channel_decision": { "origin": 1, "verdict": 0, "chosenMode": 3, "policySig": 0 }
+          }
+        ],
+        "active_take_id": "take_bgv",
+        "clip_playback_rate": 1.0,
+        "muted": false,
+        "snap_offset_sec": 0.0,
+        "fade_in_sec": 0.0,
+        "fade_out_sec": 0.0
+      }
+    ],
+    "params_by_root_track": {
+      "track_main": {
+        "extra_curves": {
+          "breath_gain": [1.0, 1.5, 1.5, 1.0]
+        },
+        "extra_params": {
+          "breath_enabled": 0.0
+        }
+      }
+    },
+    "selected_track_id": "track_main",
+    "selected_clip_id": "clip_comp",
+    "bpm": 96.0,
+    "playhead_sec": 1.25,
+    "project_sec": 16.0,
+    "next_track_order": 2
+  },
+  "base_scale": "A",
+  "beats_per_bar": 3,
+  "time_signature_denominator": 4,
+  "grid_size": "1/8",
+  "use_custom_scale": false,
+  "save_undo_history": true
+}

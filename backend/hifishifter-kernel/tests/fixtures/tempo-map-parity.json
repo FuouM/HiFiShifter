@@ -1,0 +1,350 @@
+{
+  "_comment": "Shared by cargo test (hifishifter-kernel tests/tempo_map_parity.rs) and vitest (frontend src/utils/tempoMap/tempoMap.parity.test.ts). Inputs are hand-written; expected qn/ticks are written by HFS_UPDATE_TEMPO_GOLDENS=1 cargo test -p hifishifter-kernel --test tempo_map_parity.",
+  "cases": [
+    {
+      "fallbackBpm": 120,
+      "name": "constant 120",
+      "points": [
+        {
+          "bpm": 120,
+          "positionSec": 0
+        }
+      ],
+      "samples": [
+        {
+          "qn": 0.0,
+          "sec": -1,
+          "ticks": 0
+        },
+        {
+          "qn": 0.0,
+          "sec": 0,
+          "ticks": 0
+        },
+        {
+          "qn": 1.0,
+          "sec": 0.5,
+          "ticks": 480
+        },
+        {
+          "qn": 2.0,
+          "sec": 1,
+          "ticks": 960
+        },
+        {
+          "qn": 4.5,
+          "sec": 2.25,
+          "ticks": 2160
+        },
+        {
+          "qn": 120.0,
+          "sec": 60,
+          "ticks": 57600
+        },
+        {
+          "qn": 7200.246,
+          "sec": 3600.123,
+          "ticks": 3456118
+        }
+      ]
+    },
+    {
+      "fallbackBpm": 120,
+      "name": "two segments",
+      "points": [
+        {
+          "bpm": 120,
+          "positionSec": 0
+        },
+        {
+          "bpm": 90,
+          "positionSec": 4
+        }
+      ],
+      "samples": [
+        {
+          "qn": 0.0,
+          "sec": 0,
+          "ticks": 0
+        },
+        {
+          "qn": 2.0,
+          "sec": 1,
+          "ticks": 960
+        },
+        {
+          "qn": 7.998,
+          "sec": 3.999,
+          "ticks": 3839
+        },
+        {
+          "qn": 8.0,
+          "sec": 4,
+          "ticks": 3840
+        },
+        {
+          "qn": 8.0015,
+          "sec": 4.001,
+          "ticks": 3841
+        },
+        {
+          "qn": 9.5,
+          "sec": 5,
+          "ticks": 4560
+        },
+        {
+          "qn": 17.0,
+          "sec": 10,
+          "ticks": 8160
+        },
+        {
+          "qn": 187.184,
+          "sec": 123.456,
+          "ticks": 89848
+        }
+      ]
+    },
+    {
+      "fallbackBpm": 100,
+      "name": "fractional bpm",
+      "points": [
+        {
+          "bpm": 97.3,
+          "positionSec": 0
+        },
+        {
+          "bpm": 143.71,
+          "positionSec": 2.5
+        },
+        {
+          "bpm": 61.05,
+          "positionSec": 7.125
+        },
+        {
+          "bpm": 200,
+          "positionSec": 11
+        }
+      ],
+      "samples": [
+        {
+          "qn": 0.0,
+          "sec": 0,
+          "ticks": 0
+        },
+        {
+          "qn": 1.9459999999999997,
+          "sec": 1.2,
+          "ticks": 934
+        },
+        {
+          "qn": 4.054166666666666,
+          "sec": 2.5,
+          "ticks": 1946
+        },
+        {
+          "qn": 6.05013888880905,
+          "sec": 3.3333333333,
+          "ticks": 2904
+        },
+        {
+          "qn": 15.131812500000002,
+          "sec": 7.125,
+          "ticks": 7263
+        },
+        {
+          "qn": 17.92485,
+          "sec": 9.87,
+          "ticks": 8604
+        },
+        {
+          "qn": 19.074625,
+          "sec": 11,
+          "ticks": 9156
+        },
+        {
+          "qn": 20.74129166666667,
+          "sec": 11.5,
+          "ticks": 9956
+        },
+        {
+          "qn": 115.74129166666667,
+          "sec": 40,
+          "ticks": 55556
+        }
+      ]
+    },
+    {
+      "fallbackBpm": 120,
+      "name": "clamped extremes",
+      "points": [
+        {
+          "bpm": 10,
+          "positionSec": 0
+        },
+        {
+          "bpm": 960,
+          "positionSec": 3
+        },
+        {
+          "bpm": 10,
+          "positionSec": 3.5
+        }
+      ],
+      "samples": [
+        {
+          "qn": 0.0,
+          "sec": 0,
+          "ticks": 0
+        },
+        {
+          "qn": 0.16666666666666666,
+          "sec": 1,
+          "ticks": 80
+        },
+        {
+          "qn": 0.5,
+          "sec": 3,
+          "ticks": 240
+        },
+        {
+          "qn": 4.5,
+          "sec": 3.25,
+          "ticks": 2160
+        },
+        {
+          "qn": 8.5,
+          "sec": 3.5,
+          "ticks": 4080
+        },
+        {
+          "qn": 8.583333333333334,
+          "sec": 4,
+          "ticks": 4120
+        },
+        {
+          "qn": 9.583333333333334,
+          "sec": 10,
+          "ticks": 4600
+        }
+      ]
+    },
+    {
+      "fallbackBpm": 120,
+      "name": "many points",
+      "points": [
+        {
+          "bpm": 60.0,
+          "positionSec": 0.0
+        },
+        {
+          "bpm": 67.5,
+          "positionSec": 0.75
+        },
+        {
+          "bpm": 75.0,
+          "positionSec": 1.5
+        },
+        {
+          "bpm": 82.5,
+          "positionSec": 2.25
+        },
+        {
+          "bpm": 90.0,
+          "positionSec": 3.0
+        },
+        {
+          "bpm": 97.5,
+          "positionSec": 3.75
+        },
+        {
+          "bpm": 105.0,
+          "positionSec": 4.5
+        },
+        {
+          "bpm": 112.5,
+          "positionSec": 5.25
+        },
+        {
+          "bpm": 120.0,
+          "positionSec": 6.0
+        },
+        {
+          "bpm": 127.5,
+          "positionSec": 6.75
+        },
+        {
+          "bpm": 135.0,
+          "positionSec": 7.5
+        },
+        {
+          "bpm": 142.5,
+          "positionSec": 8.25
+        },
+        {
+          "bpm": 150.0,
+          "positionSec": 9.0
+        },
+        {
+          "bpm": 157.5,
+          "positionSec": 9.75
+        },
+        {
+          "bpm": 165.0,
+          "positionSec": 10.5
+        },
+        {
+          "bpm": 172.5,
+          "positionSec": 11.25
+        }
+      ],
+      "samples": [
+        {
+          "qn": 0.0,
+          "sec": 0,
+          "ticks": 0
+        },
+        {
+          "qn": 0.1,
+          "sec": 0.1,
+          "ticks": 48
+        },
+        {
+          "qn": 0.75,
+          "sec": 0.75,
+          "ticks": 360
+        },
+        {
+          "qn": 1.71875,
+          "sec": 1.6,
+          "ticks": 825
+        },
+        {
+          "qn": 7.21875,
+          "sec": 5.25,
+          "ticks": 3465
+        },
+        {
+          "qn": 17.6925,
+          "sec": 9.99,
+          "ticks": 8492
+        },
+        {
+          "qn": 21.09375,
+          "sec": 11.25,
+          "ticks": 10125
+        },
+        {
+          "qn": 21.2375,
+          "sec": 11.3,
+          "ticks": 10194
+        },
+        {
+          "qn": 46.25,
+          "sec": 20,
+          "ticks": 22200
+        }
+      ]
+    }
+  ],
+  "ticksPerBeat": 480
+}
