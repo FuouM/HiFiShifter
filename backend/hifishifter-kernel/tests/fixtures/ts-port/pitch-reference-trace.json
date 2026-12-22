@@ -1,0 +1,501 @@
+{
+  "script": [
+    {
+      "clips": [
+        "clip_audio",
+        "clip_ref",
+        "no_such"
+      ],
+      "curves": {},
+      "op": "convert"
+    },
+    {
+      "clip": "clip_audio",
+      "op": "geom",
+      "set": {
+        "playback_rate": 1.5,
+        "reversed": true
+      }
+    },
+    {
+      "clips": [
+        "clip_audio",
+        "clip_ref",
+        "clip_bend"
+      ],
+      "curves": {
+        "clip_audio": [
+          [
+            100,
+            60.0
+          ],
+          [
+            20,
+            60.0004
+          ],
+          [
+            80,
+            62.25
+          ],
+          [
+            150,
+            0.0
+          ],
+          [
+            250,
+            57.5
+          ]
+        ],
+        "clip_ref": [
+          [
+            10,
+            70.0
+          ]
+        ]
+      },
+      "op": "convert"
+    },
+    {
+      "clips": [
+        "clip_loop",
+        "clip_collapsed"
+      ],
+      "curves": {
+        "clip_collapsed": [],
+        "clip_loop": [
+          [
+            300,
+            64.0
+          ],
+          [
+            500,
+            65.0
+          ],
+          [
+            800,
+            66.5
+          ],
+          [
+            2,
+            67.0
+          ]
+        ]
+      },
+      "op": "convert"
+    },
+    {
+      "clip": "clip_collapsed",
+      "op": "geom",
+      "set": {
+        "playback_rate": 0.5,
+        "source_end_sec": 1.75,
+        "source_start_sec": 0.75
+      }
+    },
+    {
+      "clips": [
+        "clip_collapsed",
+        "clip_collapsed"
+      ],
+      "curves": {
+        "clip_collapsed": [
+          [
+            150,
+            50.0
+          ],
+          [
+            150,
+            52.0
+          ],
+          [
+            100,
+            53.0
+          ]
+        ]
+      },
+      "op": "convert"
+    },
+    {
+      "clips": [
+        "clip_audio",
+        "clip_loop",
+        "clip_ref",
+        "no_such"
+      ],
+      "op": "update"
+    },
+    {
+      "first": 300,
+      "op": "draw",
+      "root": "track_bus",
+      "runs": [
+        [
+          100,
+          61.5
+        ],
+        [
+          40,
+          0.0
+        ],
+        [
+          60,
+          72.0
+        ]
+      ]
+    },
+    {
+      "clips": [
+        "clip_audio"
+      ],
+      "op": "update"
+    },
+    {
+      "first": 0,
+      "op": "draw",
+      "root": "track_bus",
+      "runs": [
+        [
+          30,
+          40.0
+        ]
+      ]
+    },
+    {
+      "clips": [
+        "clip_loop",
+        "clip_audio"
+      ],
+      "op": "update"
+    },
+    {
+      "first": 50,
+      "op": "draw",
+      "root": "track_ref",
+      "runs": [
+        [
+          200,
+          69.0
+        ],
+        [
+          100,
+          71.25
+        ]
+      ]
+    },
+    {
+      "clips": [
+        "clip_ref",
+        "clip_bend",
+        "clip_follow"
+      ],
+      "op": "update"
+    },
+    {
+      "first": 1800,
+      "op": "draw",
+      "root": "track_orphan",
+      "runs": [
+        [
+          200,
+          55.0
+        ]
+      ]
+    },
+    {
+      "clips": [
+        "clip_collapsed"
+      ],
+      "op": "update"
+    },
+    {
+      "clip": "clip_collapsed",
+      "op": "geom",
+      "set": {
+        "length_sec": 900.0
+      }
+    },
+    {
+      "clips": [
+        "clip_collapsed"
+      ],
+      "op": "update"
+    },
+    {
+      "clip": "clip_collapsed",
+      "op": "geom",
+      "set": {
+        "length_sec": 2.0,
+        "loop_enabled": true,
+        "loop_period_sec": 0.4,
+        "reversed": true
+      }
+    },
+    {
+      "clips": [
+        "clip_collapsed"
+      ],
+      "op": "update"
+    }
+  ],
+  "trace": [
+    {
+      "result": {
+        "candidates": [
+          "clip_audio"
+        ]
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref src=None color=emerald range=None takes=1 active=Some(\"clip_ref_take_1\") notes=2 [0..1 60][1..2.5 62.5]",
+          "clip_bend on track_ref src=None color=emerald range=None takes=2 active=Some(\"take_bend\") notes=4 [0..0.25 65][0.25..0.5 53][0.5..0.75 55][0.75..1.5 73]",
+          "clip_follow on track_vox src=None color=emerald range=None takes=1 active=Some(\"take_follow\") notes=1 [0..1 60]",
+          "clip_audio on track_vox src=Some(\"a.wav\") color=emerald range=None takes=2 active=Some(\"take_a\") notes=0 ",
+          "clip_loop on track_vox2 src=Some(\"loop.wav\") color=emerald range=None takes=1 active=Some(\"take_loop\") notes=0 ",
+          "clip_collapsed on track_orphan src=Some(\"c.wav\") color=emerald range=None takes=1 active=Some(\"take_c\") notes=0 "
+        ],
+        "pitch_edit_frames": {
+          "track_bus": 4,
+          "track_ref": 2
+        }
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "0994024456f049120418d2df6a91493acd1dbe2730b3f75679327f4b14b85155",
+      "summary": null
+    },
+    {
+      "result": {
+        "candidates": [
+          "clip_audio"
+        ]
+      },
+      "state_blake3": "0b084543c69a827c31f80371bab4963873986ed74e995ff9d17eba8f7322b1da",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref src=None color=emerald range=None takes=1 active=Some(\"clip_ref_take_1\") notes=2 [0..1 60][1..2.5 62.5]",
+          "clip_bend on track_ref src=None color=emerald range=None takes=2 active=Some(\"take_bend\") notes=4 [0..0.25 65][0.25..0.5 53][0.5..0.75 55][0.75..1.5 73]",
+          "clip_follow on track_vox src=None color=emerald range=None takes=1 active=Some(\"take_follow\") notes=1 [0..1 60]",
+          "clip_audio on track_vox src=None color=cyan range=Some((0.0, 127.0)) takes=1 active=Some(\"clip_audio_take_1\") notes=4 [2..2.9000000000000004 60][2.9000000000000004..3.5 62.25][3.5..4.625 0][4.625..6.5 57.5]",
+          "clip_loop on track_vox2 src=Some(\"loop.wav\") color=emerald range=None takes=1 active=Some(\"take_loop\") notes=0 ",
+          "clip_collapsed on track_orphan src=Some(\"c.wav\") color=emerald range=None takes=1 active=Some(\"take_c\") notes=0 "
+        ],
+        "pitch_edit_frames": {
+          "track_bus": 4,
+          "track_ref": 2
+        }
+      }
+    },
+    {
+      "result": {
+        "candidates": [
+          "clip_loop",
+          "clip_collapsed"
+        ]
+      },
+      "state_blake3": "d1654d247e43ca9382d4137d85dbbf0cb3bac9dfdb0e9f226c929121234db655",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref src=None color=emerald range=None takes=1 active=Some(\"clip_ref_take_1\") notes=2 [0..1 60][1..2.5 62.5]",
+          "clip_bend on track_ref src=None color=emerald range=None takes=2 active=Some(\"take_bend\") notes=4 [0..0.25 65][0.25..0.5 53][0.5..0.75 55][0.75..1.5 73]",
+          "clip_follow on track_vox src=None color=emerald range=None takes=1 active=Some(\"take_follow\") notes=1 [0..1 60]",
+          "clip_audio on track_vox src=None color=cyan range=Some((0.0, 127.0)) takes=1 active=Some(\"clip_audio_take_1\") notes=4 [2..2.9000000000000004 60][2.9000000000000004..3.5 62.25][3.5..4.625 0][4.625..6.5 57.5]",
+          "clip_loop on track_vox2 src=None color=cyan range=Some((0.0, 127.0)) takes=1 active=Some(\"clip_loop_take_1\") notes=3 [0..1 66.5][1..1.0099999999999998 67][1.0099999999999998..2 66.5]",
+          "clip_collapsed on track_orphan src=Some(\"c.wav\") color=emerald range=None takes=1 active=Some(\"take_c\") notes=0 "
+        ],
+        "pitch_edit_frames": {
+          "track_bus": 4,
+          "track_ref": 2
+        }
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "e04055d3a64e682fced9c71f9a0676205b3e4af960ebcd3c15ba677749e97f6b",
+      "summary": null
+    },
+    {
+      "result": {
+        "candidates": [
+          "clip_collapsed",
+          "clip_collapsed"
+        ]
+      },
+      "state_blake3": "333ebfad076b65f9f23573a19cbaccc0aff2aada4101d2d964b9ad40a8a5d7e1",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref src=None color=emerald range=None takes=1 active=Some(\"clip_ref_take_1\") notes=2 [0..1 60][1..2.5 62.5]",
+          "clip_bend on track_ref src=None color=emerald range=None takes=2 active=Some(\"take_bend\") notes=4 [0..0.25 65][0.25..0.5 53][0.5..0.75 55][0.75..1.5 73]",
+          "clip_follow on track_vox src=None color=emerald range=None takes=1 active=Some(\"take_follow\") notes=1 [0..1 60]",
+          "clip_audio on track_vox src=None color=cyan range=Some((0.0, 127.0)) takes=1 active=Some(\"clip_audio_take_1\") notes=4 [2..2.9000000000000004 60][2.9000000000000004..3.5 62.25][3.5..4.625 0][4.625..6.5 57.5]",
+          "clip_loop on track_vox2 src=None color=cyan range=Some((0.0, 127.0)) takes=1 active=Some(\"clip_loop_take_1\") notes=3 [0..1 66.5][1..1.0099999999999998 67][1.0099999999999998..2 66.5]",
+          "clip_collapsed on track_orphan src=None color=cyan range=Some((0.0, 127.0)) takes=1 active=Some(\"clip_collapsed_take_1\") notes=3 [0.75..1.125 50][1.125..1.5 52][1.5..1.75 53]"
+        ],
+        "pitch_edit_frames": {
+          "track_bus": 4,
+          "track_ref": 2
+        }
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "fe1cb6c1700464c97dddee9f7583e1f9664a20a5f21c3925ac5f93d74c358c1c",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref src=None color=emerald range=Some((0.0, 67.0)) takes=1 active=Some(\"clip_ref_take_1\") notes=5 [0..0.005 65][0.005..0.01 62][0.01..1 60][1..2.5 62.5][2.5..4 0]",
+          "clip_bend on track_ref src=None color=emerald range=None takes=2 active=Some(\"take_bend\") notes=4 [0..0.25 65][0.25..0.5 53][0.5..0.75 55][0.75..1.5 73]",
+          "clip_follow on track_vox src=None color=emerald range=None takes=1 active=Some(\"take_follow\") notes=1 [0..1 60]",
+          "clip_audio on track_vox src=None color=cyan range=Some((0.0, 64.25)) takes=1 active=Some(\"clip_audio_take_1\") notes=4 [2..3.875 57.5][3.875..5 0][5..5.6 62.25][5.6..6.5 60]",
+          "clip_loop on track_vox2 src=None color=cyan range=Some((64.5, 69.0)) takes=1 active=Some(\"clip_loop_take_1\") notes=3 [0..1 66.5][1..1.0099999999999998 67][1.0099999999999998..2 66.5]",
+          "clip_collapsed on track_orphan src=None color=cyan range=Some((0.0, 127.0)) takes=1 active=Some(\"clip_collapsed_take_1\") notes=3 [0.75..1.125 50][1.125..1.5 52][1.5..1.75 53]"
+        ],
+        "pitch_edit_frames": {
+          "track_bus": 12800,
+          "track_ref": 12800
+        }
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "9b9b085d2ec717298ec4a9e759f5b5c39bf2715cd65bd847d62ea73a70a2b0e8",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "3d99ebeee0556f1dcc47838b8a10f0dcbf69e974a5735a79ec5540e671d0ccbf",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref src=None color=emerald range=Some((0.0, 67.0)) takes=1 active=Some(\"clip_ref_take_1\") notes=5 [0..0.005 65][0.005..0.01 62][0.01..1 60][1..2.5 62.5][2.5..4 0]",
+          "clip_bend on track_ref src=None color=emerald range=None takes=2 active=Some(\"take_bend\") notes=4 [0..0.25 65][0.25..0.5 53][0.5..0.75 55][0.75..1.5 73]",
+          "clip_follow on track_vox src=None color=emerald range=None takes=1 active=Some(\"take_follow\") notes=1 [0..1 60]",
+          "clip_audio on track_vox src=None color=cyan range=Some((0.0, 74.0)) takes=1 active=Some(\"clip_audio_take_1\") notes=7 [0.6499999999999995..0.875 62.25][0.875..2 61.5][2..2.37125 0][2.37125..2.45 57.5][2.45..3.125 72][3.125..4.25 57.5]",
+          "clip_loop on track_vox2 src=None color=cyan range=Some((64.5, 69.0)) takes=1 active=Some(\"clip_loop_take_1\") notes=3 [0..1 66.5][1..1.0099999999999998 67][1.0099999999999998..2 66.5]",
+          "clip_collapsed on track_orphan src=None color=cyan range=Some((0.0, 127.0)) takes=1 active=Some(\"clip_collapsed_take_1\") notes=3 [0.75..1.125 50][1.125..1.5 52][1.5..1.75 53]"
+        ],
+        "pitch_edit_frames": {
+          "track_bus": 12800,
+          "track_ref": 12800
+        }
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "20c76afebb085b78f742ccbaba522c1cd835f51785fc0b841b9857dcc33fcdfb",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "823474339c4f0320983429f194177d5eaccf68e896e7180d75b4efed3d39fc8f",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref src=None color=emerald range=Some((0.0, 67.0)) takes=1 active=Some(\"clip_ref_take_1\") notes=5 [0..0.005 65][0.005..0.01 62][0.01..1 60][1..2.5 62.5][2.5..4 0]",
+          "clip_bend on track_ref src=None color=emerald range=None takes=2 active=Some(\"take_bend\") notes=4 [0..0.25 65][0.25..0.5 53][0.5..0.75 55][0.75..1.5 73]",
+          "clip_follow on track_vox src=None color=emerald range=None takes=1 active=Some(\"take_follow\") notes=1 [0..1 60]",
+          "clip_audio on track_vox src=None color=cyan range=Some((0.0, 74.0)) takes=1 active=Some(\"clip_audio_take_1\") notes=8 [0.875..2 61.5][2..2.45 57.5][2.45..3.8000000000000007 72][3.8000000000000007..3.87875 57.5][3.87875..4.25 0][4.25..5.375 61.5]",
+          "clip_loop on track_vox2 src=None color=cyan range=Some((38.0, 74.0)) takes=1 active=Some(\"clip_loop_take_1\") notes=5 [0..1 66.5][1..1.0099999999999998 67][1.0099999999999998..1.2000000000000002 66.5][1.2000000000000002..1.5 72][1.5..2 66.5]",
+          "clip_collapsed on track_orphan src=None color=cyan range=Some((0.0, 127.0)) takes=1 active=Some(\"clip_collapsed_take_1\") notes=3 [0.75..1.125 50][1.125..1.5 52][1.5..1.75 53]"
+        ],
+        "pitch_edit_frames": {
+          "track_bus": 12800,
+          "track_ref": 12800
+        }
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "1587114c302854c45d37ff5972f74c889fd373b9cc20cb47a3229313ef3c6ad7",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "07a37a38471f2a67b649cd34033fcaf2b7671544a944abc00f04e139c2d7af3f",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref src=None color=emerald range=Some((0.0, 73.25)) takes=1 active=Some(\"clip_ref_take_1\") notes=7 [0..0.005 65][0.005..0.01 62][0.01..0.25 60][0.25..1.25 69][1.25..1.75 71.25][1.75..2.5 62.5]",
+          "clip_bend on track_ref src=None color=emerald range=Some((0.0, 75.0)) takes=2 active=Some(\"take_bend\") notes=5 [0..0.25 65][0.25..0.5 53][0.5..0.75 55][0.75..1.5 73][1.5..2 0]",
+          "clip_follow on track_vox src=None color=emerald range=Some((58.0, 62.0)) takes=1 active=Some(\"take_follow\") notes=1 [0..1 60]",
+          "clip_audio on track_vox src=None color=cyan range=Some((0.0, 74.0)) takes=1 active=Some(\"clip_audio_take_1\") notes=8 [0.875..2 61.5][2..2.45 57.5][2.45..3.8000000000000007 72][3.8000000000000007..3.87875 57.5][3.87875..4.25 0][4.25..5.375 61.5]",
+          "clip_loop on track_vox2 src=None color=cyan range=Some((38.0, 74.0)) takes=1 active=Some(\"clip_loop_take_1\") notes=5 [0..1 66.5][1..1.0099999999999998 67][1.0099999999999998..1.2000000000000002 66.5][1.2000000000000002..1.5 72][1.5..2 66.5]",
+          "clip_collapsed on track_orphan src=None color=cyan range=Some((0.0, 127.0)) takes=1 active=Some(\"clip_collapsed_take_1\") notes=3 [0.75..1.125 50][1.125..1.5 52][1.5..1.75 53]"
+        ],
+        "pitch_edit_frames": {
+          "track_bus": 12800,
+          "track_ref": 12800
+        }
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "02a25c35fb7d913ac0fb60b824367745058154945c98b963ccee22b916cf8f11",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref src=None color=emerald range=Some((0.0, 73.25)) takes=1 active=Some(\"clip_ref_take_1\") notes=7 [0..0.005 65][0.005..0.01 62][0.01..0.25 60][0.25..1.25 69][1.25..1.75 71.25][1.75..2.5 62.5]",
+          "clip_bend on track_ref src=None color=emerald range=Some((0.0, 75.0)) takes=2 active=Some(\"take_bend\") notes=5 [0..0.25 65][0.25..0.5 53][0.5..0.75 55][0.75..1.5 73][1.5..2 0]",
+          "clip_follow on track_vox src=None color=emerald range=Some((58.0, 62.0)) takes=1 active=Some(\"take_follow\") notes=1 [0..1 60]",
+          "clip_audio on track_vox src=None color=cyan range=Some((0.0, 74.0)) takes=1 active=Some(\"clip_audio_take_1\") notes=8 [0.875..2 61.5][2..2.45 57.5][2.45..3.8000000000000007 72][3.8000000000000007..3.87875 57.5][3.87875..4.25 0][4.25..5.375 61.5]",
+          "clip_loop on track_vox2 src=None color=cyan range=Some((38.0, 74.0)) takes=1 active=Some(\"clip_loop_take_1\") notes=5 [0..1 66.5][1..1.0099999999999998 67][1.0099999999999998..1.2000000000000002 66.5][1.2000000000000002..1.5 72][1.5..2 66.5]",
+          "clip_collapsed on track_orphan src=None color=cyan range=Some((0.0, 127.0)) takes=1 active=Some(\"clip_collapsed_take_1\") notes=3 [0.75..1.125 50][1.125..1.5 52][1.5..1.75 53]"
+        ],
+        "pitch_edit_frames": {
+          "track_bus": 12800,
+          "track_orphan": 12800,
+          "track_ref": 12800
+        }
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "792e332ac298c13c4dbcd88ae68fb77e64b28bc751fecc7f088ec26aa1c6b25f",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref src=None color=emerald range=Some((0.0, 73.25)) takes=1 active=Some(\"clip_ref_take_1\") notes=7 [0..0.005 65][0.005..0.01 62][0.01..0.25 60][0.25..1.25 69][1.25..1.75 71.25][1.75..2.5 62.5]",
+          "clip_bend on track_ref src=None color=emerald range=Some((0.0, 75.0)) takes=2 active=Some(\"take_bend\") notes=5 [0..0.25 65][0.25..0.5 53][0.5..0.75 55][0.75..1.5 73][1.5..2 0]",
+          "clip_follow on track_vox src=None color=emerald range=Some((58.0, 62.0)) takes=1 active=Some(\"take_follow\") notes=1 [0..1 60]",
+          "clip_audio on track_vox src=None color=cyan range=Some((0.0, 74.0)) takes=1 active=Some(\"clip_audio_take_1\") notes=8 [0.875..2 61.5][2..2.45 57.5][2.45..3.8000000000000007 72][3.8000000000000007..3.87875 57.5][3.87875..4.25 0][4.25..5.375 61.5]",
+          "clip_loop on track_vox2 src=None color=cyan range=Some((38.0, 74.0)) takes=1 active=Some(\"clip_loop_take_1\") notes=5 [0..1 66.5][1..1.0099999999999998 67][1.0099999999999998..1.2000000000000002 66.5][1.2000000000000002..1.5 72][1.5..2 66.5]",
+          "clip_collapsed on track_orphan src=None color=cyan range=Some((50.0, 57.0)) takes=1 active=Some(\"clip_collapsed_take_1\") notes=3 [0.75..1.25 55][1.25..1.5 52][1.5..1.75 53]"
+        ],
+        "pitch_edit_frames": {
+          "track_bus": 12800,
+          "track_orphan": 12800,
+          "track_ref": 12800
+        }
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "38dfeab3636ab184041c67df01badb8b02fc69a8bdd5211b6b9a8d681031e87d",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "38dfeab3636ab184041c67df01badb8b02fc69a8bdd5211b6b9a8d681031e87d",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "f1f076b5a58cc6da82b5f04b10c9f9bfdf2d0c5ee17caf029bd913f46408fd14",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "16b88d2e47e84e0976bed314dba96591cfad6b5de7f6d7a39a87c9da181a5586",
+      "summary": {
+        "clips": [
+          "clip_ref on track_ref src=None color=emerald range=Some((0.0, 73.25)) takes=1 active=Some(\"clip_ref_take_1\") notes=7 [0..0.005 65][0.005..0.01 62][0.01..0.25 60][0.25..1.25 69][1.25..1.75 71.25][1.75..2.5 62.5]",
+          "clip_bend on track_ref src=None color=emerald range=Some((0.0, 75.0)) takes=2 active=Some(\"take_bend\") notes=5 [0..0.25 65][0.25..0.5 53][0.5..0.75 55][0.75..1.5 73][1.5..2 0]",
+          "clip_follow on track_vox src=None color=emerald range=Some((58.0, 62.0)) takes=1 active=Some(\"take_follow\") notes=1 [0..1 60]",
+          "clip_audio on track_vox src=None color=cyan range=Some((0.0, 74.0)) takes=1 active=Some(\"clip_audio_take_1\") notes=8 [0.875..2 61.5][2..2.45 57.5][2.45..3.8000000000000007 72][3.8000000000000007..3.87875 57.5][3.87875..4.25 0][4.25..5.375 61.5]",
+          "clip_loop on track_vox2 src=None color=cyan range=Some((38.0, 74.0)) takes=1 active=Some(\"clip_loop_take_1\") notes=5 [0..1 66.5][1..1.0099999999999998 67][1.0099999999999998..1.2000000000000002 66.5][1.2000000000000002..1.5 72][1.5..2 66.5]",
+          "clip_collapsed on track_orphan src=None color=cyan range=Some((53.0, 57.0)) takes=1 active=Some(\"clip_collapsed_take_1\") notes=1 [0..0.4 55]"
+        ],
+        "pitch_edit_frames": {
+          "track_bus": 12800,
+          "track_orphan": 12800,
+          "track_ref": 12800
+        }
+      }
+    }
+  ]
+}

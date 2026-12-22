@@ -8,16 +8,27 @@
  * counterpart; their order rules become "no await between reading and writing state".
  */
 
+import type { HostDialogs } from "./dialogCommands.ts";
+import type { HostFileOps } from "./fileBrowserCommands.ts";
+import type { HostDiagnostics } from "./diagnosticsCommands.ts";
+import type { HostPlatform } from "./platformCommands.ts";
 import { frontendLog } from "../../services/frontendLog.ts";
 import { typeDefault } from "../serde/codec.ts";
 import type {
+    Clip,
     ProjectMetaPayload,
     TimelineState,
     TimelineStatePayload,
     TrackParamsState,
     UserStretchAlgorithm,
 } from "../serde/kernelSchema.gen.ts";
+import {
+    applyPolicyToClips,
+    type ChannelImportPolicy,
+    DEFAULT_CHANNEL_IMPORT_POLICY,
+} from "../kernel/channelPolicy.ts";
 import type { RippleMode } from "../kernel/clipMoves.ts";
+import type { BakedGlueSource, GlueBakePlan } from "../kernel/glue.ts";
 import { DEFAULT_FRAME_PERIOD_MS, defaultTimelineState } from "../kernel/defaults.ts";
 import {
     checkpoint,
@@ -35,6 +46,7 @@ import {
 } from "../kernel/split.ts";
 import type { HostFs, HostFsWrite } from "../kernel/host.ts";
 import { newId } from "../kernel/ids.ts";
+import type { UnvoicedFill } from "../kernel/pitchBridge.ts";
 import { sourceDigest, timelineEqualExceptBlocks } from "../kernel/paramBlocks.ts";
 import { toPayload, toPayloadLite, toPayloadScoped } from "../kernel/payload.ts";
 import {
@@ -74,7 +86,35 @@ export interface SessionSettings {
     syncEditsAcrossTakes: boolean;
     /** `UiSettings::split_transition_*` and `auto_crossfade`: what a split leaves at the cut. */
     splitTransition: SplitTransitionSettings;
+    /**
+     * `TimelineSnapSettings::reaper_midi_import_pitch_source`: REAPER MIDI items import as
+     * pitch references (else as MIDI takes).
+     */
+    reaperMidiImportPitchSource: boolean;
+    /** `config::unvoiced_pitch_policy`: how unvoiced frames are filled in exported pitch. */
+    unvoicedPitchPolicy: UnvoicedFill;
+    /** `ui.channelImportPolicy`: folding of fake-stereo sources on import. */
+    channelImportPolicy: ChannelImportPolicy;
+    /** `UiSettings::metronome_*` as the in-process cache holds them (`set_metronome`). */
+    metronome: MetronomeSettings;
 }
+
+/** The metronome's settings: `gain` in 0..1, `mode` and `sound` among their names. */
+export interface MetronomeSettings {
+    enabled: boolean;
+    gain: number;
+    mode: "beat" | "bar" | "grid";
+    accent: boolean;
+    sound: "woodblock" | "beep" | "click";
+}
+
+export const DEFAULT_METRONOME_SETTINGS: MetronomeSettings = {
+    enabled: false,
+    gain: 0.5,
+    mode: "grid",
+    accent: true,
+    sound: "click",
+};
 
 export const DEFAULT_SESSION_SETTINGS: SessionSettings = {
     saveUndoHistoryByDefault: false,
@@ -85,6 +125,10 @@ export const DEFAULT_SESSION_SETTINGS: SessionSettings = {
     lockParamLines: true,
     syncEditsAcrossTakes: true,
     splitTransition: DEFAULT_SPLIT_TRANSITION_SETTINGS,
+    reaperMidiImportPitchSource: true,
+    unvoicedPitchPolicy: "bridge",
+    channelImportPolicy: DEFAULT_CHANNEL_IMPORT_POLICY,
+    metronome: DEFAULT_METRONOME_SETTINGS,
 };
 
 /** The parts of the machine the session talks to. */
@@ -99,6 +143,156 @@ export interface SessionHost {
      * publishes. The DSP stage connects playback here.
      */
     onTimelinePublished?(tl: TimelineState): void;
+    /**
+     * Stand-in for `sync_metronome_config` + `refresh_metronome_schedule`: the engine's click
+     * settings changed. The DSP stage connects playback here.
+     */
+    onMetronomeChanged?(metronome: MetronomeSettings): void;
+    /** `pitch_analysis::cancel_syllable_analysis`: stop a running syllable analysis (stage F). */
+    cancelSyllableAnalysis?(): void;
+    /**
+     * `pitch_analysis::maybe_schedule_pitch_orig` for a root track whose pitch line may need
+     * (re)analysis. The DSP stage connects the analysis here. Returning `true` means analysis is
+     * still pending (a parameter read reports it as `analysis_pending`).
+     */
+    schedulePitchOrig?(rootTrackId: string): unknown;
+    /**
+     * `compute_clip_pitch_midi`: a clip's analysed pitch curve (MIDI per frame at
+     * `framePeriodMs`), or `null` when it can't be analysed. The DSP stage connects the
+     * analysis here; without it no clip converts to a pitch reference.
+     */
+    clipPitchMidi?(clip: Clip, framePeriodMs: number): Promise<readonly number[] | null>;
+    /**
+     * `pitch_ledger::assemble` + `apply_assembled_pitch` for a root: its original pitch line
+     * re-assembled from the analysis cache after its pitch-reference notes changed (stage F).
+     */
+    assembleRootPitch?(tl: TimelineState, rootTrackId: string): void;
+    /**
+     * An audio clip's analysed pitch over its timeline span at `framePeriodMs`, for the MIDI
+     * export (`compute_clip_pitch_midi` + `trim_and_resample_midi` + reverse, stage F); `null`
+     * when it can't be analysed.
+     */
+    clipExportPitch?(clip: Clip, framePeriodMs: number): Promise<number[] | null>;
+    /**
+     * `editor::glue::bake_glue`: the plan's clips rendered into a temp WAV (stage F), or `null`
+     * when the render failed. Without it a glue keeps the first clip's source.
+     */
+    bakeGlue?(tl: TimelineState, plan: GlueBakePlan): Promise<BakedGlueSource | null>;
+    /** A native "open file" dialog; `null` when the user cancels. */
+    pickFile?(filter: { name: string; extensions: string[] }): Promise<string | null>;
+    /** The system clipboard formats the interchange commands read. */
+    clipboard?: HostClipboard;
+    /**
+     * `pitch_analysis::maybe_schedule_dyn_orig`: the energy channel of a root, which the
+     * REAPER export of a timeline copy reads.
+     */
+    scheduleDynOrig?(rootTrackId: string): unknown;
+    /**
+     * Whether a pitch-editing engine can run (`world_vocoder::is_available` /
+     * `nsf_hifigan_onnx::is_available`); absent means neither can.
+     */
+    pitchBackendAvailable?(engine: "world" | "nsf_hifigan"): boolean;
+    /**
+     * VocalShifter's clipboard folder (`std::env::temp_dir()/vocalshifter_tmp`), where it
+     * leaves `.clb` parameter lines and `.clb.vshp` projects.
+     */
+    vocalShifterClipboardDir?: string;
+    /**
+     * Overrides the port of `channel_policy::apply_policy_to_clips` (`Session.applyChannelPolicy`),
+     * e.g. to let the native kernel decode. Returns how many takes it rewrote.
+     */
+    applyChannelPolicy?(clips: Clip[]): Promise<number>;
+    /**
+     * `media::extract_audio_stream_to_wav`: one audio stream of a multi-stream video, written
+     * to a WAV cache next to it. Without it, picking a stream fails the import.
+     */
+    extractAudioStream?(
+        videoPath: string,
+        streamIndex: number,
+    ): Promise<{ ok: true; path: string } | { ok: false; error: string }>;
+    /** `syllable::start_clip_syllables`: GAME analysis of a clip on a Compose root track. */
+    startClipSyllables?(clipId: string): void;
+    /**
+     * `channel_scan::request_channel_scan`: the full-budget background scan that settles the
+     * channel decisions an import left pending.
+     */
+    requestChannelScan?(): void;
+    /** The system code page's encoding label (VocalShifter text); Shift-JIS when absent. */
+    systemEncoding?: string;
+    /**
+     * The app config directory holding `app_config.json` (`AppState::config_dir`); without
+     * one the settings commands use defaults and persist nothing.
+     */
+    configDir?: string;
+    /**
+     * `app_paths::local_data_dir`: the root of the unsaved-session media directories
+     * (`<root>/unsaved/<session>`), where dropped media lands before a project is saved.
+     */
+    localDataDir?: string;
+    /** The system temp directory, the last resort for dropped media. */
+    tempDir?: string;
+    /**
+     * `resolve_documents_dir`: the user's documents folder, where `<ProjectFolder>` points for
+     * an unsaved project (absent: `.`).
+     */
+    documentsDir?: string;
+    /**
+     * The machine and windowing side of the core commands: build identity, engine state,
+     * safe-area insets, the logger (`platformCommands.ts`).
+     */
+    platform?: HostPlatform;
+    /** The file pickers and the mobile workspace locations (`dialogCommands.ts`). */
+    dialogs?: HostDialogs;
+    /** Create, rename, trash, drives, decoding, the file manager (`fileBrowserCommands.ts`). */
+    files?: HostFileOps;
+    /** What the diagnostics bundle needs from the running app (stage G6). */
+    diagnostics?: HostDiagnostics;
+}
+
+/** `hifishifter_clipboard`: the platform clipboard. */
+export interface HostClipboard {
+    /**
+     * `system_clipboard::read_bytes`: the app's private slot (a project fragment or a
+     * param-line JSON), null when it holds nothing of ours, or the platform's error.
+     */
+    readObject?(): Promise<{ ok: true; value: Uint8Array | null } | { ok: false; error: string }>;
+    /**
+     * `system_clipboard::write_bytes_with_reaper`: replaces the whole clipboard with the slot
+     * bytes, the plain-text `summary` and, when given, REAPERMedia.
+     */
+    writeObject?(
+        bytes: Uint8Array,
+        summary: string,
+        reaperMedia: Uint8Array | null,
+    ): Promise<{ ok: true } | { ok: false; error: string }>;
+    /** `system_clipboard::write_text`. */
+    writeText?(text: string): Promise<{ ok: true } | { ok: false; error: string }>;
+    /** `reaper_media::read_reaper_media`: the REAPERMedia bytes, or the platform's error code. */
+    readReaperMedia(): Promise<{ ok: true; value: Uint8Array } | { ok: false; error: string }>;
+    /** `has_reaper_clipboard`: whether the clipboard holds REAPERMedia data. */
+    hasReaperMedia(): Promise<boolean>;
+    /** `read_standard_midi_file`: the "Standard MIDI File" bytes, or the platform's error. */
+    readStandardMidiFile?(): Promise<
+        { ok: true; value: Uint8Array } | { ok: false; error: string }
+    >;
+    /**
+     * `system_clipboard::read_bitmap_dib`: the clipboard bitmap (Windows `CF_DIB`), `null` when
+     * there is none. Absent: Rust off Windows, which never has one.
+     */
+    readBitmap?(): Promise<
+        | {
+              ok: true;
+              value: {
+                  width: number;
+                  height: number;
+                  bitsPerPixel: number;
+                  bytes: Uint8Array;
+              } | null;
+          }
+        | { ok: false; error: string }
+    >;
+    /** `write_standard_midi_file`: replaces the clipboard with a Standard MIDI File. */
+    writeStandardMidiFile?(bytes: Uint8Array): Promise<{ ok: true } | { ok: false; error: string }>;
 }
 
 export type SessionEventHandler = (payload: unknown) => void;
@@ -119,10 +313,31 @@ export class Session {
     /** `suppress_checkpoints`: inside an undo group. */
     private suppressCheckpoints = false;
     private readonly listeners = new Map<string, Set<SessionEventHandler>>();
+    /**
+     * `clipboard_midi_cache`: clipboard MIDI payloads by GUID, oldest first (at most
+     * `CLIPBOARD_MIDI_CACHE_MAX`, see `midiFileCommands.ts`).
+     */
+    clipboardMidi: Array<[string, Uint8Array]> = [];
+    /** The MIDI file summary cache, keyed by path, modification time and size, oldest first. */
+    midiSummaryCache: Array<[string, unknown]> = [];
+    /** `AppState::ui_locale`, as `set_ui_locale` normalized it. */
+    uiLocale = "en-US";
+    /** `FRONTEND_REPLAY_LINES` / `FRONTEND_REPLAY_SUPPRESSED`: the frontend log budget. */
+    frontendLogLines = 0;
+    frontendLogSuppressed = 0;
 
     constructor(host: SessionHost, settings: Partial<SessionSettings> = {}) {
         this.host = host;
         this.settings = { ...DEFAULT_SESSION_SETTINGS, ...settings };
+    }
+
+    /**
+     * `channel_policy::apply_policy_to_clips`: the import channel policy on freshly imported
+     * clips without channel authority (it decodes audio). Returns how many takes changed mode.
+     */
+    async applyChannelPolicy(clips: Clip[]): Promise<number> {
+        if (this.host.applyChannelPolicy !== undefined) return this.host.applyChannelPolicy(clips);
+        return applyPolicyToClips({ fs: this.host.fs }, clips, this.settings.channelImportPolicy);
     }
 
     now(): number {
@@ -217,6 +432,17 @@ export class Session {
         this.host.setWindowTitle?.(
             `HiFiShifter - ${this.project.name}${this.project.dirty ? "*" : ""}`,
         );
+    }
+
+    /** `param_curve_revision`, which parameter payloads report as `authority_revision`. */
+    authorityRevision(): number {
+        return this.paramCurveRevision;
+    }
+
+    /** `ParamHost::mark_dirty` for the app: parameters changed, the project is dirty. */
+    markParamsDirty(): void {
+        this.paramCurveRevision += 1;
+        this.markProjectDirtyAndRetitle();
     }
 
     /** `mark_project_dirty_and_retitle`. */

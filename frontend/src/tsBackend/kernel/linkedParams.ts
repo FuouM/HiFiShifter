@@ -134,7 +134,7 @@ function isEditedValue(key: string, value: number): boolean {
  * `EditCurve::value_at` at an integer frame of the runs `scan_curve` builds from `values`:
  * `a + (b - a) * 0` in f32, `b` the next frame of the same run (or `a` at its end).
  */
-function editValueAt(values: readonly number[], frame: number, key: string): number | null {
+export function editValueAt(values: readonly number[], frame: number, key: string): number | null {
     if (frame >= values.length || !isEditedValue(key, values[frame])) return null;
     const a = values[frame];
     const next = frame + 1;

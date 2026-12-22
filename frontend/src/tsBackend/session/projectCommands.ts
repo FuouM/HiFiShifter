@@ -6,15 +6,11 @@
  */
 
 import { typeDefault } from "../serde/codec.ts";
-import type {
-    NotebookAsset,
-    ProjectFile,
-    SynthConfig,
-    TimelineStatePayload,
-} from "../serde/kernelSchema.gen.ts";
+import type { ProjectFile, SynthConfig, TimelineStatePayload } from "../serde/kernelSchema.gen.ts";
 import { defaultTimelineState } from "../kernel/defaults.ts";
 import { populateClipFileMetadata } from "../kernel/fileMeta.ts";
 import { PathOps, readWholeFile } from "../kernel/host.ts";
+import { pruneUnreferenced, referencedAssetIds } from "../kernel/notebookAssets.ts";
 import {
     CURRENT_PROJECT_FILE_VERSION,
     loadProjectFile,
@@ -227,30 +223,14 @@ export async function openProject(
     };
 }
 
-/** `referenced_asset_ids` (notebook_assets.rs): `hifi-asset://<id>` links and `id:` lines. */
-export function referencedAssetIds(markdown: string): Set<string> {
-    const ids = new Set<string>();
-    for (const m of markdown.matchAll(/hifi-asset:\/\/([A-Za-z0-9_-]+)/g)) ids.add(m[1]);
-    for (const line of markdown.split("\n")) {
-        const trimmed = line.replace(/\r$/, "").trim();
-        if (!trimmed.startsWith("id:")) continue;
-        const value = trimmed.slice(3).trim();
-        if (value.length > 0 && value.length <= 128 && /^[A-Za-z0-9_-]+$/.test(value))
-            ids.add(value);
-    }
-    return ids;
-}
-
 /** `prune_notebook_assets`: keep what the notes or any history step still references. */
-function pruneNotebookAssets(session: Session): void {
+export function pruneNotebookAssets(session: Session): number {
     const keep = referencedAssetIds(session.project.notesMarkdown);
     for (const record of session.history.records) {
         if (record.notesMarkdown !== null)
             for (const id of referencedAssetIds(record.notesMarkdown)) keep.add(id);
     }
-    const assets: Record<string, NotebookAsset> = session.project.notebookAssets;
-    for (const [id, asset] of Object.entries(assets))
-        if (asset.orphaned || !keep.has(id)) delete assets[id];
+    return pruneUnreferenced(session.project.notebookAssets, keep);
 }
 
 /** `latest_clip_end_sec`. */

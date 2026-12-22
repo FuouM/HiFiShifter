@@ -35,13 +35,31 @@ pub(super) fn import_project_dialog(app: &tauri::AppHandle) -> serde_json::Value
     }
 }
 
-#[allow(clippy::too_many_lines)]
 pub(super) fn import_project(
     state: State<'_, AppState>,
     window: Window,
     project_path: String,
     place_at_playhead: Option<bool>,
     import_tempo_map: Option<bool>,
+) -> serde_json::Value {
+    import_project_inner(
+        state.inner(),
+        project_path,
+        place_at_playhead,
+        import_tempo_map,
+        &|name, dirty| update_window_title(&window, name, dirty),
+    )
+}
+
+/// The body of `import_project`, with the window title as a callback (the TS port's trace
+/// test runs it without a window).
+#[allow(clippy::too_many_lines)]
+pub(crate) fn import_project_inner(
+    state: &AppState,
+    project_path: String,
+    place_at_playhead: Option<bool>,
+    import_tempo_map: Option<bool>,
+    set_title: &dyn Fn(&str, bool),
 ) -> serde_json::Value {
     let path = PathBuf::from(&project_path);
     let bytes = fs::read(&path).unwrap_or_default();
@@ -113,10 +131,9 @@ pub(super) fn import_project(
                 )
             };
             project.dirty = true;
-            update_window_title(&window, &project.name, project.dirty);
+            set_title(&project.name, project.dirty);
         }
-        let mut json =
-            serde_json::to_value(get_timeline_state_from_ref(&state)).unwrap_or_default();
+        let mut json = serde_json::to_value(get_timeline_state_from_ref(state)).unwrap_or_default();
         json["ok"] = serde_json::json!(true);
         json["empty"] = serde_json::json!(true);
         json["sourceProject"] = serde_json::json!(source_name);
@@ -268,10 +285,10 @@ pub(super) fn import_project(
             format!("{}{}{}", project.notes_markdown, separator, imported_notes)
         };
         project.dirty = true;
-        update_window_title(&window, &project.name, project.dirty);
+        set_title(&project.name, project.dirty);
     }
 
-    let mut json = serde_json::to_value(get_timeline_state_from_ref(&state)).unwrap_or_default();
+    let mut json = serde_json::to_value(get_timeline_state_from_ref(state)).unwrap_or_default();
     json["sourceProject"] = serde_json::json!(source_name);
     json["importedTrackCount"] = serde_json::json!(merge_result.imported_track_count);
     json["importedClipCount"] = serde_json::json!(merge_result.imported_clip_count);
@@ -283,3 +300,6 @@ pub(super) fn import_project(
     let _ = scale_signature_before;
     json
 }
+
+#[cfg(test)]
+mod ts_port;

@@ -1,0 +1,5744 @@
+{
+  "build": [
+    {
+      "bytes": {
+        "hex": "4d546864000000060000000101e04d54726b0000001300ff510307a12000ff03044d49444900ff2f00"
+      },
+      "case": "empty",
+      "fallback_bpm": 0.0,
+      "input": {},
+      "special": ""
+    },
+    {
+      "bytes": {
+        "hex": "4d546864000000060000000101e04d54726b0000001300ff51030a2c2b00ff03044d49444900ff2f00"
+      },
+      "case": "empty_fallback",
+      "fallback_bpm": 90.0,
+      "input": {
+        "name": "  "
+      },
+      "special": ""
+    },
+    {
+      "bytes": {
+        "hex": "4d546864000000060000000101e04d54726b0000001300ff510307a12000ff03044d49444900ff2f00"
+      },
+      "case": "nan_bpm",
+      "fallback_bpm": -5.0,
+      "input": {
+        "source_bpm": 1.0
+      },
+      "special": "nan_bpm"
+    },
+    {
+      "bytes": {
+        "hex": "4d546864000000060000000101e04d54726b0000001300ff51030927c000ff03044d49444900ff2f00"
+      },
+      "case": "inf_bpm",
+      "fallback_bpm": 100.0,
+      "input": {
+        "source_bpm": 1.0
+      },
+      "special": "inf_bpm"
+    },
+    {
+      "bytes": {
+        "hex": "4d546864000000060000000100604d54726b0000001300ff510300f42400ff03044d49444900ff2f00"
+      },
+      "case": "fast_bpm",
+      "fallback_bpm": 0.0,
+      "input": {
+        "source_bpm": 2000.0,
+        "ticks_per_beat": 96
+      },
+      "special": ""
+    },
+    {
+      "bytes": {
+        "hex": "4d546864000000060000000101e04d54726b0000001300ff51035b8d8000ff03044d49444900ff2f00"
+      },
+      "case": "slow_bpm",
+      "fallback_bpm": 0.0,
+      "input": {
+        "source_bpm": 3.0
+      },
+      "special": ""
+    },
+    {
+      "bytes": {
+        "hex": "4d546864000000060000000103c04d54726b0000008c00ff51030927c000ff03084c65616420e29c9300903c6400b007648120b3487f8120e00000007f7f5090406450ef52498120c2018120803c00009f3d7f00913f5a00d2468120a23c218120f0057e7f0901f75080400050ff0102686982408f3d4000813f7f00b001050001068310907f64862000648310807f00831000008310903b648620803b0000ff2f00"
+      },
+      "case": "rich",
+      "fallback_bpm": 120.0,
+      "input": {
+        "expression": [
+          {
+            "kind": {
+              "channel": 0,
+              "controller": 7,
+              "type": "control_change",
+              "value": 100
+            },
+            "time_sec": 0.0
+          },
+          {
+            "kind": {
+              "channel": 3,
+              "controller": 200,
+              "type": "control_change",
+              "value": 255
+            },
+            "time_sec": 0.1
+          },
+          {
+            "kind": {
+              "channel": 0,
+              "type": "pitch_bend",
+              "value": -9000
+            },
+            "time_sec": 0.2
+          },
+          {
+            "kind": {
+              "channel": 0,
+              "type": "pitch_bend",
+              "value": 9000
+            },
+            "time_sec": 0.2
+          },
+          {
+            "kind": {
+              "channel": 30,
+              "type": "pitch_bend",
+              "value": 1234
+            },
+            "time_sec": 0.3
+          },
+          {
+            "kind": {
+              "channel": 2,
+              "program": 129,
+              "type": "program_change"
+            },
+            "time_sec": 0.4
+          },
+          {
+            "kind": {
+              "channel": 2,
+              "type": "channel_aftertouch",
+              "value": 70
+            },
+            "time_sec": 0.5
+          },
+          {
+            "kind": {
+              "channel": 2,
+              "key": 188,
+              "type": "poly_aftertouch",
+              "value": 33
+            },
+            "time_sec": 0.6
+          },
+          {
+            "kind": {
+              "data": [
+                126,
+                127,
+                9,
+                1,
+                247
+              ],
+              "type": "sys_ex"
+            },
+            "time_sec": 0.7
+          },
+          {
+            "kind": {
+              "data": [
+                104,
+                105
+              ],
+              "kind": 1,
+              "type": "meta"
+            },
+            "time_sec": 0.8
+          },
+          {
+            "kind": {
+              "data": [
+                144,
+                64,
+                64
+              ],
+              "type": "raw"
+            },
+            "time_sec": 0.9
+          },
+          {
+            "kind": {
+              "channel": 0,
+              "controller": 1,
+              "type": "control_change",
+              "value": 5
+            },
+            "time_sec": 1.0
+          },
+          {
+            "kind": {
+              "channel": 0,
+              "controller": 1,
+              "type": "control_change",
+              "value": 6
+            },
+            "time_sec": 1.0
+          }
+        ],
+        "name": "Lead ✓",
+        "notes": [
+          {
+            "channel": 0,
+            "end_sec": 0.5,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 0.75,
+            "muted": false,
+            "note": 64.0,
+            "release_velocity": 0,
+            "start_sec": 0.25,
+            "velocity": 100
+          },
+          {
+            "channel": 20,
+            "end_sec": 1.0,
+            "muted": false,
+            "note": 60.5,
+            "release_velocity": 64,
+            "start_sec": 0.5,
+            "velocity": 200
+          },
+          {
+            "channel": 1,
+            "end_sec": 1.0,
+            "muted": false,
+            "note": 62.5,
+            "release_velocity": 200,
+            "start_sec": 0.5,
+            "velocity": 90
+          },
+          {
+            "channel": 0,
+            "end_sec": 1.5,
+            "muted": true,
+            "note": 67.0,
+            "release_velocity": 0,
+            "start_sec": 1.0,
+            "velocity": 80
+          },
+          {
+            "channel": 0,
+            "end_sec": 1.5,
+            "muted": false,
+            "note": 69.0,
+            "release_velocity": 0,
+            "start_sec": 1.5,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 1.0,
+            "muted": false,
+            "note": 70.0,
+            "release_velocity": 0,
+            "start_sec": 2.0,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 2.0,
+            "muted": false,
+            "note": 130.0,
+            "release_velocity": 0,
+            "start_sec": 1.25,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 2.25,
+            "muted": false,
+            "note": -3.0,
+            "release_velocity": 0,
+            "start_sec": 1.75,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 3.0,
+            "muted": false,
+            "note": 59.499900817871094,
+            "release_velocity": 0,
+            "start_sec": 2.5,
+            "velocity": 100
+          }
+        ],
+        "source_bpm": 100.0,
+        "ticks_per_beat": 960
+      },
+      "special": ""
+    },
+    {
+      "bytes": {
+        "hex": "4d546864000000060001000201e04d54726b0000006c00ff510307a12000ff58040102180800ff5902f90100ff0309436f6e647563746f728f00ff51030a2c2b00ff58040703180800ff590207008268ff5902fe008268ff510300f42400ff5804200018089e00ff58040305180800ff58040304180800ff58040301180800ff2f004d54726b0000001f00ff03046d61707300903c648740803c008740903e64c150803e0000ff2f00"
+      },
+      "case": "maps",
+      "fallback_bpm": 0.0,
+      "input": {
+        "key_signatures": [
+          {
+            "minor": true,
+            "sharps_flats": -9,
+            "time_sec": 0.0
+          },
+          {
+            "minor": false,
+            "sharps_flats": 9,
+            "time_sec": 2.0
+          },
+          {
+            "minor": false,
+            "sharps_flats": -2,
+            "time_sec": 2.5
+          }
+        ],
+        "name": "maps",
+        "notes": [
+          {
+            "channel": 0,
+            "end_sec": 1.0,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 4.0,
+            "muted": false,
+            "note": 62.0,
+            "release_velocity": 0,
+            "start_sec": 2.0,
+            "velocity": 100
+          }
+        ],
+        "source_bpm": 120.0,
+        "tempo_map": [
+          {
+            "bpm": 120.0,
+            "time_sec": 0.0
+          },
+          {
+            "bpm": 0.0,
+            "time_sec": 1.0
+          },
+          {
+            "bpm": 90.0,
+            "time_sec": 2.0
+          },
+          {
+            "bpm": -60.0,
+            "time_sec": 1.5
+          },
+          {
+            "bpm": 5000.0,
+            "time_sec": 3.0
+          }
+        ],
+        "ticks_per_beat": 480,
+        "time_signatures": [
+          {
+            "denominator": 3,
+            "numerator": 0,
+            "time_sec": 0.0
+          },
+          {
+            "denominator": 8,
+            "numerator": 7,
+            "time_sec": 2.0
+          },
+          {
+            "denominator": 1,
+            "numerator": 40,
+            "time_sec": 3.0
+          },
+          {
+            "denominator": 32,
+            "numerator": 3,
+            "time_sec": 3.5
+          },
+          {
+            "denominator": 16,
+            "numerator": 3,
+            "time_sec": 3.5
+          },
+          {
+            "denominator": 2,
+            "numerator": 3,
+            "time_sec": 3.5
+          }
+        ]
+      },
+      "special": ""
+    },
+    {
+      "bytes": {
+        "hex": "4d546864000000060001000201e04d54726b0000002000ff51030c350000ff58040603180800ff0309436f6e647563746f7200ff2f004d54726b0000001500ff03044d49444900903064822c80300000ff2f00"
+      },
+      "case": "only_meter",
+      "fallback_bpm": 75.0,
+      "input": {
+        "notes": [
+          {
+            "channel": 0,
+            "end_sec": 0.5,
+            "muted": false,
+            "note": 48.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          }
+        ],
+        "source_bpm": 0.0,
+        "time_signatures": [
+          {
+            "denominator": 8,
+            "numerator": 6,
+            "time_sec": 0.0
+          }
+        ]
+      },
+      "special": ""
+    },
+    {
+      "bytes": {
+        "hex": "4d546864000000060001000201e04d54726b0000001e00ff510307a12000ff5902030100ff0309436f6e647563746f7200ff2f004d54726b0000001500ff03044d49444900903064836080300000ff2f00"
+      },
+      "case": "only_key",
+      "fallback_bpm": 0.0,
+      "input": {
+        "key_signatures": [
+          {
+            "minor": true,
+            "sharps_flats": 3,
+            "time_sec": 0.0
+          }
+        ],
+        "notes": [
+          {
+            "channel": 0,
+            "end_sec": 0.5,
+            "muted": false,
+            "note": 48.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          }
+        ]
+      },
+      "special": ""
+    },
+    {
+      "bytes": {
+        "hex": "4d546864000000060001000201e04d54726b0000002000ff5103068a1b00ff0309436f6e647563746f728740ff51030d143700ff2f004d54726b0000001500ff03044d49444900903c649020803c0000ff2f00"
+      },
+      "case": "nan_tempo",
+      "fallback_bpm": 0.0,
+      "input": {
+        "notes": [
+          {
+            "channel": 0,
+            "end_sec": 3.0,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          }
+        ],
+        "source_bpm": 120.0,
+        "tempo_map": [
+          {
+            "bpm": 140.0,
+            "time_sec": 0.0
+          },
+          {
+            "bpm": 70.0,
+            "time_sec": 1.0
+          }
+        ]
+      },
+      "special": "nan_tempo_time"
+    },
+    {
+      "bytes": {
+        "hex": "4d546864000000060001000201e04d54726b0000001800ff5103068a1b00ff0309436f6e647563746f7200ff2f004d54726b0000001500ff03044d49444900903c649a20803c0000ff2f00"
+      },
+      "case": "inf_tempo",
+      "fallback_bpm": 0.0,
+      "input": {
+        "notes": [
+          {
+            "channel": 0,
+            "end_sec": 3.0,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          }
+        ],
+        "source_bpm": 120.0,
+        "tempo_map": [
+          {
+            "bpm": 140.0,
+            "time_sec": 0.0
+          },
+          {
+            "bpm": 70.0,
+            "time_sec": 1.0
+          }
+        ]
+      },
+      "special": "inf_tempo_bpm"
+    },
+    {
+      "bytes": {
+        "hex": "4d546864000000060000000101e04d54726b0000003e00ff510307a12000ff03044d49444900903c6400406400436460803c0000400000430000903c640048643099320030803c00008932006080480000ff2f00"
+      },
+      "case": "running_status",
+      "fallback_bpm": 0.0,
+      "input": {
+        "notes": [
+          {
+            "channel": 0,
+            "end_sec": 0.1,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 0.1,
+            "muted": false,
+            "note": 64.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 0.1,
+            "muted": false,
+            "note": 67.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 0.2,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.1,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 0.3,
+            "muted": false,
+            "note": 72.0,
+            "release_velocity": 0,
+            "start_sec": 0.1,
+            "velocity": 100
+          },
+          {
+            "channel": 9,
+            "end_sec": 0.2,
+            "muted": false,
+            "note": 50.0,
+            "release_velocity": 0,
+            "start_sec": 0.15,
+            "velocity": 0
+          }
+        ],
+        "source_bpm": 120.0
+      },
+      "special": ""
+    },
+    {
+      "bytes": {
+        "hex": "4d546864000000060000000101e04d54726b0000010700ff510307a12000ff03044d49444900903c648360b002018360803c0085e640f08148000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647c085a200903e648740803e00ffffff7f903d648740803d0000ff2f00"
+      },
+      "case": "long_times",
+      "fallback_bpm": 0.0,
+      "input": {
+        "expression": [
+          {
+            "kind": {
+              "channel": 0,
+              "controller": 2,
+              "type": "control_change",
+              "value": 1
+            },
+            "time_sec": 0.5
+          },
+          {
+            "kind": {
+              "data": [
+                0,
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+                14,
+                15,
+                16,
+                17,
+                18,
+                19,
+                20,
+                21,
+                22,
+                23,
+                24,
+                25,
+                26,
+                27,
+                28,
+                29,
+                30,
+                31,
+                32,
+                33,
+                34,
+                35,
+                36,
+                37,
+                38,
+                39,
+                40,
+                41,
+                42,
+                43,
+                44,
+                45,
+                46,
+                47,
+                48,
+                49,
+                50,
+                51,
+                52,
+                53,
+                54,
+                55,
+                56,
+                57,
+                58,
+                59,
+                60,
+                61,
+                62,
+                63,
+                64,
+                65,
+                66,
+                67,
+                68,
+                69,
+                70,
+                71,
+                72,
+                73,
+                74,
+                75,
+                76,
+                77,
+                78,
+                79,
+                80,
+                81,
+                82,
+                83,
+                84,
+                85,
+                86,
+                87,
+                88,
+                89,
+                90,
+                91,
+                92,
+                93,
+                94,
+                95,
+                96,
+                97,
+                98,
+                99,
+                100,
+                101,
+                102,
+                103,
+                104,
+                105,
+                106,
+                107,
+                108,
+                109,
+                110,
+                111,
+                112,
+                113,
+                114,
+                115,
+                116,
+                117,
+                118,
+                119,
+                120,
+                121,
+                122,
+                123,
+                124,
+                125,
+                126,
+                127,
+                0,
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+                14,
+                15,
+                16,
+                17,
+                18,
+                19,
+                20,
+                21,
+                22,
+                23,
+                24,
+                25,
+                26,
+                27,
+                28,
+                29,
+                30,
+                31,
+                32,
+                33,
+                34,
+                35,
+                36,
+                37,
+                38,
+                39,
+                40,
+                41,
+                42,
+                43,
+                44,
+                45,
+                46,
+                47,
+                48,
+                49,
+                50,
+                51,
+                52,
+                53,
+                54,
+                55,
+                56,
+                57,
+                58,
+                59,
+                60,
+                61,
+                62,
+                63,
+                64,
+                65,
+                66,
+                67,
+                68,
+                69,
+                70,
+                71
+              ],
+              "type": "sys_ex"
+            },
+            "time_sec": 100.0
+          }
+        ],
+        "notes": [
+          {
+            "channel": 0,
+            "end_sec": 1.0,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 10000001.0,
+            "muted": false,
+            "note": 61.0,
+            "release_velocity": 0,
+            "start_sec": 10000000.0,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 140001.0,
+            "muted": false,
+            "note": 62.0,
+            "release_velocity": 0,
+            "start_sec": 140000.0,
+            "velocity": 100
+          }
+        ],
+        "source_bpm": 120.0,
+        "ticks_per_beat": 480
+      },
+      "special": ""
+    },
+    {
+      "bytes": {
+        "hex": "4d546864000000060000000101e04d54726b0000002800ff510307a12000ff03044d49444900903c648360b002028360803c00ffffff7fb0020100ff2f00"
+      },
+      "case": "inf_expression",
+      "fallback_bpm": 0.0,
+      "input": {
+        "expression": [
+          {
+            "kind": {
+              "channel": 0,
+              "controller": 2,
+              "type": "control_change",
+              "value": 1
+            },
+            "time_sec": 0.0
+          },
+          {
+            "kind": {
+              "channel": 0,
+              "controller": 2,
+              "type": "control_change",
+              "value": 2
+            },
+            "time_sec": 0.5
+          }
+        ],
+        "notes": [
+          {
+            "channel": 0,
+            "end_sec": 1.0,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          }
+        ],
+        "source_bpm": 120.0
+      },
+      "special": "inf_expression"
+    },
+    {
+      "bytes": {
+        "hex": "4d546864000000060000000101e04d54726b0000002300ff510307a12000ff03044d4944490090006483603e648360800000003e0000ff2f00"
+      },
+      "case": "nan_note",
+      "fallback_bpm": 0.0,
+      "input": {
+        "notes": [
+          {
+            "channel": 0,
+            "end_sec": 1.0,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 1.0,
+            "muted": false,
+            "note": 62.0,
+            "release_velocity": 0,
+            "start_sec": 0.5,
+            "velocity": 100
+          }
+        ],
+        "source_bpm": 120.0
+      },
+      "special": "nan_note"
+    },
+    {
+      "bytes": {
+        "hex": "4d546864000000060000000101e04d54726b0000002300ff510307a12000ff03044d49444900903c6483603e648360803c00003e0000ff2f00"
+      },
+      "case": "nan_start",
+      "fallback_bpm": 0.0,
+      "input": {
+        "notes": [
+          {
+            "channel": 0,
+            "end_sec": 1.0,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.4,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 1.0,
+            "muted": false,
+            "note": 62.0,
+            "release_velocity": 0,
+            "start_sec": 0.5,
+            "velocity": 100
+          }
+        ],
+        "source_bpm": 120.0
+      },
+      "special": "nan_start"
+    },
+    {
+      "bytes": {
+        "hex": "4d546864000000060000000101e04d54726b0000002700ff51030927c000ff03044d4944498620903c648310803c008310903e648310803e0000ff2f00"
+      },
+      "case": "inf_bpm_notes",
+      "fallback_bpm": 100.0,
+      "input": {
+        "notes": [
+          {
+            "channel": 0,
+            "end_sec": 1.5,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 1.0,
+            "velocity": 100
+          },
+          {
+            "channel": 0,
+            "end_sec": 2.5,
+            "muted": false,
+            "note": 62.0,
+            "release_velocity": 0,
+            "start_sec": 2.0,
+            "velocity": 100
+          }
+        ],
+        "source_bpm": 1.0
+      },
+      "special": "inf_bpm"
+    },
+    {
+      "bytes": {
+        "hex": "4d546864000000060000000101e04d54726b0000001d00ff510307a12000ff03044d4944498740903c648360803c0000ff2f00"
+      },
+      "case": "inf_fallback",
+      "fallback_bpm": 0.0,
+      "input": {
+        "notes": [
+          {
+            "channel": 0,
+            "end_sec": 1.5,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 1.0,
+            "velocity": 100
+          }
+        ],
+        "source_bpm": 0.0
+      },
+      "special": "inf_fallback"
+    },
+    {
+      "bytes": {
+        "hex": "4d546864000000060000000101e04d54726b0000002d00ff510307a12000ff03044d49444900b0010160f0030102f760b0010260ff01016160b0010360010400ff2f00"
+      },
+      "case": "running_reset",
+      "fallback_bpm": 0.0,
+      "input": {
+        "expression": [
+          {
+            "kind": {
+              "channel": 0,
+              "controller": 1,
+              "type": "control_change",
+              "value": 1
+            },
+            "time_sec": 0.0
+          },
+          {
+            "kind": {
+              "data": [
+                1,
+                2,
+                247
+              ],
+              "type": "sys_ex"
+            },
+            "time_sec": 0.1
+          },
+          {
+            "kind": {
+              "channel": 0,
+              "controller": 1,
+              "type": "control_change",
+              "value": 2
+            },
+            "time_sec": 0.2
+          },
+          {
+            "kind": {
+              "data": [
+                97
+              ],
+              "kind": 1,
+              "type": "meta"
+            },
+            "time_sec": 0.3
+          },
+          {
+            "kind": {
+              "channel": 0,
+              "controller": 1,
+              "type": "control_change",
+              "value": 3
+            },
+            "time_sec": 0.4
+          },
+          {
+            "kind": {
+              "channel": 0,
+              "controller": 1,
+              "type": "control_change",
+              "value": 4
+            },
+            "time_sec": 0.5
+          }
+        ],
+        "source_bpm": 120.0
+      },
+      "special": ""
+    },
+    {
+      "bytes": {
+        "hex": "4d546864000000060000000101e04d54726b0000002200ff510307a12000ff03044d49444900903c64ffffff7f803c0000b0010100ff2f00"
+      },
+      "case": "huge_times",
+      "fallback_bpm": 0.0,
+      "input": {
+        "expression": [
+          {
+            "kind": {
+              "channel": 0,
+              "controller": 1,
+              "type": "control_change",
+              "value": 1
+            },
+            "time_sec": 1e+300
+          }
+        ],
+        "notes": [
+          {
+            "channel": 0,
+            "end_sec": 2e+300,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          }
+        ],
+        "source_bpm": 120.0
+      },
+      "special": ""
+    },
+    {
+      "bytes": {
+        "blake3": "a43f42bf4f03b7f41895b974ac604e678e011237622fc4c89bc19d08d4767837",
+        "len": 131135
+      },
+      "case": "big_payloads",
+      "fallback_bpm": 0.0,
+      "input": {
+        "notes": [
+          {
+            "channel": 0,
+            "end_sec": 0.5,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          }
+        ],
+        "source_bpm": 120.0
+      },
+      "special": "big_payloads"
+    },
+    {
+      "bytes": {
+        "hex": "4d54686400000006000000011c404d54726b0000001d00ff510307a12000ff03044d49444900903c6482b840803c0000ff2f00"
+      },
+      "case": "masked_timebase",
+      "fallback_bpm": 0.0,
+      "input": {
+        "notes": [
+          {
+            "channel": 0,
+            "end_sec": 0.5,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          }
+        ],
+        "source_bpm": 120.0,
+        "ticks_per_beat": 40000
+      },
+      "special": ""
+    },
+    {
+      "bytes": {
+        "hex": "4d54686400000006000000017fff4d54726b0000001d00ff510307a12000ff03044d49444900903c6481ff7f803c0000ff2f00"
+      },
+      "case": "max_timebase",
+      "fallback_bpm": 0.0,
+      "input": {
+        "notes": [
+          {
+            "channel": 0,
+            "end_sec": 0.5,
+            "muted": false,
+            "note": 60.0,
+            "release_velocity": 0,
+            "start_sec": 0.0,
+            "velocity": 100
+          }
+        ],
+        "source_bpm": 120.0,
+        "ticks_per_beat": 32767
+      },
+      "special": ""
+    }
+  ],
+  "parses": [
+    {
+      "case": "built:empty",
+      "fallback_bpm": 120.0,
+      "result": {
+        "error": "midi_smf_empty"
+      }
+    },
+    {
+      "case": "built:empty",
+      "fallback_bpm": 0.0,
+      "result": {
+        "error": "midi_smf_empty"
+      }
+    },
+    {
+      "case": "built:empty_fallback",
+      "fallback_bpm": 120.0,
+      "result": {
+        "error": "midi_smf_empty"
+      }
+    },
+    {
+      "case": "built:empty_fallback",
+      "fallback_bpm": 0.0,
+      "result": {
+        "error": "midi_smf_empty"
+      }
+    },
+    {
+      "case": "built:nan_bpm",
+      "fallback_bpm": 120.0,
+      "result": {
+        "error": "midi_smf_empty"
+      }
+    },
+    {
+      "case": "built:nan_bpm",
+      "fallback_bpm": 0.0,
+      "result": {
+        "error": "midi_smf_empty"
+      }
+    },
+    {
+      "case": "built:inf_bpm",
+      "fallback_bpm": 120.0,
+      "result": {
+        "error": "midi_smf_empty"
+      }
+    },
+    {
+      "case": "built:inf_bpm",
+      "fallback_bpm": 0.0,
+      "result": {
+        "error": "midi_smf_empty"
+      }
+    },
+    {
+      "case": "built:fast_bpm",
+      "fallback_bpm": 120.0,
+      "result": {
+        "error": "midi_smf_empty"
+      }
+    },
+    {
+      "case": "built:fast_bpm",
+      "fallback_bpm": 0.0,
+      "result": {
+        "error": "midi_smf_empty"
+      }
+    },
+    {
+      "case": "built:slow_bpm",
+      "fallback_bpm": 120.0,
+      "result": {
+        "error": "midi_smf_empty"
+      }
+    },
+    {
+      "case": "built:slow_bpm",
+      "fallback_bpm": 0.0,
+      "result": {
+        "error": "midi_smf_empty"
+      }
+    },
+    {
+      "case": "built:rich",
+      "fallback_bpm": 120.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "expression": [
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 7,
+                "type": "control_change",
+                "value": 100
+              },
+              "time_sec": 0.0
+            },
+            {
+              "kind": {
+                "channel": 3,
+                "controller": 72,
+                "type": "control_change",
+                "value": 127
+              },
+              "time_sec": 0.09999999999999999
+            },
+            {
+              "kind": {
+                "channel": 0,
+                "type": "pitch_bend",
+                "value": -8192
+              },
+              "time_sec": 0.19999999999999998
+            },
+            {
+              "kind": {
+                "channel": 0,
+                "type": "pitch_bend",
+                "value": 8191
+              },
+              "time_sec": 0.19999999999999998
+            },
+            {
+              "kind": {
+                "channel": 15,
+                "type": "pitch_bend",
+                "value": 1234
+              },
+              "time_sec": 0.3
+            },
+            {
+              "kind": {
+                "channel": 2,
+                "program": 1,
+                "type": "program_change"
+              },
+              "time_sec": 0.39999999999999997
+            },
+            {
+              "kind": {
+                "channel": 2,
+                "type": "channel_aftertouch",
+                "value": 70
+              },
+              "time_sec": 0.5
+            },
+            {
+              "kind": {
+                "channel": 2,
+                "key": 60,
+                "type": "poly_aftertouch",
+                "value": 33
+              },
+              "time_sec": 0.6
+            },
+            {
+              "kind": {
+                "data": [
+                  126,
+                  127,
+                  9,
+                  1,
+                  247
+                ],
+                "type": "sys_ex"
+              },
+              "time_sec": 0.7000000000000001
+            },
+            {
+              "kind": {
+                "data": [
+                  104,
+                  105
+                ],
+                "kind": 1,
+                "type": "meta"
+              },
+              "time_sec": 0.7999999999999999
+            },
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 1,
+                "type": "control_change",
+                "value": 5
+              },
+              "time_sec": 1.0
+            },
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 1,
+                "type": "control_change",
+                "value": 6
+              },
+              "time_sec": 1.0
+            }
+          ],
+          "length_sec": 3.0,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 0.5,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 0.75,
+              "muted": false,
+              "note": 64.0,
+              "release_velocity": 0,
+              "start_sec": 0.25,
+              "velocity": 100
+            },
+            {
+              "channel": 15,
+              "end_sec": 1.0,
+              "muted": false,
+              "note": 61.0,
+              "release_velocity": 64,
+              "start_sec": 0.5,
+              "velocity": 127
+            },
+            {
+              "channel": 1,
+              "end_sec": 1.0,
+              "muted": false,
+              "note": 63.0,
+              "release_velocity": 127,
+              "start_sec": 0.5,
+              "velocity": 90
+            },
+            {
+              "channel": 0,
+              "end_sec": 2.0,
+              "muted": false,
+              "note": 127.0,
+              "release_velocity": 0,
+              "start_sec": 1.25,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 2.25,
+              "muted": false,
+              "note": 0.0,
+              "release_velocity": 0,
+              "start_sec": 1.7499999999999998,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 3.0,
+              "muted": false,
+              "note": 59.0,
+              "release_velocity": 0,
+              "start_sec": 2.5,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 100.0,
+          "ticks_per_beat": 960
+        }
+      }
+    },
+    {
+      "case": "built:rich",
+      "fallback_bpm": 0.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "expression": [
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 7,
+                "type": "control_change",
+                "value": 100
+              },
+              "time_sec": 0.0
+            },
+            {
+              "kind": {
+                "channel": 3,
+                "controller": 72,
+                "type": "control_change",
+                "value": 127
+              },
+              "time_sec": 0.09999999999999999
+            },
+            {
+              "kind": {
+                "channel": 0,
+                "type": "pitch_bend",
+                "value": -8192
+              },
+              "time_sec": 0.19999999999999998
+            },
+            {
+              "kind": {
+                "channel": 0,
+                "type": "pitch_bend",
+                "value": 8191
+              },
+              "time_sec": 0.19999999999999998
+            },
+            {
+              "kind": {
+                "channel": 15,
+                "type": "pitch_bend",
+                "value": 1234
+              },
+              "time_sec": 0.3
+            },
+            {
+              "kind": {
+                "channel": 2,
+                "program": 1,
+                "type": "program_change"
+              },
+              "time_sec": 0.39999999999999997
+            },
+            {
+              "kind": {
+                "channel": 2,
+                "type": "channel_aftertouch",
+                "value": 70
+              },
+              "time_sec": 0.5
+            },
+            {
+              "kind": {
+                "channel": 2,
+                "key": 60,
+                "type": "poly_aftertouch",
+                "value": 33
+              },
+              "time_sec": 0.6
+            },
+            {
+              "kind": {
+                "data": [
+                  126,
+                  127,
+                  9,
+                  1,
+                  247
+                ],
+                "type": "sys_ex"
+              },
+              "time_sec": 0.7000000000000001
+            },
+            {
+              "kind": {
+                "data": [
+                  104,
+                  105
+                ],
+                "kind": 1,
+                "type": "meta"
+              },
+              "time_sec": 0.7999999999999999
+            },
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 1,
+                "type": "control_change",
+                "value": 5
+              },
+              "time_sec": 1.0
+            },
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 1,
+                "type": "control_change",
+                "value": 6
+              },
+              "time_sec": 1.0
+            }
+          ],
+          "length_sec": 3.0,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 0.5,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 0.75,
+              "muted": false,
+              "note": 64.0,
+              "release_velocity": 0,
+              "start_sec": 0.25,
+              "velocity": 100
+            },
+            {
+              "channel": 15,
+              "end_sec": 1.0,
+              "muted": false,
+              "note": 61.0,
+              "release_velocity": 64,
+              "start_sec": 0.5,
+              "velocity": 127
+            },
+            {
+              "channel": 1,
+              "end_sec": 1.0,
+              "muted": false,
+              "note": 63.0,
+              "release_velocity": 127,
+              "start_sec": 0.5,
+              "velocity": 90
+            },
+            {
+              "channel": 0,
+              "end_sec": 2.0,
+              "muted": false,
+              "note": 127.0,
+              "release_velocity": 0,
+              "start_sec": 1.25,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 2.25,
+              "muted": false,
+              "note": 0.0,
+              "release_velocity": 0,
+              "start_sec": 1.7499999999999998,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 3.0,
+              "muted": false,
+              "note": 59.0,
+              "release_velocity": 0,
+              "start_sec": 2.5,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 100.0,
+          "ticks_per_beat": 960
+        }
+      }
+    },
+    {
+      "case": "built:maps",
+      "fallback_bpm": 120.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 4.0000005000000005,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 1.0,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 4.0000005000000005,
+              "muted": false,
+              "note": 62.0,
+              "release_velocity": 0,
+              "start_sec": 2.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:maps",
+      "fallback_bpm": 0.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 4.0000005000000005,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 1.0,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 4.0000005000000005,
+              "muted": false,
+              "note": 62.0,
+              "release_velocity": 0,
+              "start_sec": 2.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:only_meter",
+      "fallback_bpm": 120.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 0.5,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 0.5,
+              "muted": false,
+              "note": 48.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 75.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:only_meter",
+      "fallback_bpm": 0.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 0.5,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 0.5,
+              "muted": false,
+              "note": 48.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 75.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:only_key",
+      "fallback_bpm": 120.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 0.5,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 0.5,
+              "muted": false,
+              "note": 48.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:only_key",
+      "fallback_bpm": 0.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 0.5,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 0.5,
+              "muted": false,
+              "note": 48.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:nan_tempo",
+      "fallback_bpm": 120.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 2.8571423333333335,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 2.8571423333333335,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 140.00014000014,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:nan_tempo",
+      "fallback_bpm": 0.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 2.8571423333333335,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 2.8571423333333335,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 140.00014000014,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:inf_tempo",
+      "fallback_bpm": 120.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 2.999997,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 2.999997,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 140.00014000014,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:inf_tempo",
+      "fallback_bpm": 0.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 2.999997,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 2.999997,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 140.00014000014,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:running_status",
+      "fallback_bpm": 120.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 0.3,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 0.1,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 0.1,
+              "muted": false,
+              "note": 64.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 0.1,
+              "muted": false,
+              "note": 67.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 0.2,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.1,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 0.3,
+              "muted": false,
+              "note": 72.0,
+              "release_velocity": 0,
+              "start_sec": 0.1,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:running_status",
+      "fallback_bpm": 0.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 0.3,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 0.1,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 0.1,
+              "muted": false,
+              "note": 64.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 0.1,
+              "muted": false,
+              "note": 67.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 0.2,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.1,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 0.3,
+              "muted": false,
+              "note": 72.0,
+              "release_velocity": 0,
+              "start_sec": 0.1,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:long_times",
+      "fallback_bpm": 120.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "expression": [
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 2,
+                "type": "control_change",
+                "value": 1
+              },
+              "time_sec": 0.5
+            },
+            {
+              "kind": {
+                "data": [
+                  0,
+                  1,
+                  2,
+                  3,
+                  4,
+                  5,
+                  6,
+                  7,
+                  8,
+                  9,
+                  10,
+                  11,
+                  12,
+                  13,
+                  14,
+                  15,
+                  16,
+                  17,
+                  18,
+                  19,
+                  20,
+                  21,
+                  22,
+                  23,
+                  24,
+                  25,
+                  26,
+                  27,
+                  28,
+                  29,
+                  30,
+                  31,
+                  32,
+                  33,
+                  34,
+                  35,
+                  36,
+                  37,
+                  38,
+                  39,
+                  40,
+                  41,
+                  42,
+                  43,
+                  44,
+                  45,
+                  46,
+                  47,
+                  48,
+                  49,
+                  50,
+                  51,
+                  52,
+                  53,
+                  54,
+                  55,
+                  56,
+                  57,
+                  58,
+                  59,
+                  60,
+                  61,
+                  62,
+                  63,
+                  64,
+                  65,
+                  66,
+                  67,
+                  68,
+                  69,
+                  70,
+                  71,
+                  72,
+                  73,
+                  74,
+                  75,
+                  76,
+                  77,
+                  78,
+                  79,
+                  80,
+                  81,
+                  82,
+                  83,
+                  84,
+                  85,
+                  86,
+                  87,
+                  88,
+                  89,
+                  90,
+                  91,
+                  92,
+                  93,
+                  94,
+                  95,
+                  96,
+                  97,
+                  98,
+                  99,
+                  100,
+                  101,
+                  102,
+                  103,
+                  104,
+                  105,
+                  106,
+                  107,
+                  108,
+                  109,
+                  110,
+                  111,
+                  112,
+                  113,
+                  114,
+                  115,
+                  116,
+                  117,
+                  118,
+                  119,
+                  120,
+                  121,
+                  122,
+                  123,
+                  124,
+                  125,
+                  126,
+                  127,
+                  0,
+                  1,
+                  2,
+                  3,
+                  4,
+                  5,
+                  6,
+                  7,
+                  8,
+                  9,
+                  10,
+                  11,
+                  12,
+                  13,
+                  14,
+                  15,
+                  16,
+                  17,
+                  18,
+                  19,
+                  20,
+                  21,
+                  22,
+                  23,
+                  24,
+                  25,
+                  26,
+                  27,
+                  28,
+                  29,
+                  30,
+                  31,
+                  32,
+                  33,
+                  34,
+                  35,
+                  36,
+                  37,
+                  38,
+                  39,
+                  40,
+                  41,
+                  42,
+                  43,
+                  44,
+                  45,
+                  46,
+                  47,
+                  48,
+                  49,
+                  50,
+                  51,
+                  52,
+                  53,
+                  54,
+                  55,
+                  56,
+                  57,
+                  58,
+                  59,
+                  60,
+                  61,
+                  62,
+                  63,
+                  64,
+                  65,
+                  66,
+                  67,
+                  68,
+                  69,
+                  70,
+                  71
+                ],
+                "type": "sys_ex"
+              },
+              "time_sec": 100.0
+            }
+          ],
+          "length_sec": 86400.0,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 1.0,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 140001.0,
+              "muted": false,
+              "note": 62.0,
+              "release_velocity": 0,
+              "start_sec": 140000.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 419622.265625,
+              "muted": false,
+              "note": 61.0,
+              "release_velocity": 0,
+              "start_sec": 419621.265625,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:long_times",
+      "fallback_bpm": 0.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "expression": [
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 2,
+                "type": "control_change",
+                "value": 1
+              },
+              "time_sec": 0.5
+            },
+            {
+              "kind": {
+                "data": [
+                  0,
+                  1,
+                  2,
+                  3,
+                  4,
+                  5,
+                  6,
+                  7,
+                  8,
+                  9,
+                  10,
+                  11,
+                  12,
+                  13,
+                  14,
+                  15,
+                  16,
+                  17,
+                  18,
+                  19,
+                  20,
+                  21,
+                  22,
+                  23,
+                  24,
+                  25,
+                  26,
+                  27,
+                  28,
+                  29,
+                  30,
+                  31,
+                  32,
+                  33,
+                  34,
+                  35,
+                  36,
+                  37,
+                  38,
+                  39,
+                  40,
+                  41,
+                  42,
+                  43,
+                  44,
+                  45,
+                  46,
+                  47,
+                  48,
+                  49,
+                  50,
+                  51,
+                  52,
+                  53,
+                  54,
+                  55,
+                  56,
+                  57,
+                  58,
+                  59,
+                  60,
+                  61,
+                  62,
+                  63,
+                  64,
+                  65,
+                  66,
+                  67,
+                  68,
+                  69,
+                  70,
+                  71,
+                  72,
+                  73,
+                  74,
+                  75,
+                  76,
+                  77,
+                  78,
+                  79,
+                  80,
+                  81,
+                  82,
+                  83,
+                  84,
+                  85,
+                  86,
+                  87,
+                  88,
+                  89,
+                  90,
+                  91,
+                  92,
+                  93,
+                  94,
+                  95,
+                  96,
+                  97,
+                  98,
+                  99,
+                  100,
+                  101,
+                  102,
+                  103,
+                  104,
+                  105,
+                  106,
+                  107,
+                  108,
+                  109,
+                  110,
+                  111,
+                  112,
+                  113,
+                  114,
+                  115,
+                  116,
+                  117,
+                  118,
+                  119,
+                  120,
+                  121,
+                  122,
+                  123,
+                  124,
+                  125,
+                  126,
+                  127,
+                  0,
+                  1,
+                  2,
+                  3,
+                  4,
+                  5,
+                  6,
+                  7,
+                  8,
+                  9,
+                  10,
+                  11,
+                  12,
+                  13,
+                  14,
+                  15,
+                  16,
+                  17,
+                  18,
+                  19,
+                  20,
+                  21,
+                  22,
+                  23,
+                  24,
+                  25,
+                  26,
+                  27,
+                  28,
+                  29,
+                  30,
+                  31,
+                  32,
+                  33,
+                  34,
+                  35,
+                  36,
+                  37,
+                  38,
+                  39,
+                  40,
+                  41,
+                  42,
+                  43,
+                  44,
+                  45,
+                  46,
+                  47,
+                  48,
+                  49,
+                  50,
+                  51,
+                  52,
+                  53,
+                  54,
+                  55,
+                  56,
+                  57,
+                  58,
+                  59,
+                  60,
+                  61,
+                  62,
+                  63,
+                  64,
+                  65,
+                  66,
+                  67,
+                  68,
+                  69,
+                  70,
+                  71
+                ],
+                "type": "sys_ex"
+              },
+              "time_sec": 100.0
+            }
+          ],
+          "length_sec": 86400.0,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 1.0,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 140001.0,
+              "muted": false,
+              "note": 62.0,
+              "release_velocity": 0,
+              "start_sec": 140000.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 419622.265625,
+              "muted": false,
+              "note": 61.0,
+              "release_velocity": 0,
+              "start_sec": 419621.265625,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:inf_expression",
+      "fallback_bpm": 120.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "expression": [
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 2,
+                "type": "control_change",
+                "value": 2
+              },
+              "time_sec": 0.5
+            }
+          ],
+          "length_sec": 1.0,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 1.0,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:inf_expression",
+      "fallback_bpm": 0.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "expression": [
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 2,
+                "type": "control_change",
+                "value": 2
+              },
+              "time_sec": 0.5
+            }
+          ],
+          "length_sec": 1.0,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 1.0,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:nan_note",
+      "fallback_bpm": 120.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 1.0,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 1.0,
+              "muted": false,
+              "note": 0.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 1.0,
+              "muted": false,
+              "note": 62.0,
+              "release_velocity": 0,
+              "start_sec": 0.5,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:nan_note",
+      "fallback_bpm": 0.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 1.0,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 1.0,
+              "muted": false,
+              "note": 0.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 1.0,
+              "muted": false,
+              "note": 62.0,
+              "release_velocity": 0,
+              "start_sec": 0.5,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:nan_start",
+      "fallback_bpm": 120.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 1.0,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 1.0,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 1.0,
+              "muted": false,
+              "note": 62.0,
+              "release_velocity": 0,
+              "start_sec": 0.5,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:nan_start",
+      "fallback_bpm": 0.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 1.0,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 1.0,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 1.0,
+              "muted": false,
+              "note": 62.0,
+              "release_velocity": 0,
+              "start_sec": 0.5,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:inf_bpm_notes",
+      "fallback_bpm": 120.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 2.5,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 1.5,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 1.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 2.5,
+              "muted": false,
+              "note": 62.0,
+              "release_velocity": 0,
+              "start_sec": 2.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 100.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:inf_bpm_notes",
+      "fallback_bpm": 0.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 2.5,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 1.5,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 1.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 2.5,
+              "muted": false,
+              "note": 62.0,
+              "release_velocity": 0,
+              "start_sec": 2.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 100.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:inf_fallback",
+      "fallback_bpm": 120.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 1.5,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 1.5,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 1.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:inf_fallback",
+      "fallback_bpm": 0.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 1.5,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 1.5,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 1.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:running_reset",
+      "fallback_bpm": 120.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "expression": [
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 1,
+                "type": "control_change",
+                "value": 1
+              },
+              "time_sec": 0.0
+            },
+            {
+              "kind": {
+                "data": [
+                  1,
+                  2,
+                  247
+                ],
+                "type": "sys_ex"
+              },
+              "time_sec": 0.1
+            },
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 1,
+                "type": "control_change",
+                "value": 2
+              },
+              "time_sec": 0.2
+            },
+            {
+              "kind": {
+                "data": [
+                  97
+                ],
+                "kind": 1,
+                "type": "meta"
+              },
+              "time_sec": 0.3
+            },
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 1,
+                "type": "control_change",
+                "value": 3
+              },
+              "time_sec": 0.4
+            },
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 1,
+                "type": "control_change",
+                "value": 4
+              },
+              "time_sec": 0.5
+            }
+          ],
+          "length_sec": 0.5,
+          "name": "MIDI",
+          "notes": [],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:running_reset",
+      "fallback_bpm": 0.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "expression": [
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 1,
+                "type": "control_change",
+                "value": 1
+              },
+              "time_sec": 0.0
+            },
+            {
+              "kind": {
+                "data": [
+                  1,
+                  2,
+                  247
+                ],
+                "type": "sys_ex"
+              },
+              "time_sec": 0.1
+            },
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 1,
+                "type": "control_change",
+                "value": 2
+              },
+              "time_sec": 0.2
+            },
+            {
+              "kind": {
+                "data": [
+                  97
+                ],
+                "kind": 1,
+                "type": "meta"
+              },
+              "time_sec": 0.3
+            },
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 1,
+                "type": "control_change",
+                "value": 3
+              },
+              "time_sec": 0.4
+            },
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 1,
+                "type": "control_change",
+                "value": 4
+              },
+              "time_sec": 0.5
+            }
+          ],
+          "length_sec": 0.5,
+          "name": "MIDI",
+          "notes": [],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:huge_times",
+      "fallback_bpm": 120.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 86400.0,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 279620.265625,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:huge_times",
+      "fallback_bpm": 0.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 86400.0,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 279620.265625,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "built:masked_timebase",
+      "fallback_bpm": 120.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 2.765486725663717,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 2.765486725663717,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 7232
+        }
+      }
+    },
+    {
+      "case": "built:masked_timebase",
+      "fallback_bpm": 0.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 2.765486725663717,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 2.765486725663717,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 7232
+        }
+      }
+    },
+    {
+      "case": "built:max_timebase",
+      "fallback_bpm": 120.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 0.5,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 0.5,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 32767
+        }
+      }
+    },
+    {
+      "case": "built:max_timebase",
+      "fallback_bpm": 0.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 0.5,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 0.5,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 32767
+        }
+      }
+    },
+    {
+      "case": "input:bend_range",
+      "fallback_bpm": 100.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "expression": [
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 101,
+                "type": "control_change",
+                "value": 0
+              },
+              "time_sec": 0.0
+            },
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 100,
+                "type": "control_change",
+                "value": 0
+              },
+              "time_sec": 0.0
+            },
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 6,
+                "type": "control_change",
+                "value": 1
+              },
+              "time_sec": 0.0
+            },
+            {
+              "kind": {
+                "channel": 0,
+                "controller": 38,
+                "type": "control_change",
+                "value": 50
+              },
+              "time_sec": 0.0
+            },
+            {
+              "kind": {
+                "channel": 0,
+                "type": "pitch_bend",
+                "value": 4096
+              },
+              "time_sec": 0.0
+            },
+            {
+              "kind": {
+                "channel": 0,
+                "type": "pitch_bend",
+                "value": -4096
+              },
+              "time_sec": 0.3
+            },
+            {
+              "kind": {
+                "data": [
+                  97,
+                  98,
+                  99
+                ],
+                "kind": 1,
+                "type": "meta"
+              },
+              "time_sec": 0.75
+            }
+          ],
+          "length_sec": 0.75,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 0.6,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 0.75,
+              "muted": false,
+              "note": 61.0,
+              "release_velocity": 0,
+              "start_sec": 0.6,
+              "velocity": 90
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 100.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "input:dup_header",
+      "fallback_bpm": 100.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 0.012499999999999999,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 0.012499999999999999,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 100.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "input:empty_tracks",
+      "fallback_bpm": 100.0,
+      "result": {
+        "error": "midi_smf_empty"
+      }
+    },
+    {
+      "case": "input:err_format",
+      "fallback_bpm": 100.0,
+      "result": {
+        "error": "midi_parse_error: invalid midi: invalid midi header"
+      }
+    },
+    {
+      "case": "input:err_fps",
+      "fallback_bpm": 100.0,
+      "result": {
+        "error": "midi_parse_error: invalid midi: invalid midi header"
+      }
+    },
+    {
+      "case": "input:err_header_len",
+      "fallback_bpm": 100.0,
+      "result": {
+        "error": "midi_parse_error: invalid midi: invalid midi header"
+      }
+    },
+    {
+      "case": "input:err_no_data",
+      "fallback_bpm": 100.0,
+      "result": {
+        "error": "midi_parse_error: invalid midi: no rmid data chunk"
+      }
+    },
+    {
+      "case": "input:err_no_header",
+      "fallback_bpm": 100.0,
+      "result": {
+        "error": "midi_parse_error: invalid midi: no midi header chunk"
+      }
+    },
+    {
+      "case": "input:err_not_midi",
+      "fallback_bpm": 100.0,
+      "result": {
+        "error": "midi_parse_error: invalid midi: not a midi file"
+      }
+    },
+    {
+      "case": "input:err_not_rmid",
+      "fallback_bpm": 100.0,
+      "result": {
+        "error": "midi_parse_error: invalid midi: not an rmid riff file"
+      }
+    },
+    {
+      "case": "input:err_short",
+      "fallback_bpm": 100.0,
+      "result": {
+        "error": "midi_parse_error: invalid midi: not a midi file"
+      }
+    },
+    {
+      "case": "input:err_track_first",
+      "fallback_bpm": 100.0,
+      "result": {
+        "error": "midi_parse_error: invalid midi: expected header, found track"
+      }
+    },
+    {
+      "case": "input:long_varlen",
+      "fallback_bpm": 100.0,
+      "result": {
+        "error": "midi_smf_empty"
+      }
+    },
+    {
+      "case": "input:no_tempo",
+      "fallback_bpm": 100.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 1.5,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 0.6,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            },
+            {
+              "channel": 0,
+              "end_sec": 1.5,
+              "muted": false,
+              "note": 67.0,
+              "release_velocity": 0,
+              "start_sec": 0.8999999999999999,
+              "velocity": 80
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 100.0,
+          "ticks_per_beat": 96
+        }
+      }
+    },
+    {
+      "case": "input:odd_meta",
+      "fallback_bpm": 100.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 0.5,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 0.5,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 90
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "input:rich",
+      "fallback_bpm": 100.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "expression": [
+            {
+              "kind": {
+                "data": [
+                  104,
+                  101,
+                  108,
+                  108,
+                  111
+                ],
+                "kind": 1,
+                "type": "meta"
+              },
+              "time_sec": 0.0
+            },
+            {
+              "kind": {
+                "data": [
+                  118,
+                  101,
+                  114,
+                  115,
+                  101
+                ],
+                "kind": 6,
+                "type": "meta"
+              },
+              "time_sec": 0.0
+            },
+            {
+              "kind": {
+                "data": [
+                  3
+                ],
+                "kind": 32,
+                "type": "meta"
+              },
+              "time_sec": 0.0
+            },
+            {
+              "kind": {
+                "data": [
+                  5
+                ],
+                "kind": 33,
+                "type": "meta"
+              },
+              "time_sec": 0.0
+            },
+            {
+              "kind": {
+                "data": [
+                  1,
+                  2
+                ],
+                "kind": 96,
+                "type": "meta"
+              },
+              "time_sec": 0.0
+            },
+            {
+              "kind": {
+                "channel": 1,
+                "program": 5,
+                "type": "program_change"
+              },
+              "time_sec": 0.0
+            },
+            {
+              "kind": {
+                "channel": 1,
+                "controller": 101,
+                "type": "control_change",
+                "value": 0
+              },
+              "time_sec": 0.0
+            },
+            {
+              "kind": {
+                "channel": 1,
+                "controller": 100,
+                "type": "control_change",
+                "value": 0
+              },
+              "time_sec": 0.0
+            },
+            {
+              "kind": {
+                "channel": 1,
+                "controller": 38,
+                "type": "control_change",
+                "value": 50
+              },
+              "time_sec": 0.0
+            },
+            {
+              "kind": {
+                "channel": 1,
+                "controller": 6,
+                "type": "control_change",
+                "value": 12
+              },
+              "time_sec": 0.0
+            },
+            {
+              "kind": {
+                "channel": 1,
+                "type": "pitch_bend",
+                "value": 2048
+              },
+              "time_sec": 0.25
+            },
+            {
+              "kind": {
+                "channel": 1,
+                "key": 62,
+                "type": "poly_aftertouch",
+                "value": 33
+              },
+              "time_sec": 0.625
+            },
+            {
+              "kind": {
+                "channel": 1,
+                "type": "channel_aftertouch",
+                "value": 44
+              },
+              "time_sec": 0.625
+            },
+            {
+              "kind": {
+                "data": [
+                  126,
+                  1,
+                  247
+                ],
+                "type": "sys_ex"
+              },
+              "time_sec": 0.625
+            },
+            {
+              "kind": {
+                "data": [
+                  247,
+                  144,
+                  64
+                ],
+                "type": "sys_ex"
+              },
+              "time_sec": 0.625
+            },
+            {
+              "kind": {
+                "channel": 1,
+                "controller": 100,
+                "type": "control_change",
+                "value": 1
+              },
+              "time_sec": 0.65625
+            },
+            {
+              "kind": {
+                "channel": 1,
+                "controller": 6,
+                "type": "control_change",
+                "value": 24
+              },
+              "time_sec": 0.65625
+            },
+            {
+              "kind": {
+                "channel": 1,
+                "type": "pitch_bend",
+                "value": 8191
+              },
+              "time_sec": 0.90625
+            },
+            {
+              "kind": {
+                "data": [
+                  7
+                ],
+                "kind": 81,
+                "type": "meta"
+              },
+              "time_sec": 1.6
+            }
+          ],
+          "length_sec": 1.6,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 2,
+              "end_sec": 0.5,
+              "muted": false,
+              "note": 48.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 30
+            },
+            {
+              "channel": 1,
+              "end_sec": 0.375,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 40,
+              "start_sec": 0.0,
+              "velocity": 100
+            },
+            {
+              "channel": 1,
+              "end_sec": 0.375,
+              "muted": false,
+              "note": 64.0,
+              "release_velocity": 0,
+              "start_sec": 0.125,
+              "velocity": 90
+            },
+            {
+              "channel": 1,
+              "end_sec": 0.5625,
+              "muted": false,
+              "note": 62.0,
+              "release_velocity": 0,
+              "start_sec": 0.4375,
+              "velocity": 80
+            },
+            {
+              "channel": 2,
+              "end_sec": 0.6041666666666666,
+              "muted": false,
+              "note": 50.0,
+              "release_velocity": 0,
+              "start_sec": 0.5,
+              "velocity": 30
+            },
+            {
+              "channel": 1,
+              "end_sec": 0.625,
+              "muted": false,
+              "note": 62.0,
+              "release_velocity": 10,
+              "start_sec": 0.5,
+              "velocity": 70
+            },
+            {
+              "channel": 1,
+              "end_sec": 1.19375,
+              "muted": false,
+              "note": 70.0,
+              "release_velocity": 0,
+              "start_sec": 0.65625,
+              "velocity": 50
+            },
+            {
+              "channel": 1,
+              "end_sec": 1.19375,
+              "muted": false,
+              "note": 72.0,
+              "release_velocity": 0,
+              "start_sec": 1.1875,
+              "velocity": 60
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 120.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "input:rmid",
+      "fallback_bpm": 100.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 0.6,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 0.6,
+              "muted": false,
+              "note": 65.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 100.0,
+          "ticks_per_beat": 240
+        }
+      }
+    },
+    {
+      "case": "input:running_bad",
+      "fallback_bpm": 100.0,
+      "result": {
+        "error": "midi_smf_empty"
+      }
+    },
+    {
+      "case": "input:smpte",
+      "fallback_bpm": 100.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 0.5,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 0.5,
+              "muted": false,
+              "note": 55.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 100.0,
+          "ticks_per_beat": 1000
+        }
+      }
+    },
+    {
+      "case": "input:smpte29",
+      "fallback_bpm": 100.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "expression": [
+            {
+              "kind": {
+                "data": [],
+                "kind": 1,
+                "type": "meta"
+              },
+              "time_sec": 0.4170837504170838
+            }
+          ],
+          "length_sec": 0.4170837504170838,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 0.4170837504170838,
+              "muted": false,
+              "note": 55.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 100
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 100.0,
+          "ticks_per_beat": 2398
+        }
+      }
+    },
+    {
+      "case": "input:smpte_offset",
+      "fallback_bpm": 100.0,
+      "result": {
+        "content_hash": "",
+        "take": {
+          "length_sec": 0.012499999999999999,
+          "name": "MIDI",
+          "notes": [
+            {
+              "channel": 0,
+              "end_sec": 0.012499999999999999,
+              "muted": false,
+              "note": 60.0,
+              "release_velocity": 0,
+              "start_sec": 0.0,
+              "velocity": 1
+            }
+          ],
+          "pitch_bend_ranges": [
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0,
+            2.0
+          ],
+          "preview": {
+            "channels": 65535,
+            "enabled": true,
+            "gain_db": -12.0,
+            "polyphony": 32,
+            "timbre": "soft_sine"
+          },
+          "source_bpm": 100.0,
+          "ticks_per_beat": 480
+        }
+      }
+    },
+    {
+      "case": "input:truncated",
+      "fallback_bpm": 100.0,
+      "result": {
+        "error": "midi_smf_empty"
+      }
+    }
+  ],
+  "selections": [
+    {
+      "case": "empty",
+      "fallback_bpm": 90.0,
+      "indices": [],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "empty",
+      "fallback_bpm": -1.0,
+      "indices": [],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "empty",
+      "fallback_bpm": 90.0,
+      "indices": [
+        99
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "empty",
+      "fallback_bpm": -1.0,
+      "indices": [
+        99
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "empty",
+      "fallback_bpm": 90.0,
+      "indices": [
+        1,
+        3
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "empty",
+      "fallback_bpm": -1.0,
+      "indices": [
+        1,
+        3
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "empty",
+      "fallback_bpm": 90.0,
+      "indices": [
+        3,
+        1,
+        1
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "empty",
+      "fallback_bpm": -1.0,
+      "indices": [
+        3,
+        1,
+        1
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "empty",
+      "fallback_bpm": 90.0,
+      "indices": [],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "empty",
+      "fallback_bpm": -1.0,
+      "indices": [],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "empty",
+      "fallback_bpm": 90.0,
+      "indices": [
+        0,
+        5
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "empty",
+      "fallback_bpm": -1.0,
+      "indices": [
+        0,
+        5
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "empty",
+      "fallback_bpm": 90.0,
+      "indices": [
+        4
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "empty",
+      "fallback_bpm": -1.0,
+      "indices": [
+        4
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "empty",
+      "fallback_bpm": 90.0,
+      "indices": [
+        8,
+        9
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "empty",
+      "fallback_bpm": -1.0,
+      "indices": [
+        8,
+        9
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "rich",
+      "fallback_bpm": 90.0,
+      "indices": [],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "rich",
+      "fallback_bpm": -1.0,
+      "indices": [],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "rich",
+      "fallback_bpm": 90.0,
+      "indices": [
+        99
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "rich",
+      "fallback_bpm": -1.0,
+      "indices": [
+        99
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "rich",
+      "fallback_bpm": 90.0,
+      "indices": [
+        1,
+        3
+      ],
+      "result": {
+        "hex": "4d546864000000060000000103c04d54726b0000004b00ff51030927c000ff03044d4944490090406450ef52498120c2018120913f5a00d2468120a23c218120f0057e7f0901f75080400050ff010268698240813f7f00b0010500010600ff2f00"
+      }
+    },
+    {
+      "case": "rich",
+      "fallback_bpm": -1.0,
+      "indices": [
+        1,
+        3
+      ],
+      "result": {
+        "hex": "4d546864000000060000000103c04d54726b0000004b00ff51030927c000ff03044d4944490090406450ef52498120c2018120913f5a00d2468120a23c218120f0057e7f0901f75080400050ff010268698240813f7f00b0010500010600ff2f00"
+      }
+    },
+    {
+      "case": "rich",
+      "fallback_bpm": 90.0,
+      "indices": [
+        3,
+        1,
+        1
+      ],
+      "result": {
+        "hex": "4d546864000000060000000103c04d54726b0000004b00ff51030927c000ff03044d4944490090406450ef52498120c2018120913f5a00d2468120a23c218120f0057e7f0901f75080400050ff010268698240813f7f00b0010500010600ff2f00"
+      }
+    },
+    {
+      "case": "rich",
+      "fallback_bpm": -1.0,
+      "indices": [
+        3,
+        1,
+        1
+      ],
+      "result": {
+        "hex": "4d546864000000060000000103c04d54726b0000004b00ff51030927c000ff03044d4944490090406450ef52498120c2018120913f5a00d2468120a23c218120f0057e7f0901f75080400050ff010268698240813f7f00b0010500010600ff2f00"
+      }
+    },
+    {
+      "case": "rich",
+      "fallback_bpm": 90.0,
+      "indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "result": {
+        "hex": "4d546864000000060000000103c04d54726b0000009900ff51030927c000ff03044d49444900903c6400b007648120b3487f8120e00000007f7f5090406450ef52498120c2018120803c00009f3d7f00913f5a00d2468120a23c218120f0057e7f0901f75080400050ff0102686982408f3d4000813f7f00b001050001068310907f64831080450000904564831000648310804600007f000090466483108000008310903b648620803b0000ff2f00"
+      }
+    },
+    {
+      "case": "rich",
+      "fallback_bpm": -1.0,
+      "indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "result": {
+        "hex": "4d546864000000060000000103c04d54726b0000009900ff51030927c000ff03044d49444900903c6400b007648120b3487f8120e00000007f7f5090406450ef52498120c2018120803c00009f3d7f00913f5a00d2468120a23c218120f0057e7f0901f75080400050ff0102686982408f3d4000813f7f00b001050001068310907f64831080450000904564831000648310804600007f000090466483108000008310903b648620803b0000ff2f00"
+      }
+    },
+    {
+      "case": "rich",
+      "fallback_bpm": 90.0,
+      "indices": [
+        0,
+        15
+      ],
+      "result": {
+        "hex": "4d546864000000060000000103c04d54726b0000003900ff51030927c000ff03044d49444900903c6400b007648120b3487f8120e00000007f7f8120ef52498120c2018120803c0000d24600ff2f00"
+      }
+    },
+    {
+      "case": "rich",
+      "fallback_bpm": -1.0,
+      "indices": [
+        0,
+        15
+      ],
+      "result": {
+        "hex": "4d546864000000060000000103c04d54726b0000003900ff51030927c000ff03044d49444900903c6400b007648120b3487f8120e00000007f7f8120ef52498120c2018120803c0000d24600ff2f00"
+      }
+    },
+    {
+      "case": "rich",
+      "fallback_bpm": 90.0,
+      "indices": [
+        4
+      ],
+      "result": {
+        "hex": "4d546864000000060000000103c04d54726b0000001a00ff51030927c000ff03044d49444900b0010500010600ff2f00"
+      }
+    },
+    {
+      "case": "rich",
+      "fallback_bpm": -1.0,
+      "indices": [
+        4
+      ],
+      "result": {
+        "hex": "4d546864000000060000000103c04d54726b0000001a00ff51030927c000ff03044d49444900b0010500010600ff2f00"
+      }
+    },
+    {
+      "case": "rich",
+      "fallback_bpm": 90.0,
+      "indices": [
+        8,
+        9
+      ],
+      "result": {
+        "hex": "4d546864000000060000000103c04d54726b0000002600ff51030927c000ff03044d4944490090006486208000008310903b648620803b0000ff2f00"
+      }
+    },
+    {
+      "case": "rich",
+      "fallback_bpm": -1.0,
+      "indices": [
+        8,
+        9
+      ],
+      "result": {
+        "hex": "4d546864000000060000000103c04d54726b0000002600ff51030927c000ff03044d4944490090006486208000008310903b648620803b0000ff2f00"
+      }
+    },
+    {
+      "case": "running_status",
+      "fallback_bpm": 90.0,
+      "indices": [],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "running_status",
+      "fallback_bpm": -1.0,
+      "indices": [],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "running_status",
+      "fallback_bpm": 90.0,
+      "indices": [
+        99
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "running_status",
+      "fallback_bpm": -1.0,
+      "indices": [
+        99
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "running_status",
+      "fallback_bpm": 90.0,
+      "indices": [
+        1,
+        3
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000002300ff510307a12000ff03044d494449009040646080400000903c6460803c0000ff2f00"
+      }
+    },
+    {
+      "case": "running_status",
+      "fallback_bpm": -1.0,
+      "indices": [
+        1,
+        3
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000002300ff510307a12000ff03044d494449009040646080400000903c6460803c0000ff2f00"
+      }
+    },
+    {
+      "case": "running_status",
+      "fallback_bpm": 90.0,
+      "indices": [
+        3,
+        1,
+        1
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000002300ff510307a12000ff03044d494449009040646080400000903c6460803c0000ff2f00"
+      }
+    },
+    {
+      "case": "running_status",
+      "fallback_bpm": -1.0,
+      "indices": [
+        3,
+        1,
+        1
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000002300ff510307a12000ff03044d494449009040646080400000903c6460803c0000ff2f00"
+      }
+    },
+    {
+      "case": "running_status",
+      "fallback_bpm": 90.0,
+      "indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000003e00ff510307a12000ff03044d49444900903c6400406400436460803c0000400000430000903c640048643099320030803c00008932006080480000ff2f00"
+      }
+    },
+    {
+      "case": "running_status",
+      "fallback_bpm": -1.0,
+      "indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000003e00ff510307a12000ff03044d49444900903c6400406400436460803c0000400000430000903c640048643099320030803c00008932006080480000ff2f00"
+      }
+    },
+    {
+      "case": "running_status",
+      "fallback_bpm": 90.0,
+      "indices": [
+        0,
+        11
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000001b00ff510307a12000ff03044d49444900903c6460803c0000ff2f00"
+      }
+    },
+    {
+      "case": "running_status",
+      "fallback_bpm": -1.0,
+      "indices": [
+        0,
+        11
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000001b00ff510307a12000ff03044d49444900903c6460803c0000ff2f00"
+      }
+    },
+    {
+      "case": "running_status",
+      "fallback_bpm": 90.0,
+      "indices": [
+        4
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000001c00ff510307a12000ff03044d49444900904864814080480000ff2f00"
+      }
+    },
+    {
+      "case": "running_status",
+      "fallback_bpm": -1.0,
+      "indices": [
+        4
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000001c00ff510307a12000ff03044d49444900904864814080480000ff2f00"
+      }
+    },
+    {
+      "case": "running_status",
+      "fallback_bpm": 90.0,
+      "indices": [
+        8,
+        9
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "running_status",
+      "fallback_bpm": -1.0,
+      "indices": [
+        8,
+        9
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "nan_start",
+      "fallback_bpm": 90.0,
+      "indices": [],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "nan_start",
+      "fallback_bpm": -1.0,
+      "indices": [],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "nan_start",
+      "fallback_bpm": 90.0,
+      "indices": [
+        99
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "nan_start",
+      "fallback_bpm": -1.0,
+      "indices": [
+        99
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "nan_start",
+      "fallback_bpm": 90.0,
+      "indices": [
+        1,
+        3
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000001c00ff510307a12000ff03044d49444900903e648360803e0000ff2f00"
+      }
+    },
+    {
+      "case": "nan_start",
+      "fallback_bpm": -1.0,
+      "indices": [
+        1,
+        3
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000001c00ff510307a12000ff03044d49444900903e648360803e0000ff2f00"
+      }
+    },
+    {
+      "case": "nan_start",
+      "fallback_bpm": 90.0,
+      "indices": [
+        3,
+        1,
+        1
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000001c00ff510307a12000ff03044d49444900903e648360803e0000ff2f00"
+      }
+    },
+    {
+      "case": "nan_start",
+      "fallback_bpm": -1.0,
+      "indices": [
+        3,
+        1,
+        1
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000001c00ff510307a12000ff03044d49444900903e648360803e0000ff2f00"
+      }
+    },
+    {
+      "case": "nan_start",
+      "fallback_bpm": 90.0,
+      "indices": [
+        0,
+        1
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000002200ff510307a12000ff03044d49444900903c64003e648360803c00003e0000ff2f00"
+      }
+    },
+    {
+      "case": "nan_start",
+      "fallback_bpm": -1.0,
+      "indices": [
+        0,
+        1
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000002200ff510307a12000ff03044d49444900903c64003e648360803c00003e0000ff2f00"
+      }
+    },
+    {
+      "case": "nan_start",
+      "fallback_bpm": 90.0,
+      "indices": [
+        0,
+        7
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000001c00ff510307a12000ff03044d49444900903c648740803c0000ff2f00"
+      }
+    },
+    {
+      "case": "nan_start",
+      "fallback_bpm": -1.0,
+      "indices": [
+        0,
+        7
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000001c00ff510307a12000ff03044d49444900903c648740803c0000ff2f00"
+      }
+    },
+    {
+      "case": "nan_start",
+      "fallback_bpm": 90.0,
+      "indices": [
+        4
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "nan_start",
+      "fallback_bpm": -1.0,
+      "indices": [
+        4
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "nan_start",
+      "fallback_bpm": 90.0,
+      "indices": [
+        8,
+        9
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "nan_start",
+      "fallback_bpm": -1.0,
+      "indices": [
+        8,
+        9
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "inf_bpm_notes",
+      "fallback_bpm": 90.0,
+      "indices": [],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "inf_bpm_notes",
+      "fallback_bpm": -1.0,
+      "indices": [],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "inf_bpm_notes",
+      "fallback_bpm": 90.0,
+      "indices": [
+        99
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "inf_bpm_notes",
+      "fallback_bpm": -1.0,
+      "indices": [
+        99
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "inf_bpm_notes",
+      "fallback_bpm": 90.0,
+      "indices": [
+        1,
+        3
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000001c00ff510307a12000ff03044d49444900903e648360803e0000ff2f00"
+      }
+    },
+    {
+      "case": "inf_bpm_notes",
+      "fallback_bpm": -1.0,
+      "indices": [
+        1,
+        3
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000001c00ff510307a12000ff03044d49444900903e648360803e0000ff2f00"
+      }
+    },
+    {
+      "case": "inf_bpm_notes",
+      "fallback_bpm": 90.0,
+      "indices": [
+        3,
+        1,
+        1
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000001c00ff510307a12000ff03044d49444900903e648360803e0000ff2f00"
+      }
+    },
+    {
+      "case": "inf_bpm_notes",
+      "fallback_bpm": -1.0,
+      "indices": [
+        3,
+        1,
+        1
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000001c00ff510307a12000ff03044d49444900903e648360803e0000ff2f00"
+      }
+    },
+    {
+      "case": "inf_bpm_notes",
+      "fallback_bpm": 90.0,
+      "indices": [
+        0,
+        1
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000002600ff510307a12000ff03044d49444900903c648360803c008360903e648360803e0000ff2f00"
+      }
+    },
+    {
+      "case": "inf_bpm_notes",
+      "fallback_bpm": -1.0,
+      "indices": [
+        0,
+        1
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000002600ff510307a12000ff03044d49444900903c648360803c008360903e648360803e0000ff2f00"
+      }
+    },
+    {
+      "case": "inf_bpm_notes",
+      "fallback_bpm": 90.0,
+      "indices": [
+        0,
+        7
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000001c00ff510307a12000ff03044d49444900903c648360803c0000ff2f00"
+      }
+    },
+    {
+      "case": "inf_bpm_notes",
+      "fallback_bpm": -1.0,
+      "indices": [
+        0,
+        7
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000001c00ff510307a12000ff03044d49444900903c648360803c0000ff2f00"
+      }
+    },
+    {
+      "case": "inf_bpm_notes",
+      "fallback_bpm": 90.0,
+      "indices": [
+        4
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "inf_bpm_notes",
+      "fallback_bpm": -1.0,
+      "indices": [
+        4
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "inf_bpm_notes",
+      "fallback_bpm": 90.0,
+      "indices": [
+        8,
+        9
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "inf_bpm_notes",
+      "fallback_bpm": -1.0,
+      "indices": [
+        8,
+        9
+      ],
+      "result": {
+        "error": "midi_selection_empty"
+      }
+    },
+    {
+      "case": "zero_bpm",
+      "fallback_bpm": 75.0,
+      "indices": [
+        0
+      ],
+      "result": {
+        "hex": "4d546864000000060000000101e04d54726b0000001c00ff51030c350000ff03044d49444900903c648458803c0000ff2f00"
+      }
+    }
+  ]
+}

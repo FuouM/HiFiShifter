@@ -1656,3 +1656,6 @@ pub(super) fn replace_midi_clip_data(
 
     payload
 }
+
+#[cfg(test)]
+mod ts_port;

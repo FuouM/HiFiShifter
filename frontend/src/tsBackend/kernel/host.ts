@@ -4,7 +4,8 @@
  * backend receives a `HostFs` instead (Tauri, browser or in-memory for tests).
  */
 
-import type { AudioHeader } from "./wavHeader.ts";
+import type { ReadAudioWindows } from "./stereoDetect.ts";
+import type { AudioHeader, WavInfo } from "./wavHeader.ts";
 
 export type PathFlavor = "posix" | "windows";
 
@@ -12,6 +13,22 @@ export interface FileStat {
     size: number;
     /** Modification time, whole Unix seconds. */
     mtimeSec: number | null;
+}
+
+/** One entry of `std::fs::read_dir` (`file_type()` of the entry, links not followed). */
+export interface DirEntry {
+    name: string;
+    isDir: boolean;
+    isFile: boolean;
+    /**
+     * `folder_scan::is_hidden_entry` beyond the leading dot: the Windows hidden or system
+     * attribute (`true` = always hide, as for system files). Absent: the dot rule alone.
+     */
+    hidden?: boolean;
+    /** `metadata.len()`, when the host read the metadata. */
+    size?: number;
+    /** Modification time in Unix seconds with the fraction (`as_secs_f64`). */
+    modifiedSec?: number;
 }
 
 export interface HostFs {
@@ -28,10 +45,28 @@ export interface HostFs {
      * (no decode); `null` when the file can't be probed.
      */
     audioHeader?(path: string): Promise<AudioHeader | null>;
+    /**
+     * `try_read_wav_info`: the header and a `previewPoints`-peak waveform preview (hound for
+     * `.wav`, else the media probe); `null` when the file can't be read.
+     */
+    audioInfo?(path: string, previewPoints: number): Promise<WavInfo | null>;
+    /**
+     * `media::visit_media_audio_windows{,_by_seek}`: decoded PCM windows of a non-WAV
+     * container, for fake-stereo detection (`stereoDetect.ts`). Without it such sources stay
+     * undecided.
+     */
+    readAudioWindows?: ReadAudioWindows;
     /** Channel count from the audio header (`try_read_audio_header_only`), if known. */
     audioChannels?(path: string): Promise<number | null>;
     /** `app_paths::remap_legacy_app_path`: an old app-data path moved by a layout migration. */
     remapLegacyAppPath?(path: string): Promise<string | null>;
+    /** `std::fs::read_dir`: the entries of a directory, `null` when it can't be listed. */
+    readDir?(path: string): Promise<DirEntry[] | null>;
+    /**
+     * `Path::canonicalize`: the one spelling of a directory (links resolved), `null` when it
+     * can't be resolved. Absent: paths are taken as they are (no links to loop through).
+     */
+    canonicalize?(path: string): Promise<string | null>;
 }
 
 /** What saving needs on top of reading: whole files in and out. */
@@ -41,6 +76,10 @@ export interface HostFsWrite {
      * kernel writes a `.tmp_save` file, syncs it and renames it over the target).
      */
     writeFileAtomic(path: string, bytes: Uint8Array): Promise<void>;
+    /** `std::fs::create_dir_all`; rejects when the directory can't be made. */
+    createDirAll?(path: string): Promise<void>;
+    /** `std::fs::remove_file`; rejects when the file can't be removed. */
+    deleteFile?(path: string): Promise<void>;
 }
 
 /** The whole file, or `null` when it can't be read. */
@@ -134,6 +173,21 @@ export class PathOps {
             return child;
         if (base === "") return child;
         return this.isSep(base[base.length - 1]) ? `${base}${child}` : `${base}${this.sep}${child}`;
+    }
+
+    /** `Path::file_name`: the last normal component (`null` for `..`, a root or prefix). */
+    fileName(p: string): string | null {
+        const comps = this.components(p);
+        const name = comps[comps.length - 1];
+        if (
+            name === undefined ||
+            name === this.sep ||
+            name === "." ||
+            name === ".." ||
+            name === this.prefix(p)
+        )
+            return null;
+        return name;
     }
 
     /** `Path::file_stem`. */

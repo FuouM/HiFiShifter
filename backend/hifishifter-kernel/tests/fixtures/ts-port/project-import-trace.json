@@ -1,0 +1,902 @@
+{
+  "script": [
+    {
+      "name": "base.json",
+      "op": "write",
+      "patch": {
+        "tracks": {
+          "pitch_analysis_algo": "none"
+        }
+      }
+    },
+    {
+      "name": "notes.json",
+      "op": "write",
+      "patch": {
+        "name": "",
+        "notes_markdown": "Imported notes\nsecond line",
+        "tracks": {
+          "pitch_analysis_algo": "none"
+        }
+      }
+    },
+    {
+      "name": "empty.json",
+      "op": "write",
+      "patch": {
+        "name": "Blank",
+        "notes_markdown": "Only notes",
+        "timeline": {
+          "clips": [],
+          "params_by_root_track": {},
+          "tracks": []
+        },
+        "tracks": {
+          "pitch_analysis_algo": "none"
+        }
+      }
+    },
+    {
+      "name": "quiet.json",
+      "op": "write",
+      "patch": {
+        "timeline": {
+          "clips": [],
+          "params_by_root_track": {},
+          "tracks": []
+        },
+        "tracks": {
+          "pitch_analysis_algo": "none"
+        }
+      }
+    },
+    {
+      "name": "v3.json",
+      "op": "write",
+      "patch": {
+        "name": "Old",
+        "tracks": {
+          "pitch_analysis_algo": "none"
+        },
+        "version": 3
+      }
+    },
+    {
+      "name": "garbage.json",
+      "op": "write",
+      "text": "not a project"
+    },
+    {
+      "op": "import",
+      "path": "<files>/base.json",
+      "place": null,
+      "tempo": null
+    },
+    {
+      "op": "clean"
+    },
+    {
+      "op": "clear_tempo"
+    },
+    {
+      "op": "import",
+      "path": "<files>/notes.json",
+      "place": false,
+      "tempo": null
+    },
+    {
+      "op": "import",
+      "path": "<files>/notes.json",
+      "place": null,
+      "tempo": true
+    },
+    {
+      "op": "clear_tempo"
+    },
+    {
+      "op": "import",
+      "path": "<files>/base.json",
+      "place": null,
+      "tempo": false
+    },
+    {
+      "op": "playhead",
+      "sec": 12.5
+    },
+    {
+      "op": "import",
+      "path": "<files>/base.json",
+      "place": true,
+      "tempo": true
+    },
+    {
+      "op": "clean"
+    },
+    {
+      "op": "import",
+      "path": "<files>/empty.json",
+      "place": null,
+      "tempo": null
+    },
+    {
+      "op": "clean"
+    },
+    {
+      "op": "import",
+      "path": "<files>/quiet.json",
+      "place": true,
+      "tempo": null
+    },
+    {
+      "op": "clear_tempo"
+    },
+    {
+      "op": "import",
+      "path": "<files>/v3.json",
+      "place": null,
+      "tempo": null
+    },
+    {
+      "op": "import",
+      "path": "<files>/garbage.json",
+      "place": null,
+      "tempo": null
+    },
+    {
+      "op": "import",
+      "path": "<files>/missing.json",
+      "place": null,
+      "tempo": null
+    }
+  ],
+  "trace": [
+    {
+      "result": {
+        "history": 0,
+        "label": null,
+        "notes": "",
+        "project": "Untitled 4/4 dirty=false",
+        "result": null
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": {
+        "bpm": 128.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 loop=false",
+          "clip_bend on track_ref 'bend' at 4 len 2 loop=false",
+          "clip_follow on track_vox 'follow' at 6 len 1 loop=false",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 loop=false",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 loop=true",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 loop=false"
+        ],
+        "tempo_points": 2,
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track_ref 'Ref' parent= order=2"
+        ]
+      }
+    },
+    {
+      "result": {
+        "history": 0,
+        "label": null,
+        "notes": "",
+        "project": "Untitled 4/4 dirty=false",
+        "result": null
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 0,
+        "label": null,
+        "notes": "",
+        "project": "Untitled 4/4 dirty=false",
+        "result": null
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 0,
+        "label": null,
+        "notes": "",
+        "project": "Untitled 4/4 dirty=false",
+        "result": null
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 0,
+        "label": null,
+        "notes": "",
+        "project": "Untitled 4/4 dirty=false",
+        "result": null
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 0,
+        "label": null,
+        "notes": "",
+        "project": "Untitled 4/4 dirty=false",
+        "result": null
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 2,
+        "label": "import_project",
+        "notes": "",
+        "project": "Untitled 4/4 dirty=true",
+        "result": {
+          "bpm": 128.0,
+          "importedClipCount": 5,
+          "importedTrackCount": 4,
+          "missing_files": [
+            "<fixtures>/ts-port/project-import/files/hfs-fixture-media/a.wav",
+            "<fixtures>/ts-port/project-import/files/hfs-fixture-media/b.wav",
+            "<fixtures>/ts-port/project-import/files/hfs-fixture-media/loop.wav",
+            "<fixtures>/ts-port/project-import/files/media/c.wav"
+          ],
+          "ok": true,
+          "revision": 2,
+          "sourceProject": "v4-midi-legacy",
+          "tempoMapImported": false,
+          "tempoMapSkipped": true
+        }
+      },
+      "state_blake3": "60414f3b34b9e6fdb6408d01cf0fe2a90b8f965c647be71548b015414a05262b",
+      "summary": {
+        "bpm": 128.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 loop=false",
+          "clip_bend on track_ref 'bend' at 4 len 2 loop=false",
+          "clip_follow on track_vox 'follow' at 6 len 1 loop=false",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 loop=false",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 loop=true",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 loop=false",
+          "clip#1 on track#4 'melody.mid' at 0 len 4 loop=false",
+          "clip#2 on track#4 'bend' at 4 len 2 loop=false",
+          "clip#3 on track#2 'follow' at 6 len 1 loop=false",
+          "clip#4 on track#2 'vox.wav' at 1 len 3 loop=false",
+          "clip#5 on track#3 'loop.wav' at 0 len 8 loop=true"
+        ],
+        "tempo_points": 2,
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track_ref 'Ref' parent= order=2",
+          "track#1 'Bus' parent= order=3",
+          "track#2 'Vox' parent=track#1 order=0",
+          "track#3 'Vox 2' parent=track#1 order=1",
+          "track#4 'Ref' parent= order=4"
+        ]
+      }
+    },
+    {
+      "result": {
+        "history": 2,
+        "label": "import_project",
+        "notes": "",
+        "project": "Untitled 4/4 dirty=false",
+        "result": null
+      },
+      "state_blake3": "60414f3b34b9e6fdb6408d01cf0fe2a90b8f965c647be71548b015414a05262b",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 2,
+        "label": "import_project",
+        "notes": "",
+        "project": "Untitled 4/4 dirty=false",
+        "result": null
+      },
+      "state_blake3": "5e4d254bcbd159873ad9425319fee6b08a75922260933edcef536a8c6c8cd7d9",
+      "summary": {
+        "bpm": 128.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 loop=false",
+          "clip_bend on track_ref 'bend' at 4 len 2 loop=false",
+          "clip_follow on track_vox 'follow' at 6 len 1 loop=false",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 loop=false",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 loop=true",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 loop=false",
+          "clip#1 on track#4 'melody.mid' at 0 len 4 loop=false",
+          "clip#2 on track#4 'bend' at 4 len 2 loop=false",
+          "clip#3 on track#2 'follow' at 6 len 1 loop=false",
+          "clip#4 on track#2 'vox.wav' at 1 len 3 loop=false",
+          "clip#5 on track#3 'loop.wav' at 0 len 8 loop=true"
+        ],
+        "tempo_points": null,
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track_ref 'Ref' parent= order=2",
+          "track#1 'Bus' parent= order=3",
+          "track#2 'Vox' parent=track#1 order=0",
+          "track#3 'Vox 2' parent=track#1 order=1",
+          "track#4 'Ref' parent= order=4"
+        ]
+      }
+    },
+    {
+      "result": {
+        "history": 3,
+        "label": "import_project",
+        "notes": "Imported notes\nsecond line",
+        "project": "Untitled 4/8 dirty=true",
+        "result": {
+          "bpm": 128.0,
+          "importedClipCount": 5,
+          "importedTrackCount": 4,
+          "missing_files": [
+            "<fixtures>/ts-port/project-import/files/hfs-fixture-media/a.wav",
+            "<fixtures>/ts-port/project-import/files/hfs-fixture-media/b.wav",
+            "<fixtures>/ts-port/project-import/files/hfs-fixture-media/loop.wav",
+            "<fixtures>/ts-port/project-import/files/media/c.wav"
+          ],
+          "ok": true,
+          "revision": 4,
+          "sourceProject": "notes",
+          "tempoMapImported": true,
+          "tempoMapSkipped": false
+        }
+      },
+      "state_blake3": "46cef96378206aab267ce31d6f91dd0bb72c8d4c5d56ea4e21443c40f44b2acd",
+      "summary": {
+        "bpm": 128.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 loop=false",
+          "clip_bend on track_ref 'bend' at 4 len 2 loop=false",
+          "clip_follow on track_vox 'follow' at 6 len 1 loop=false",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 loop=false",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 loop=true",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 loop=false",
+          "clip#1 on track#4 'melody.mid' at 0 len 4 loop=false",
+          "clip#2 on track#4 'bend' at 4 len 2 loop=false",
+          "clip#3 on track#2 'follow' at 6 len 1 loop=false",
+          "clip#4 on track#2 'vox.wav' at 1 len 3 loop=false",
+          "clip#5 on track#3 'loop.wav' at 0 len 8 loop=true",
+          "clip#6 on track#8 'melody.mid' at 0 len 4 loop=false",
+          "clip#7 on track#8 'bend' at 4 len 2 loop=false",
+          "clip#8 on track#6 'follow' at 6 len 1 loop=false",
+          "clip#9 on track#6 'vox.wav' at 1 len 3 loop=false",
+          "clip#10 on track#7 'loop.wav' at 0 len 8 loop=true"
+        ],
+        "tempo_points": 3,
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track_ref 'Ref' parent= order=2",
+          "track#1 'Bus' parent= order=3",
+          "track#2 'Vox' parent=track#1 order=0",
+          "track#3 'Vox 2' parent=track#1 order=1",
+          "track#4 'Ref' parent= order=4",
+          "track#5 'Bus' parent= order=5",
+          "track#6 'Vox' parent=track#5 order=0",
+          "track#7 'Vox 2' parent=track#5 order=1",
+          "track#8 'Ref' parent= order=6"
+        ]
+      }
+    },
+    {
+      "result": {
+        "history": 4,
+        "label": "import_project",
+        "notes": "Imported notes\nsecond line\n\n## Imported — notes\n\nImported notes\nsecond line",
+        "project": "Untitled 4/8 dirty=true",
+        "result": {
+          "bpm": 128.0,
+          "importedClipCount": 5,
+          "importedTrackCount": 4,
+          "missing_files": [
+            "<fixtures>/ts-port/project-import/files/hfs-fixture-media/a.wav",
+            "<fixtures>/ts-port/project-import/files/hfs-fixture-media/b.wav",
+            "<fixtures>/ts-port/project-import/files/hfs-fixture-media/loop.wav",
+            "<fixtures>/ts-port/project-import/files/media/c.wav"
+          ],
+          "ok": true,
+          "revision": 6,
+          "sourceProject": "notes",
+          "tempoMapImported": false,
+          "tempoMapSkipped": true
+        }
+      },
+      "state_blake3": "8dc73d3c0195a82396cdd750377db4349650b9b17ccbfe39e966af238374e930",
+      "summary": {
+        "bpm": 128.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 loop=false",
+          "clip_bend on track_ref 'bend' at 4 len 2 loop=false",
+          "clip_follow on track_vox 'follow' at 6 len 1 loop=false",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 loop=false",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 loop=true",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 loop=false",
+          "clip#1 on track#4 'melody.mid' at 0 len 4 loop=false",
+          "clip#2 on track#4 'bend' at 4 len 2 loop=false",
+          "clip#3 on track#2 'follow' at 6 len 1 loop=false",
+          "clip#4 on track#2 'vox.wav' at 1 len 3 loop=false",
+          "clip#5 on track#3 'loop.wav' at 0 len 8 loop=true",
+          "clip#6 on track#8 'melody.mid' at 0 len 4 loop=false",
+          "clip#7 on track#8 'bend' at 4 len 2 loop=false",
+          "clip#8 on track#6 'follow' at 6 len 1 loop=false",
+          "clip#9 on track#6 'vox.wav' at 1 len 3 loop=false",
+          "clip#10 on track#7 'loop.wav' at 0 len 8 loop=true",
+          "clip#11 on track#12 'melody.mid' at 0 len 4 loop=false",
+          "clip#12 on track#12 'bend' at 4 len 2 loop=false",
+          "clip#13 on track#10 'follow' at 6 len 1 loop=false",
+          "clip#14 on track#10 'vox.wav' at 1 len 3 loop=false",
+          "clip#15 on track#11 'loop.wav' at 0 len 8 loop=true"
+        ],
+        "tempo_points": 3,
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track_ref 'Ref' parent= order=2",
+          "track#1 'Bus' parent= order=3",
+          "track#2 'Vox' parent=track#1 order=0",
+          "track#3 'Vox 2' parent=track#1 order=1",
+          "track#4 'Ref' parent= order=4",
+          "track#5 'Bus' parent= order=5",
+          "track#6 'Vox' parent=track#5 order=0",
+          "track#7 'Vox 2' parent=track#5 order=1",
+          "track#8 'Ref' parent= order=6",
+          "track#9 'Bus' parent= order=7",
+          "track#10 'Vox' parent=track#9 order=0",
+          "track#11 'Vox 2' parent=track#9 order=1",
+          "track#12 'Ref' parent= order=8"
+        ]
+      }
+    },
+    {
+      "result": {
+        "history": 4,
+        "label": "import_project",
+        "notes": "Imported notes\nsecond line\n\n## Imported — notes\n\nImported notes\nsecond line",
+        "project": "Untitled 4/8 dirty=true",
+        "result": null
+      },
+      "state_blake3": "812f9e970e03171627f684b92e7d844a941dd15ef4fb30bdb79c365cc1a1cf5e",
+      "summary": {
+        "bpm": 128.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 loop=false",
+          "clip_bend on track_ref 'bend' at 4 len 2 loop=false",
+          "clip_follow on track_vox 'follow' at 6 len 1 loop=false",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 loop=false",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 loop=true",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 loop=false",
+          "clip#1 on track#4 'melody.mid' at 0 len 4 loop=false",
+          "clip#2 on track#4 'bend' at 4 len 2 loop=false",
+          "clip#3 on track#2 'follow' at 6 len 1 loop=false",
+          "clip#4 on track#2 'vox.wav' at 1 len 3 loop=false",
+          "clip#5 on track#3 'loop.wav' at 0 len 8 loop=true",
+          "clip#6 on track#8 'melody.mid' at 0 len 4 loop=false",
+          "clip#7 on track#8 'bend' at 4 len 2 loop=false",
+          "clip#8 on track#6 'follow' at 6 len 1 loop=false",
+          "clip#9 on track#6 'vox.wav' at 1 len 3 loop=false",
+          "clip#10 on track#7 'loop.wav' at 0 len 8 loop=true",
+          "clip#11 on track#12 'melody.mid' at 0 len 4 loop=false",
+          "clip#12 on track#12 'bend' at 4 len 2 loop=false",
+          "clip#13 on track#10 'follow' at 6 len 1 loop=false",
+          "clip#14 on track#10 'vox.wav' at 1 len 3 loop=false",
+          "clip#15 on track#11 'loop.wav' at 0 len 8 loop=true"
+        ],
+        "tempo_points": null,
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track_ref 'Ref' parent= order=2",
+          "track#1 'Bus' parent= order=3",
+          "track#2 'Vox' parent=track#1 order=0",
+          "track#3 'Vox 2' parent=track#1 order=1",
+          "track#4 'Ref' parent= order=4",
+          "track#5 'Bus' parent= order=5",
+          "track#6 'Vox' parent=track#5 order=0",
+          "track#7 'Vox 2' parent=track#5 order=1",
+          "track#8 'Ref' parent= order=6",
+          "track#9 'Bus' parent= order=7",
+          "track#10 'Vox' parent=track#9 order=0",
+          "track#11 'Vox 2' parent=track#9 order=1",
+          "track#12 'Ref' parent= order=8"
+        ]
+      }
+    },
+    {
+      "result": {
+        "history": 5,
+        "label": "import_project",
+        "notes": "Imported notes\nsecond line\n\n## Imported — notes\n\nImported notes\nsecond line",
+        "project": "Untitled 4/8 dirty=true",
+        "result": {
+          "bpm": 128.0,
+          "importedClipCount": 5,
+          "importedTrackCount": 4,
+          "missing_files": [
+            "<fixtures>/ts-port/project-import/files/hfs-fixture-media/a.wav",
+            "<fixtures>/ts-port/project-import/files/hfs-fixture-media/b.wav",
+            "<fixtures>/ts-port/project-import/files/hfs-fixture-media/loop.wav",
+            "<fixtures>/ts-port/project-import/files/media/c.wav"
+          ],
+          "ok": true,
+          "revision": 8,
+          "sourceProject": "v4-midi-legacy",
+          "tempoMapImported": false,
+          "tempoMapSkipped": true
+        }
+      },
+      "state_blake3": "847a9b7080a42039e6c9fceb76533a02df5d1e2c2f914909445e338c9f6e4bd5",
+      "summary": {
+        "bpm": 128.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 loop=false",
+          "clip_bend on track_ref 'bend' at 4 len 2 loop=false",
+          "clip_follow on track_vox 'follow' at 6 len 1 loop=false",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 loop=false",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 loop=true",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 loop=false",
+          "clip#1 on track#4 'melody.mid' at 0 len 4 loop=false",
+          "clip#2 on track#4 'bend' at 4 len 2 loop=false",
+          "clip#3 on track#2 'follow' at 6 len 1 loop=false",
+          "clip#4 on track#2 'vox.wav' at 1 len 3 loop=false",
+          "clip#5 on track#3 'loop.wav' at 0 len 8 loop=true",
+          "clip#6 on track#8 'melody.mid' at 0 len 4 loop=false",
+          "clip#7 on track#8 'bend' at 4 len 2 loop=false",
+          "clip#8 on track#6 'follow' at 6 len 1 loop=false",
+          "clip#9 on track#6 'vox.wav' at 1 len 3 loop=false",
+          "clip#10 on track#7 'loop.wav' at 0 len 8 loop=true",
+          "clip#11 on track#12 'melody.mid' at 0 len 4 loop=false",
+          "clip#12 on track#12 'bend' at 4 len 2 loop=false",
+          "clip#13 on track#10 'follow' at 6 len 1 loop=false",
+          "clip#14 on track#10 'vox.wav' at 1 len 3 loop=false",
+          "clip#15 on track#11 'loop.wav' at 0 len 8 loop=true",
+          "clip#16 on track#16 'melody.mid' at 0 len 4 loop=false",
+          "clip#17 on track#16 'bend' at 4 len 2 loop=false",
+          "clip#18 on track#14 'follow' at 6 len 1 loop=false",
+          "clip#19 on track#14 'vox.wav' at 1 len 3 loop=false",
+          "clip#20 on track#15 'loop.wav' at 0 len 8 loop=true"
+        ],
+        "tempo_points": null,
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track_ref 'Ref' parent= order=2",
+          "track#1 'Bus' parent= order=3",
+          "track#2 'Vox' parent=track#1 order=0",
+          "track#3 'Vox 2' parent=track#1 order=1",
+          "track#4 'Ref' parent= order=4",
+          "track#5 'Bus' parent= order=5",
+          "track#6 'Vox' parent=track#5 order=0",
+          "track#7 'Vox 2' parent=track#5 order=1",
+          "track#8 'Ref' parent= order=6",
+          "track#9 'Bus' parent= order=7",
+          "track#10 'Vox' parent=track#9 order=0",
+          "track#11 'Vox 2' parent=track#9 order=1",
+          "track#12 'Ref' parent= order=8",
+          "track#13 'Bus' parent= order=9",
+          "track#14 'Vox' parent=track#13 order=0",
+          "track#15 'Vox 2' parent=track#13 order=1",
+          "track#16 'Ref' parent= order=10"
+        ]
+      }
+    },
+    {
+      "result": {
+        "history": 5,
+        "label": "import_project",
+        "notes": "Imported notes\nsecond line\n\n## Imported — notes\n\nImported notes\nsecond line",
+        "project": "Untitled 4/8 dirty=true",
+        "result": null
+      },
+      "state_blake3": "e7ea4a033d827a5f1553ec3f0569cb92f767d0d63149b9f0d9c481820199c9a7",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 6,
+        "label": "import_project",
+        "notes": "Imported notes\nsecond line\n\n## Imported — notes\n\nImported notes\nsecond line",
+        "project": "Untitled 4/8 dirty=true",
+        "result": {
+          "bpm": 128.0,
+          "importedClipCount": 5,
+          "importedTrackCount": 4,
+          "missing_files": [
+            "<fixtures>/ts-port/project-import/files/hfs-fixture-media/a.wav",
+            "<fixtures>/ts-port/project-import/files/hfs-fixture-media/b.wav",
+            "<fixtures>/ts-port/project-import/files/hfs-fixture-media/loop.wav",
+            "<fixtures>/ts-port/project-import/files/media/c.wav"
+          ],
+          "ok": true,
+          "revision": 10,
+          "sourceProject": "v4-midi-legacy",
+          "tempoMapImported": false,
+          "tempoMapSkipped": true
+        }
+      },
+      "state_blake3": "7f0fa781d3390a7a8542e88e8f1a2ee6b17fd4c1bcb425e28aefdca32ed51c70",
+      "summary": {
+        "bpm": 128.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 loop=false",
+          "clip_bend on track_ref 'bend' at 4 len 2 loop=false",
+          "clip_follow on track_vox 'follow' at 6 len 1 loop=false",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 loop=false",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 loop=true",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 loop=false",
+          "clip#1 on track#4 'melody.mid' at 0 len 4 loop=false",
+          "clip#2 on track#4 'bend' at 4 len 2 loop=false",
+          "clip#3 on track#2 'follow' at 6 len 1 loop=false",
+          "clip#4 on track#2 'vox.wav' at 1 len 3 loop=false",
+          "clip#5 on track#3 'loop.wav' at 0 len 8 loop=true",
+          "clip#6 on track#8 'melody.mid' at 0 len 4 loop=false",
+          "clip#7 on track#8 'bend' at 4 len 2 loop=false",
+          "clip#8 on track#6 'follow' at 6 len 1 loop=false",
+          "clip#9 on track#6 'vox.wav' at 1 len 3 loop=false",
+          "clip#10 on track#7 'loop.wav' at 0 len 8 loop=true",
+          "clip#11 on track#12 'melody.mid' at 0 len 4 loop=false",
+          "clip#12 on track#12 'bend' at 4 len 2 loop=false",
+          "clip#13 on track#10 'follow' at 6 len 1 loop=false",
+          "clip#14 on track#10 'vox.wav' at 1 len 3 loop=false",
+          "clip#15 on track#11 'loop.wav' at 0 len 8 loop=true",
+          "clip#16 on track#16 'melody.mid' at 0 len 4 loop=false",
+          "clip#17 on track#16 'bend' at 4 len 2 loop=false",
+          "clip#18 on track#14 'follow' at 6 len 1 loop=false",
+          "clip#19 on track#14 'vox.wav' at 1 len 3 loop=false",
+          "clip#20 on track#15 'loop.wav' at 0 len 8 loop=true",
+          "clip#21 on track#20 'melody.mid' at 12.5 len 4 loop=false",
+          "clip#22 on track#20 'bend' at 16.5 len 2 loop=false",
+          "clip#23 on track#18 'follow' at 18.5 len 1 loop=false",
+          "clip#24 on track#18 'vox.wav' at 13.5 len 3 loop=false",
+          "clip#25 on track#19 'loop.wav' at 12.5 len 8 loop=true"
+        ],
+        "tempo_points": null,
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track_ref 'Ref' parent= order=2",
+          "track#1 'Bus' parent= order=3",
+          "track#2 'Vox' parent=track#1 order=0",
+          "track#3 'Vox 2' parent=track#1 order=1",
+          "track#4 'Ref' parent= order=4",
+          "track#5 'Bus' parent= order=5",
+          "track#6 'Vox' parent=track#5 order=0",
+          "track#7 'Vox 2' parent=track#5 order=1",
+          "track#8 'Ref' parent= order=6",
+          "track#9 'Bus' parent= order=7",
+          "track#10 'Vox' parent=track#9 order=0",
+          "track#11 'Vox 2' parent=track#9 order=1",
+          "track#12 'Ref' parent= order=8",
+          "track#13 'Bus' parent= order=9",
+          "track#14 'Vox' parent=track#13 order=0",
+          "track#15 'Vox 2' parent=track#13 order=1",
+          "track#16 'Ref' parent= order=10",
+          "track#17 'Bus' parent= order=11",
+          "track#18 'Vox' parent=track#17 order=0",
+          "track#19 'Vox 2' parent=track#17 order=1",
+          "track#20 'Ref' parent= order=12"
+        ]
+      }
+    },
+    {
+      "result": {
+        "history": 6,
+        "label": "import_project",
+        "notes": "Imported notes\nsecond line\n\n## Imported — notes\n\nImported notes\nsecond line",
+        "project": "Untitled 4/8 dirty=false",
+        "result": null
+      },
+      "state_blake3": "7f0fa781d3390a7a8542e88e8f1a2ee6b17fd4c1bcb425e28aefdca32ed51c70",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 6,
+        "label": "import_project",
+        "notes": "Imported notes\nsecond line\n\n## Imported — notes\n\nImported notes\nsecond line\n\n## Imported — Blank\n\nOnly notes",
+        "project": "Untitled 4/8 dirty=true",
+        "result": {
+          "bpm": 128.0,
+          "empty": true,
+          "ok": true,
+          "revision": 11,
+          "sourceProject": "Blank"
+        }
+      },
+      "state_blake3": "7f0fa781d3390a7a8542e88e8f1a2ee6b17fd4c1bcb425e28aefdca32ed51c70",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 6,
+        "label": "import_project",
+        "notes": "Imported notes\nsecond line\n\n## Imported — notes\n\nImported notes\nsecond line\n\n## Imported — Blank\n\nOnly notes",
+        "project": "Untitled 4/8 dirty=false",
+        "result": null
+      },
+      "state_blake3": "7f0fa781d3390a7a8542e88e8f1a2ee6b17fd4c1bcb425e28aefdca32ed51c70",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 6,
+        "label": "import_project",
+        "notes": "Imported notes\nsecond line\n\n## Imported — notes\n\nImported notes\nsecond line\n\n## Imported — Blank\n\nOnly notes",
+        "project": "Untitled 4/8 dirty=false",
+        "result": {
+          "bpm": 128.0,
+          "empty": true,
+          "ok": true,
+          "revision": 12,
+          "sourceProject": "v4-midi-legacy"
+        }
+      },
+      "state_blake3": "7f0fa781d3390a7a8542e88e8f1a2ee6b17fd4c1bcb425e28aefdca32ed51c70",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 6,
+        "label": "import_project",
+        "notes": "Imported notes\nsecond line\n\n## Imported — notes\n\nImported notes\nsecond line\n\n## Imported — Blank\n\nOnly notes",
+        "project": "Untitled 4/8 dirty=false",
+        "result": null
+      },
+      "state_blake3": "7f0fa781d3390a7a8542e88e8f1a2ee6b17fd4c1bcb425e28aefdca32ed51c70",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 7,
+        "label": "import_project",
+        "notes": "Imported notes\nsecond line\n\n## Imported — notes\n\nImported notes\nsecond line\n\n## Imported — Blank\n\nOnly notes",
+        "project": "Untitled 4/8 dirty=true",
+        "result": {
+          "bpm": 128.0,
+          "importedClipCount": 5,
+          "importedTrackCount": 4,
+          "missing_files": [
+            "<fixtures>/ts-port/project-import/files/hfs-fixture-media/a.wav",
+            "<fixtures>/ts-port/project-import/files/hfs-fixture-media/b.wav",
+            "<fixtures>/ts-port/project-import/files/hfs-fixture-media/loop.wav",
+            "<fixtures>/ts-port/project-import/files/media/c.wav"
+          ],
+          "ok": true,
+          "revision": 14,
+          "sourceProject": "Old",
+          "tempoMapImported": true,
+          "tempoMapSkipped": false
+        }
+      },
+      "state_blake3": "89aff786fdb2702bfe8aa0d6b6e766a02a208ffcb068c9eeceff857daba63b80",
+      "summary": {
+        "bpm": 128.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 loop=false",
+          "clip_bend on track_ref 'bend' at 4 len 2 loop=false",
+          "clip_follow on track_vox 'follow' at 6 len 1 loop=false",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 loop=false",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 loop=true",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 loop=false",
+          "clip#1 on track#4 'melody.mid' at 0 len 4 loop=false",
+          "clip#2 on track#4 'bend' at 4 len 2 loop=false",
+          "clip#3 on track#2 'follow' at 6 len 1 loop=false",
+          "clip#4 on track#2 'vox.wav' at 1 len 3 loop=false",
+          "clip#5 on track#3 'loop.wav' at 0 len 8 loop=true",
+          "clip#6 on track#8 'melody.mid' at 0 len 4 loop=false",
+          "clip#7 on track#8 'bend' at 4 len 2 loop=false",
+          "clip#8 on track#6 'follow' at 6 len 1 loop=false",
+          "clip#9 on track#6 'vox.wav' at 1 len 3 loop=false",
+          "clip#10 on track#7 'loop.wav' at 0 len 8 loop=true",
+          "clip#11 on track#12 'melody.mid' at 0 len 4 loop=false",
+          "clip#12 on track#12 'bend' at 4 len 2 loop=false",
+          "clip#13 on track#10 'follow' at 6 len 1 loop=false",
+          "clip#14 on track#10 'vox.wav' at 1 len 3 loop=false",
+          "clip#15 on track#11 'loop.wav' at 0 len 8 loop=true",
+          "clip#16 on track#16 'melody.mid' at 0 len 4 loop=false",
+          "clip#17 on track#16 'bend' at 4 len 2 loop=false",
+          "clip#18 on track#14 'follow' at 6 len 1 loop=false",
+          "clip#19 on track#14 'vox.wav' at 1 len 3 loop=false",
+          "clip#20 on track#15 'loop.wav' at 0 len 8 loop=true",
+          "clip#21 on track#20 'melody.mid' at 12.5 len 4 loop=false",
+          "clip#22 on track#20 'bend' at 16.5 len 2 loop=false",
+          "clip#23 on track#18 'follow' at 18.5 len 1 loop=false",
+          "clip#24 on track#18 'vox.wav' at 13.5 len 3 loop=false",
+          "clip#25 on track#19 'loop.wav' at 12.5 len 8 loop=true",
+          "clip#26 on track#24 'melody.mid' at 0 len 4 loop=false",
+          "clip#27 on track#24 'bend' at 4 len 2 loop=false",
+          "clip#28 on track#22 'follow' at 6 len 1 loop=false",
+          "clip#29 on track#22 'vox.wav' at 1 len 3 loop=true",
+          "clip#30 on track#23 'loop.wav' at 0 len 8 loop=true"
+        ],
+        "tempo_points": 3,
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track_ref 'Ref' parent= order=2",
+          "track#1 'Bus' parent= order=3",
+          "track#2 'Vox' parent=track#1 order=0",
+          "track#3 'Vox 2' parent=track#1 order=1",
+          "track#4 'Ref' parent= order=4",
+          "track#5 'Bus' parent= order=5",
+          "track#6 'Vox' parent=track#5 order=0",
+          "track#7 'Vox 2' parent=track#5 order=1",
+          "track#8 'Ref' parent= order=6",
+          "track#9 'Bus' parent= order=7",
+          "track#10 'Vox' parent=track#9 order=0",
+          "track#11 'Vox 2' parent=track#9 order=1",
+          "track#12 'Ref' parent= order=8",
+          "track#13 'Bus' parent= order=9",
+          "track#14 'Vox' parent=track#13 order=0",
+          "track#15 'Vox 2' parent=track#13 order=1",
+          "track#16 'Ref' parent= order=10",
+          "track#17 'Bus' parent= order=11",
+          "track#18 'Vox' parent=track#17 order=0",
+          "track#19 'Vox 2' parent=track#17 order=1",
+          "track#20 'Ref' parent= order=12",
+          "track#21 'Bus' parent= order=13",
+          "track#22 'Vox' parent=track#21 order=0",
+          "track#23 'Vox 2' parent=track#21 order=1",
+          "track#24 'Ref' parent= order=14"
+        ]
+      }
+    },
+    {
+      "result": {
+        "history": 7,
+        "label": "import_project",
+        "notes": "Imported notes\nsecond line\n\n## Imported — notes\n\nImported notes\nsecond line\n\n## Imported — Blank\n\nOnly notes",
+        "project": "Untitled 4/8 dirty=true",
+        "result": {
+          "error": "import_project_parse_failed",
+          "ok": false
+        }
+      },
+      "state_blake3": "89aff786fdb2702bfe8aa0d6b6e766a02a208ffcb068c9eeceff857daba63b80",
+      "summary": null
+    },
+    {
+      "result": {
+        "history": 7,
+        "label": "import_project",
+        "notes": "Imported notes\nsecond line\n\n## Imported — notes\n\nImported notes\nsecond line\n\n## Imported — Blank\n\nOnly notes",
+        "project": "Untitled 4/8 dirty=true",
+        "result": {
+          "error": "import_project_parse_failed",
+          "ok": false
+        }
+      },
+      "state_blake3": "89aff786fdb2702bfe8aa0d6b6e766a02a208ffcb068c9eeceff857daba63b80",
+      "summary": null
+    }
+  ]
+}

@@ -50,6 +50,8 @@ export interface FieldSchema {
     skipSer?: boolean;
     /** `#[serde(skip_deserializing)]`. */
     skipDe?: boolean;
+    /** `#[serde(flatten)]` on a `serde_json::Map`: takes every key the other fields don't. */
+    flatten?: boolean;
     /** `skip_serializing_if` predicate name (see `SKIP_PREDICATES` in manualCodecs.ts). */
     skipIf?: string;
 }

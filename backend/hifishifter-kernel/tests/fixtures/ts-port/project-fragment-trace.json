@@ -1,0 +1,1700 @@
+{
+  "script": [
+    {
+      "first": 190,
+      "key": "pitch_edit",
+      "op": "draw",
+      "root": "track_bus",
+      "values": [
+        60.0,
+        60.5,
+        61.0,
+        61.5,
+        62.0,
+        0.0,
+        63.0
+      ]
+    },
+    {
+      "first": 1195,
+      "key": "extra:volume",
+      "op": "draw",
+      "root": "track_bus",
+      "values": [
+        0.5,
+        0.25,
+        0.75
+      ]
+    },
+    {
+      "first": 395,
+      "key": "extra:breath_gain",
+      "op": "draw",
+      "root": "track_ref",
+      "values": [
+        0.4,
+        0.6,
+        0.8
+      ]
+    },
+    {
+      "first": 795,
+      "key": "tension_edit",
+      "op": "draw",
+      "root": "track_ref",
+      "values": [
+        0.1,
+        0.2
+      ]
+    },
+    {
+      "clips": [
+        "clip_follow",
+        "clip_loop"
+      ],
+      "disabled": true,
+      "group": "g1",
+      "op": "group"
+    },
+    {
+      "clips": [
+        "clip_collapsed",
+        "clip_bend",
+        "clip_ref"
+      ],
+      "hash": false,
+      "op": "copy_clips"
+    },
+    {
+      "anchor": 30.0,
+      "op": "paste",
+      "placement": "append_at_end"
+    },
+    {
+      "clips": [
+        "clip_bend",
+        "clip_ref"
+      ],
+      "hash": true,
+      "op": "copy_clips"
+    },
+    {
+      "anchor": null,
+      "op": "paste",
+      "placement": "append_at_end"
+    },
+    {
+      "clips": [
+        "clip_follow",
+        "clip_audio",
+        "clip_follow"
+      ],
+      "hash": false,
+      "op": "copy_clips"
+    },
+    {
+      "anchor": "playhead",
+      "op": "paste",
+      "placement": "selected_tracks_relative"
+    },
+    {
+      "op": "select",
+      "playhead": 20.0,
+      "track": "track_ref"
+    },
+    {
+      "anchor": "playhead",
+      "op": "paste",
+      "placement": "selected_tracks_relative"
+    },
+    {
+      "op": "select",
+      "playhead": 2.0,
+      "track": "track_vox2"
+    },
+    {
+      "anchor": 0.0,
+      "op": "paste",
+      "placement": "selected_tracks_relative"
+    },
+    {
+      "clips": [
+        "clip_loop",
+        "clip_follow"
+      ],
+      "hash": false,
+      "op": "copy_clips"
+    },
+    {
+      "anchor": 40.0,
+      "op": "paste",
+      "placement": "append_at_end"
+    },
+    {
+      "anchor": -3.0,
+      "op": "paste",
+      "placement": "append_at_end"
+    },
+    {
+      "hash": false,
+      "op": "copy_tracks",
+      "tracks": [
+        "track_vox"
+      ]
+    },
+    {
+      "anchor": 10.0,
+      "op": "paste",
+      "placement": "append_at_end"
+    },
+    {
+      "anchor": 1.2347,
+      "op": "paste",
+      "placement": "append_at_end"
+    },
+    {
+      "op": "select",
+      "playhead": 1.0,
+      "track": "track_ref"
+    },
+    {
+      "anchor": "playhead",
+      "op": "paste",
+      "placement": "selected_tracks_relative"
+    },
+    {
+      "hash": false,
+      "op": "copy_tracks",
+      "tracks": [
+        "track_orphan",
+        "track_ref"
+      ]
+    },
+    {
+      "anchor": 5.0,
+      "op": "paste",
+      "placement": "selected_tracks_relative"
+    },
+    {
+      "hash": false,
+      "op": "copy_tracks",
+      "tracks": []
+    },
+    {
+      "hash": false,
+      "op": "copy_tracks",
+      "tracks": [
+        "nope"
+      ]
+    },
+    {
+      "clips": [
+        "nope"
+      ],
+      "hash": false,
+      "op": "copy_clips"
+    },
+    {
+      "hash": false,
+      "op": "copy_project"
+    },
+    {
+      "anchor": null,
+      "op": "paste",
+      "placement": "append_at_end"
+    },
+    {
+      "op": "decode_version",
+      "version": 3
+    },
+    {
+      "op": "decode_version",
+      "version": 1
+    },
+    {
+      "hex": "c1",
+      "op": "decode_bytes"
+    },
+    {
+      "hex": "81a76b696e64a5636c697073",
+      "op": "decode_bytes"
+    }
+  ],
+  "trace": [
+    {
+      "result": null,
+      "state_blake3": "a68d15e7214cfdb4fa80dd9d1b08f82e2986c27e640b27d624b2eade30875ea3",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 group=",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group="
+        ],
+        "disabled_groups": 0,
+        "next_track_order": 6,
+        "playhead": 3.5,
+        "project_sec": 64.0,
+        "roots": [
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track_vox",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false",
+          "track_bus 'Bus' parent= order=1 compose=false",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false",
+          "track_ref 'Ref' parent= order=2 compose=false"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "6ca45e53f8ef05a7a6de0565dd08897477a15d1616b4ffd4d6a2f0039a5ecb47",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "08c03923a50a3b794bca9194594743fe16be41bb2b477781edbafc9fd9d4ddc8",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "7b9bd39369506a4f55295b8b53aefd5ac9be6588f23969143fd88109101054c0",
+      "summary": null
+    },
+    {
+      "result": null,
+      "state_blake3": "6fc75939e00cb12fdfc73314c696888e37da597501797516e4c05b4f825bacb0",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=g1",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 group=",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=g1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group="
+        ],
+        "disabled_groups": 1,
+        "next_track_order": 6,
+        "playhead": 3.5,
+        "project_sec": 64.0,
+        "roots": [
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track_vox",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false",
+          "track_bus 'Bus' parent= order=1 compose=false",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false",
+          "track_ref 'Ref' parent= order=2 compose=false"
+        ]
+      }
+    },
+    {
+      "result": {
+        "bytes": null,
+        "clips": [
+          "clip_ref",
+          "clip_bend",
+          "clip_collapsed"
+        ],
+        "kind": "tracks",
+        "linked": [],
+        "next_track_order": 3,
+        "params": [
+          "track_ref"
+        ],
+        "project_sec": 11.0,
+        "source": "Source",
+        "tracks": [
+          "track_orphan",
+          "track_ref"
+        ],
+        "version": 2
+      },
+      "state_blake3": "6fc75939e00cb12fdfc73314c696888e37da597501797516e4c05b4f825bacb0",
+      "summary": null
+    },
+    {
+      "result": {
+        "created_clip_ids": [
+          "clip#1",
+          "clip#2",
+          "clip#3"
+        ],
+        "created_track_ids": [
+          "track#1",
+          "track#2"
+        ],
+        "imported_clip_count": 3,
+        "imported_track_count": 2
+      },
+      "state_blake3": "433f930b39c28719e7bd4c3e4bac7f75053b4e79f345257c3e284b45caf2146c",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=g1",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 group=",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=g1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=",
+          "clip#1 'melody.mid' track=track#2 start=30 length=4 group=",
+          "clip#2 'bend' track=track#2 start=34 length=2 group=",
+          "clip#3 'c.wav' track=track#1 start=39 length=2 group="
+        ],
+        "disabled_groups": 1,
+        "next_track_order": 8,
+        "playhead": 30.0,
+        "project_sec": 64.0,
+        "roots": [
+          "track#2",
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track#2",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false",
+          "track_bus 'Bus' parent= order=1 compose=false",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false",
+          "track_ref 'Ref' parent= order=2 compose=false",
+          "track#1 'Orphan' parent= order=3 compose=false",
+          "track#2 'Ref' parent= order=4 compose=false"
+        ]
+      }
+    },
+    {
+      "result": {
+        "bytes": "b843b7dc1458f46440462633d6d3358f67fcdf131618f814f795a54f80e0d40a",
+        "clips": [
+          "clip_ref",
+          "clip_bend"
+        ],
+        "kind": "tracks",
+        "linked": [],
+        "next_track_order": 2,
+        "params": [
+          "track_ref"
+        ],
+        "project_sec": 6.0,
+        "source": "Source",
+        "tracks": [
+          "track_ref"
+        ],
+        "version": 2
+      },
+      "state_blake3": "433f930b39c28719e7bd4c3e4bac7f75053b4e79f345257c3e284b45caf2146c",
+      "summary": null
+    },
+    {
+      "result": {
+        "created_clip_ids": [
+          "clip#4",
+          "clip#5"
+        ],
+        "created_track_ids": [
+          "track#3"
+        ],
+        "imported_clip_count": 2,
+        "imported_track_count": 1
+      },
+      "state_blake3": "67aeb3f2403e5f165ee64e365f1df91a14387b522322cd289f042426f3c857bb",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=g1",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 group=",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=g1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=",
+          "clip#1 'melody.mid' track=track#2 start=30 length=4 group=",
+          "clip#2 'bend' track=track#2 start=34 length=2 group=",
+          "clip#3 'c.wav' track=track#1 start=39 length=2 group=",
+          "clip#4 'melody.mid' track=track#3 start=0 length=4 group=",
+          "clip#5 'bend' track=track#3 start=4 length=2 group="
+        ],
+        "disabled_groups": 1,
+        "next_track_order": 9,
+        "playhead": 0.0,
+        "project_sec": 64.0,
+        "roots": [
+          "track#2",
+          "track#3",
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track#3",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false",
+          "track_bus 'Bus' parent= order=1 compose=false",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false",
+          "track_ref 'Ref' parent= order=2 compose=false",
+          "track#1 'Orphan' parent= order=3 compose=false",
+          "track#2 'Ref' parent= order=4 compose=false",
+          "track#3 'Ref' parent= order=5 compose=false"
+        ]
+      }
+    },
+    {
+      "result": {
+        "bytes": null,
+        "clips": [
+          "clip_follow",
+          "clip_audio"
+        ],
+        "kind": "clips",
+        "linked": [
+          {
+            "clip": "clip_audio",
+            "extra": [
+              [
+                "volume",
+                "600:8d97bd7f061003dd7e9c44dabdc39c38415cf8bd6147a1eacc84fd8c5e2a159a"
+              ]
+            ],
+            "frame_period_ms": 5.0,
+            "pitch_edit": "600:b076a598eede7c291f01690cac91c37ef5349d63a431b204a93122496b2b4564",
+            "tension_edit": "600:b076a598eede7c291f01690cac91c37ef5349d63a431b204a93122496b2b4564"
+          },
+          {
+            "clip": "clip_follow",
+            "extra": [
+              [
+                "volume",
+                "200:7c1d8c8f33ed43a7d6d58e1daf61df18a9c4980ce324d1b99f135d647ec0a46c"
+              ]
+            ],
+            "frame_period_ms": 5.0,
+            "pitch_edit": "200:35b9cc951747cc05519a96a4e6f1b33aaef37947e8ac6de655dfcc01b45b86fd",
+            "tension_edit": "200:35b9cc951747cc05519a96a4e6f1b33aaef37947e8ac6de655dfcc01b45b86fd"
+          }
+        ],
+        "next_track_order": 3,
+        "params": [],
+        "project_sec": 7.0,
+        "source": "Source",
+        "tracks": [
+          "track_bus",
+          "track_vox"
+        ],
+        "version": 2
+      },
+      "state_blake3": "67aeb3f2403e5f165ee64e365f1df91a14387b522322cd289f042426f3c857bb",
+      "summary": null
+    },
+    {
+      "result": {
+        "created_clip_ids": [
+          "clip#6",
+          "clip#7"
+        ],
+        "created_track_ids": [
+          "track#3"
+        ],
+        "imported_clip_count": 2,
+        "imported_track_count": 1
+      },
+      "state_blake3": "fb7de0c59c8a2509a51fa1b1ea6e8badf9839a570dfe67235bf87db4d9de2b99",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=g1",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 group=",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=g1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=",
+          "clip#1 'melody.mid' track=track#2 start=30 length=4 group=",
+          "clip#2 'bend' track=track#2 start=34 length=2 group=",
+          "clip#3 'c.wav' track=track#1 start=39 length=2 group=",
+          "clip#4 'melody.mid' track=track#3 start=0 length=4 group=",
+          "clip#5 'bend' track=track#3 start=4 length=2 group=",
+          "clip#6 'follow' track=track#3 start=5 length=1 group=group#1",
+          "clip#7 'vox.wav' track=track#3 start=0 length=3 group="
+        ],
+        "disabled_groups": 1,
+        "next_track_order": 9,
+        "playhead": 5.0,
+        "project_sec": 64.0,
+        "roots": [
+          "track#2",
+          "track#3",
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track#3",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false",
+          "track_bus 'Bus' parent= order=1 compose=false",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false",
+          "track_ref 'Ref' parent= order=2 compose=false",
+          "track#1 'Orphan' parent= order=3 compose=false",
+          "track#2 'Ref' parent= order=4 compose=false",
+          "track#3 'Ref' parent= order=5 compose=true"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "d8d5bd7fef58abae6b33d33ba9b17c018f1267847529026e03660c68c8c26751",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=g1",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 group=",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=g1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=",
+          "clip#1 'melody.mid' track=track#2 start=30 length=4 group=",
+          "clip#2 'bend' track=track#2 start=34 length=2 group=",
+          "clip#3 'c.wav' track=track#1 start=39 length=2 group=",
+          "clip#4 'melody.mid' track=track#3 start=0 length=4 group=",
+          "clip#5 'bend' track=track#3 start=4 length=2 group=",
+          "clip#6 'follow' track=track#3 start=5 length=1 group=group#1",
+          "clip#7 'vox.wav' track=track#3 start=0 length=3 group="
+        ],
+        "disabled_groups": 1,
+        "next_track_order": 9,
+        "playhead": 20.0,
+        "project_sec": 64.0,
+        "roots": [
+          "track#2",
+          "track#3",
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track_ref",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false",
+          "track_bus 'Bus' parent= order=1 compose=false",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false",
+          "track_ref 'Ref' parent= order=2 compose=false",
+          "track#1 'Orphan' parent= order=3 compose=false",
+          "track#2 'Ref' parent= order=4 compose=false",
+          "track#3 'Ref' parent= order=5 compose=true"
+        ]
+      }
+    },
+    {
+      "result": {
+        "created_clip_ids": [
+          "clip#8",
+          "clip#9"
+        ],
+        "created_track_ids": [
+          "track_ref"
+        ],
+        "imported_clip_count": 2,
+        "imported_track_count": 1
+      },
+      "state_blake3": "b5f214f9582a6256265be9be334e7421e90189f12a08a070baba9d4e01286c7a",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=g1",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 group=",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=g1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=",
+          "clip#1 'melody.mid' track=track#2 start=30 length=4 group=",
+          "clip#2 'bend' track=track#2 start=34 length=2 group=",
+          "clip#3 'c.wav' track=track#1 start=39 length=2 group=",
+          "clip#4 'melody.mid' track=track#3 start=0 length=4 group=",
+          "clip#5 'bend' track=track#3 start=4 length=2 group=",
+          "clip#6 'follow' track=track#3 start=5 length=1 group=group#1",
+          "clip#7 'vox.wav' track=track#3 start=0 length=3 group=",
+          "clip#8 'follow' track=track_ref start=25 length=1 group=group#2",
+          "clip#9 'vox.wav' track=track_ref start=20 length=3 group="
+        ],
+        "disabled_groups": 1,
+        "next_track_order": 9,
+        "playhead": 25.0,
+        "project_sec": 64.0,
+        "roots": [
+          "track#2",
+          "track#3",
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track_ref",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false",
+          "track_bus 'Bus' parent= order=1 compose=false",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false",
+          "track_ref 'Ref' parent= order=2 compose=true",
+          "track#1 'Orphan' parent= order=3 compose=false",
+          "track#2 'Ref' parent= order=4 compose=false",
+          "track#3 'Ref' parent= order=5 compose=true"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "7fd932b42449a582f3e585a277076036047d81963ea6bfdc5db004c2e702032e",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=g1",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 group=",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=g1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=",
+          "clip#1 'melody.mid' track=track#2 start=30 length=4 group=",
+          "clip#2 'bend' track=track#2 start=34 length=2 group=",
+          "clip#3 'c.wav' track=track#1 start=39 length=2 group=",
+          "clip#4 'melody.mid' track=track#3 start=0 length=4 group=",
+          "clip#5 'bend' track=track#3 start=4 length=2 group=",
+          "clip#6 'follow' track=track#3 start=5 length=1 group=group#1",
+          "clip#7 'vox.wav' track=track#3 start=0 length=3 group=",
+          "clip#8 'follow' track=track_ref start=25 length=1 group=group#2",
+          "clip#9 'vox.wav' track=track_ref start=20 length=3 group="
+        ],
+        "disabled_groups": 1,
+        "next_track_order": 9,
+        "playhead": 2.0,
+        "project_sec": 64.0,
+        "roots": [
+          "track#2",
+          "track#3",
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track_vox2",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false",
+          "track_bus 'Bus' parent= order=1 compose=false",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false",
+          "track_ref 'Ref' parent= order=2 compose=true",
+          "track#1 'Orphan' parent= order=3 compose=false",
+          "track#2 'Ref' parent= order=4 compose=false",
+          "track#3 'Ref' parent= order=5 compose=true"
+        ]
+      }
+    },
+    {
+      "result": {
+        "created_clip_ids": [
+          "clip#10",
+          "clip#11"
+        ],
+        "created_track_ids": [
+          "track_vox2"
+        ],
+        "imported_clip_count": 2,
+        "imported_track_count": 1
+      },
+      "state_blake3": "c417b44c538d028f4a0474a75831f93cd67b3ef0256f48d0ee27b3ec0de15a32",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=g1",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 group=",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=g1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=",
+          "clip#1 'melody.mid' track=track#2 start=30 length=4 group=",
+          "clip#2 'bend' track=track#2 start=34 length=2 group=",
+          "clip#3 'c.wav' track=track#1 start=39 length=2 group=",
+          "clip#4 'melody.mid' track=track#3 start=0 length=4 group=",
+          "clip#5 'bend' track=track#3 start=4 length=2 group=",
+          "clip#6 'follow' track=track#3 start=5 length=1 group=group#1",
+          "clip#7 'vox.wav' track=track#3 start=0 length=3 group=",
+          "clip#8 'follow' track=track_ref start=25 length=1 group=group#2",
+          "clip#9 'vox.wav' track=track_ref start=20 length=3 group=",
+          "clip#10 'follow' track=track_vox2 start=5 length=1 group=group#3",
+          "clip#11 'vox.wav' track=track_vox2 start=0 length=3 group="
+        ],
+        "disabled_groups": 1,
+        "next_track_order": 9,
+        "playhead": 5.0,
+        "project_sec": 64.0,
+        "roots": [
+          "track#2",
+          "track#3",
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track_vox2",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false",
+          "track_bus 'Bus' parent= order=1 compose=true",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false",
+          "track_ref 'Ref' parent= order=2 compose=true",
+          "track#1 'Orphan' parent= order=3 compose=false",
+          "track#2 'Ref' parent= order=4 compose=false",
+          "track#3 'Ref' parent= order=5 compose=true"
+        ]
+      }
+    },
+    {
+      "result": {
+        "bytes": null,
+        "clips": [
+          "clip_follow",
+          "clip_loop"
+        ],
+        "kind": "clips",
+        "linked": [
+          {
+            "clip": "clip_follow",
+            "extra": [
+              [
+                "volume",
+                "200:7c1d8c8f33ed43a7d6d58e1daf61df18a9c4980ce324d1b99f135d647ec0a46c"
+              ]
+            ],
+            "frame_period_ms": 5.0,
+            "pitch_edit": "200:35b9cc951747cc05519a96a4e6f1b33aaef37947e8ac6de655dfcc01b45b86fd",
+            "tension_edit": "200:35b9cc951747cc05519a96a4e6f1b33aaef37947e8ac6de655dfcc01b45b86fd"
+          },
+          {
+            "clip": "clip_loop",
+            "extra": [
+              [
+                "volume",
+                "1600:185c815ed09b6db9413c6388a6d5cffbd08e5cc9e4b0ee5ab8bcdc6a66b8200b"
+              ]
+            ],
+            "frame_period_ms": 5.0,
+            "pitch_edit": "1600:a21aab4265a97391f38bf02ae335ec14df764ecbd4a76bfb22340e07809b1a10",
+            "tension_edit": "1600:a21aab4265a97391f38bf02ae335ec14df764ecbd4a76bfb22340e07809b1a10"
+          }
+        ],
+        "next_track_order": 4,
+        "params": [],
+        "project_sec": 8.0,
+        "source": "Source",
+        "tracks": [
+          "track_bus",
+          "track_vox",
+          "track_vox2"
+        ],
+        "version": 2
+      },
+      "state_blake3": "c417b44c538d028f4a0474a75831f93cd67b3ef0256f48d0ee27b3ec0de15a32",
+      "summary": null
+    },
+    {
+      "result": {
+        "created_clip_ids": [
+          "clip#12",
+          "clip#13"
+        ],
+        "created_track_ids": [
+          "track#4",
+          "track#5",
+          "track#6"
+        ],
+        "imported_clip_count": 2,
+        "imported_track_count": 3
+      },
+      "state_blake3": "0744cd8728c462d978cfa53480b2fd432400ca7665591df69371a51eb5a35773",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=g1",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 group=",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=g1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=",
+          "clip#1 'melody.mid' track=track#2 start=30 length=4 group=",
+          "clip#2 'bend' track=track#2 start=34 length=2 group=",
+          "clip#3 'c.wav' track=track#1 start=39 length=2 group=",
+          "clip#4 'melody.mid' track=track#3 start=0 length=4 group=",
+          "clip#5 'bend' track=track#3 start=4 length=2 group=",
+          "clip#6 'follow' track=track#3 start=5 length=1 group=group#1",
+          "clip#7 'vox.wav' track=track#3 start=0 length=3 group=",
+          "clip#8 'follow' track=track_ref start=25 length=1 group=group#2",
+          "clip#9 'vox.wav' track=track_ref start=20 length=3 group=",
+          "clip#10 'follow' track=track_vox2 start=5 length=1 group=group#3",
+          "clip#11 'vox.wav' track=track_vox2 start=0 length=3 group=",
+          "clip#12 'follow' track=track#5 start=46 length=1 group=group#4",
+          "clip#13 'loop.wav' track=track#6 start=40 length=8 group=group#4"
+        ],
+        "disabled_groups": 1,
+        "next_track_order": 12,
+        "playhead": 46.0,
+        "project_sec": 64.0,
+        "roots": [
+          "track#2",
+          "track#3",
+          "track#4",
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track#5",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false",
+          "track_bus 'Bus' parent= order=1 compose=true",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false",
+          "track_ref 'Ref' parent= order=2 compose=true",
+          "track#1 'Orphan' parent= order=3 compose=false",
+          "track#2 'Ref' parent= order=4 compose=false",
+          "track#3 'Ref' parent= order=5 compose=true",
+          "track#4 'Bus' parent= order=6 compose=true",
+          "track#5 'Vox' parent=track#4 order=0 compose=false",
+          "track#6 'Vox 2' parent=track#4 order=1 compose=false"
+        ]
+      }
+    },
+    {
+      "result": {
+        "created_clip_ids": [
+          "clip#14",
+          "clip#15"
+        ],
+        "created_track_ids": [
+          "track#7",
+          "track#8",
+          "track#9"
+        ],
+        "imported_clip_count": 2,
+        "imported_track_count": 3
+      },
+      "state_blake3": "f2b533b85c1d363f7e40c5c677fd36ecb2d2f3a3029ea649f59be1cea78ded95",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=g1",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 group=",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=g1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=",
+          "clip#1 'melody.mid' track=track#2 start=30 length=4 group=",
+          "clip#2 'bend' track=track#2 start=34 length=2 group=",
+          "clip#3 'c.wav' track=track#1 start=39 length=2 group=",
+          "clip#4 'melody.mid' track=track#3 start=0 length=4 group=",
+          "clip#5 'bend' track=track#3 start=4 length=2 group=",
+          "clip#6 'follow' track=track#3 start=5 length=1 group=group#1",
+          "clip#7 'vox.wav' track=track#3 start=0 length=3 group=",
+          "clip#8 'follow' track=track_ref start=25 length=1 group=group#2",
+          "clip#9 'vox.wav' track=track_ref start=20 length=3 group=",
+          "clip#10 'follow' track=track_vox2 start=5 length=1 group=group#3",
+          "clip#11 'vox.wav' track=track_vox2 start=0 length=3 group=",
+          "clip#12 'follow' track=track#5 start=46 length=1 group=group#4",
+          "clip#13 'loop.wav' track=track#6 start=40 length=8 group=group#4",
+          "clip#14 'follow' track=track#8 start=3 length=1 group=group#5",
+          "clip#15 'loop.wav' track=track#9 start=0 length=8 group=group#5"
+        ],
+        "disabled_groups": 1,
+        "next_track_order": 15,
+        "playhead": 3.0,
+        "project_sec": 64.0,
+        "roots": [
+          "track#2",
+          "track#3",
+          "track#4",
+          "track#7",
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track#8",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false",
+          "track_bus 'Bus' parent= order=1 compose=true",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false",
+          "track_ref 'Ref' parent= order=2 compose=true",
+          "track#1 'Orphan' parent= order=3 compose=false",
+          "track#2 'Ref' parent= order=4 compose=false",
+          "track#3 'Ref' parent= order=5 compose=true",
+          "track#4 'Bus' parent= order=6 compose=true",
+          "track#5 'Vox' parent=track#4 order=0 compose=false",
+          "track#6 'Vox 2' parent=track#4 order=1 compose=false",
+          "track#7 'Bus' parent= order=7 compose=true",
+          "track#8 'Vox' parent=track#7 order=0 compose=false",
+          "track#9 'Vox 2' parent=track#7 order=1 compose=false"
+        ]
+      }
+    },
+    {
+      "result": {
+        "bytes": null,
+        "clips": [
+          "clip_follow",
+          "clip_audio"
+        ],
+        "kind": "tracks",
+        "linked": [],
+        "next_track_order": 3,
+        "params": [
+          "track_bus"
+        ],
+        "project_sec": 7.0,
+        "source": "Source",
+        "tracks": [
+          "track_bus",
+          "track_vox"
+        ],
+        "version": 2
+      },
+      "state_blake3": "f2b533b85c1d363f7e40c5c677fd36ecb2d2f3a3029ea649f59be1cea78ded95",
+      "summary": null
+    },
+    {
+      "result": {
+        "created_clip_ids": [
+          "clip#16",
+          "clip#17"
+        ],
+        "created_track_ids": [
+          "track#10",
+          "track#11"
+        ],
+        "imported_clip_count": 2,
+        "imported_track_count": 2
+      },
+      "state_blake3": "7e6936c68e47fe70f6f0780c5c53e69521c7ff1c8c25887ea1fc6f24e0a4a95c",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=g1",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 group=",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=g1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=",
+          "clip#1 'melody.mid' track=track#2 start=30 length=4 group=",
+          "clip#2 'bend' track=track#2 start=34 length=2 group=",
+          "clip#3 'c.wav' track=track#1 start=39 length=2 group=",
+          "clip#4 'melody.mid' track=track#3 start=0 length=4 group=",
+          "clip#5 'bend' track=track#3 start=4 length=2 group=",
+          "clip#6 'follow' track=track#3 start=5 length=1 group=group#1",
+          "clip#7 'vox.wav' track=track#3 start=0 length=3 group=",
+          "clip#8 'follow' track=track_ref start=25 length=1 group=group#2",
+          "clip#9 'vox.wav' track=track_ref start=20 length=3 group=",
+          "clip#10 'follow' track=track_vox2 start=5 length=1 group=group#3",
+          "clip#11 'vox.wav' track=track_vox2 start=0 length=3 group=",
+          "clip#12 'follow' track=track#5 start=46 length=1 group=group#4",
+          "clip#13 'loop.wav' track=track#6 start=40 length=8 group=group#4",
+          "clip#14 'follow' track=track#8 start=3 length=1 group=group#5",
+          "clip#15 'loop.wav' track=track#9 start=0 length=8 group=group#5",
+          "clip#16 'follow' track=track#11 start=15 length=1 group=group#6",
+          "clip#17 'vox.wav' track=track#11 start=10 length=3 group="
+        ],
+        "disabled_groups": 1,
+        "next_track_order": 17,
+        "playhead": 15.0,
+        "project_sec": 64.0,
+        "roots": [
+          "track#10",
+          "track#2",
+          "track#3",
+          "track#4",
+          "track#7",
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track#11",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false",
+          "track_bus 'Bus' parent= order=1 compose=true",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false",
+          "track_ref 'Ref' parent= order=2 compose=true",
+          "track#1 'Orphan' parent= order=3 compose=false",
+          "track#2 'Ref' parent= order=4 compose=false",
+          "track#3 'Ref' parent= order=5 compose=true",
+          "track#4 'Bus' parent= order=6 compose=true",
+          "track#5 'Vox' parent=track#4 order=0 compose=false",
+          "track#6 'Vox 2' parent=track#4 order=1 compose=false",
+          "track#7 'Bus' parent= order=7 compose=true",
+          "track#8 'Vox' parent=track#7 order=0 compose=false",
+          "track#9 'Vox 2' parent=track#7 order=1 compose=false",
+          "track#10 'Bus' parent= order=8 compose=true",
+          "track#11 'Vox' parent=track#10 order=0 compose=false"
+        ]
+      }
+    },
+    {
+      "result": {
+        "created_clip_ids": [
+          "clip#18",
+          "clip#19"
+        ],
+        "created_track_ids": [
+          "track#12",
+          "track#13"
+        ],
+        "imported_clip_count": 2,
+        "imported_track_count": 2
+      },
+      "state_blake3": "b6a5a6182e5b888d98269a6f96bd808be17d36ed9b5f16e4cc880af52d8daa52",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=g1",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 group=",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=g1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=",
+          "clip#1 'melody.mid' track=track#2 start=30 length=4 group=",
+          "clip#2 'bend' track=track#2 start=34 length=2 group=",
+          "clip#3 'c.wav' track=track#1 start=39 length=2 group=",
+          "clip#4 'melody.mid' track=track#3 start=0 length=4 group=",
+          "clip#5 'bend' track=track#3 start=4 length=2 group=",
+          "clip#6 'follow' track=track#3 start=5 length=1 group=group#1",
+          "clip#7 'vox.wav' track=track#3 start=0 length=3 group=",
+          "clip#8 'follow' track=track_ref start=25 length=1 group=group#2",
+          "clip#9 'vox.wav' track=track_ref start=20 length=3 group=",
+          "clip#10 'follow' track=track_vox2 start=5 length=1 group=group#3",
+          "clip#11 'vox.wav' track=track_vox2 start=0 length=3 group=",
+          "clip#12 'follow' track=track#5 start=46 length=1 group=group#4",
+          "clip#13 'loop.wav' track=track#6 start=40 length=8 group=group#4",
+          "clip#14 'follow' track=track#8 start=3 length=1 group=group#5",
+          "clip#15 'loop.wav' track=track#9 start=0 length=8 group=group#5",
+          "clip#16 'follow' track=track#11 start=15 length=1 group=group#6",
+          "clip#17 'vox.wav' track=track#11 start=10 length=3 group=",
+          "clip#18 'follow' track=track#13 start=6.2347 length=1 group=group#7",
+          "clip#19 'vox.wav' track=track#13 start=1.2347 length=3 group="
+        ],
+        "disabled_groups": 1,
+        "next_track_order": 19,
+        "playhead": 6.2347,
+        "project_sec": 64.0,
+        "roots": [
+          "track#10",
+          "track#12",
+          "track#2",
+          "track#3",
+          "track#4",
+          "track#7",
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track#13",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false",
+          "track_bus 'Bus' parent= order=1 compose=true",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false",
+          "track_ref 'Ref' parent= order=2 compose=true",
+          "track#1 'Orphan' parent= order=3 compose=false",
+          "track#2 'Ref' parent= order=4 compose=false",
+          "track#3 'Ref' parent= order=5 compose=true",
+          "track#4 'Bus' parent= order=6 compose=true",
+          "track#5 'Vox' parent=track#4 order=0 compose=false",
+          "track#6 'Vox 2' parent=track#4 order=1 compose=false",
+          "track#7 'Bus' parent= order=7 compose=true",
+          "track#8 'Vox' parent=track#7 order=0 compose=false",
+          "track#9 'Vox 2' parent=track#7 order=1 compose=false",
+          "track#10 'Bus' parent= order=8 compose=true",
+          "track#11 'Vox' parent=track#10 order=0 compose=false",
+          "track#12 'Bus' parent= order=9 compose=true",
+          "track#13 'Vox' parent=track#12 order=0 compose=false"
+        ]
+      }
+    },
+    {
+      "result": null,
+      "state_blake3": "b5261e61242688af00bad76193fce81d8d4edb438576dd14a9e24c9ce6060591",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=g1",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 group=",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=g1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=",
+          "clip#1 'melody.mid' track=track#2 start=30 length=4 group=",
+          "clip#2 'bend' track=track#2 start=34 length=2 group=",
+          "clip#3 'c.wav' track=track#1 start=39 length=2 group=",
+          "clip#4 'melody.mid' track=track#3 start=0 length=4 group=",
+          "clip#5 'bend' track=track#3 start=4 length=2 group=",
+          "clip#6 'follow' track=track#3 start=5 length=1 group=group#1",
+          "clip#7 'vox.wav' track=track#3 start=0 length=3 group=",
+          "clip#8 'follow' track=track_ref start=25 length=1 group=group#2",
+          "clip#9 'vox.wav' track=track_ref start=20 length=3 group=",
+          "clip#10 'follow' track=track_vox2 start=5 length=1 group=group#3",
+          "clip#11 'vox.wav' track=track_vox2 start=0 length=3 group=",
+          "clip#12 'follow' track=track#5 start=46 length=1 group=group#4",
+          "clip#13 'loop.wav' track=track#6 start=40 length=8 group=group#4",
+          "clip#14 'follow' track=track#8 start=3 length=1 group=group#5",
+          "clip#15 'loop.wav' track=track#9 start=0 length=8 group=group#5",
+          "clip#16 'follow' track=track#11 start=15 length=1 group=group#6",
+          "clip#17 'vox.wav' track=track#11 start=10 length=3 group=",
+          "clip#18 'follow' track=track#13 start=6.2347 length=1 group=group#7",
+          "clip#19 'vox.wav' track=track#13 start=1.2347 length=3 group="
+        ],
+        "disabled_groups": 1,
+        "next_track_order": 19,
+        "playhead": 1.0,
+        "project_sec": 64.0,
+        "roots": [
+          "track#10",
+          "track#12",
+          "track#2",
+          "track#3",
+          "track#4",
+          "track#7",
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track_ref",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false",
+          "track_bus 'Bus' parent= order=1 compose=true",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false",
+          "track_ref 'Ref' parent= order=2 compose=true",
+          "track#1 'Orphan' parent= order=3 compose=false",
+          "track#2 'Ref' parent= order=4 compose=false",
+          "track#3 'Ref' parent= order=5 compose=true",
+          "track#4 'Bus' parent= order=6 compose=true",
+          "track#5 'Vox' parent=track#4 order=0 compose=false",
+          "track#6 'Vox 2' parent=track#4 order=1 compose=false",
+          "track#7 'Bus' parent= order=7 compose=true",
+          "track#8 'Vox' parent=track#7 order=0 compose=false",
+          "track#9 'Vox 2' parent=track#7 order=1 compose=false",
+          "track#10 'Bus' parent= order=8 compose=true",
+          "track#11 'Vox' parent=track#10 order=0 compose=false",
+          "track#12 'Bus' parent= order=9 compose=true",
+          "track#13 'Vox' parent=track#12 order=0 compose=false"
+        ]
+      }
+    },
+    {
+      "result": {
+        "created_clip_ids": [
+          "clip#20",
+          "clip#21"
+        ],
+        "created_track_ids": [
+          "track_ref",
+          "track_ref"
+        ],
+        "imported_clip_count": 2,
+        "imported_track_count": 1
+      },
+      "state_blake3": "b1f3f806a74d34499c0b776b6a8b7851b3a860ce3e40ea2c0488f4eaf332229b",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=g1",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 group=",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=g1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=",
+          "clip#1 'melody.mid' track=track#2 start=30 length=4 group=",
+          "clip#2 'bend' track=track#2 start=34 length=2 group=",
+          "clip#3 'c.wav' track=track#1 start=39 length=2 group=",
+          "clip#4 'melody.mid' track=track#3 start=0 length=4 group=",
+          "clip#5 'bend' track=track#3 start=4 length=2 group=",
+          "clip#6 'follow' track=track#3 start=5 length=1 group=group#1",
+          "clip#7 'vox.wav' track=track#3 start=0 length=3 group=",
+          "clip#8 'follow' track=track_ref start=25 length=1 group=group#2",
+          "clip#9 'vox.wav' track=track_ref start=20 length=3 group=",
+          "clip#10 'follow' track=track_vox2 start=5 length=1 group=group#3",
+          "clip#11 'vox.wav' track=track_vox2 start=0 length=3 group=",
+          "clip#12 'follow' track=track#5 start=46 length=1 group=group#4",
+          "clip#13 'loop.wav' track=track#6 start=40 length=8 group=group#4",
+          "clip#14 'follow' track=track#8 start=3 length=1 group=group#5",
+          "clip#15 'loop.wav' track=track#9 start=0 length=8 group=group#5",
+          "clip#16 'follow' track=track#11 start=15 length=1 group=group#6",
+          "clip#17 'vox.wav' track=track#11 start=10 length=3 group=",
+          "clip#18 'follow' track=track#13 start=6.2347 length=1 group=group#7",
+          "clip#19 'vox.wav' track=track#13 start=1.2347 length=3 group=",
+          "clip#20 'follow' track=track_ref start=6 length=1 group=group#8",
+          "clip#21 'vox.wav' track=track_ref start=1 length=3 group="
+        ],
+        "disabled_groups": 1,
+        "next_track_order": 19,
+        "playhead": 6.0,
+        "project_sec": 64.0,
+        "roots": [
+          "track#10",
+          "track#12",
+          "track#2",
+          "track#3",
+          "track#4",
+          "track#7",
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track_ref",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false",
+          "track_bus 'Bus' parent= order=1 compose=true",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false",
+          "track_ref 'Ref' parent= order=2 compose=true",
+          "track#1 'Orphan' parent= order=3 compose=false",
+          "track#2 'Ref' parent= order=4 compose=false",
+          "track#3 'Ref' parent= order=5 compose=true",
+          "track#4 'Bus' parent= order=6 compose=true",
+          "track#5 'Vox' parent=track#4 order=0 compose=false",
+          "track#6 'Vox 2' parent=track#4 order=1 compose=false",
+          "track#7 'Bus' parent= order=7 compose=true",
+          "track#8 'Vox' parent=track#7 order=0 compose=false",
+          "track#9 'Vox 2' parent=track#7 order=1 compose=false",
+          "track#10 'Bus' parent= order=8 compose=true",
+          "track#11 'Vox' parent=track#10 order=0 compose=false",
+          "track#12 'Bus' parent= order=9 compose=true",
+          "track#13 'Vox' parent=track#12 order=0 compose=false"
+        ]
+      }
+    },
+    {
+      "result": {
+        "bytes": null,
+        "clips": [
+          "clip_ref",
+          "clip_bend",
+          "clip_collapsed",
+          "clip#8",
+          "clip#9",
+          "clip#20",
+          "clip#21"
+        ],
+        "kind": "tracks",
+        "linked": [],
+        "next_track_order": 3,
+        "params": [
+          "track_ref"
+        ],
+        "project_sec": 26.0,
+        "source": "Source",
+        "tracks": [
+          "track_orphan",
+          "track_ref"
+        ],
+        "version": 2
+      },
+      "state_blake3": "b1f3f806a74d34499c0b776b6a8b7851b3a860ce3e40ea2c0488f4eaf332229b",
+      "summary": null
+    },
+    {
+      "result": {
+        "created_clip_ids": [
+          "clip#22",
+          "clip#23",
+          "clip#24",
+          "clip#25",
+          "clip#26",
+          "clip#27",
+          "clip#28"
+        ],
+        "created_track_ids": [
+          "track_ref",
+          "track#1"
+        ],
+        "imported_clip_count": 7,
+        "imported_track_count": 2
+      },
+      "state_blake3": "94134fdbe4357f222559d5dd7c46d1f6c7b97bd87c0b880d96603903dec48d60",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=g1",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 group=",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=g1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=",
+          "clip#1 'melody.mid' track=track#2 start=30 length=4 group=",
+          "clip#2 'bend' track=track#2 start=34 length=2 group=",
+          "clip#3 'c.wav' track=track#1 start=39 length=2 group=",
+          "clip#4 'melody.mid' track=track#3 start=0 length=4 group=",
+          "clip#5 'bend' track=track#3 start=4 length=2 group=",
+          "clip#6 'follow' track=track#3 start=5 length=1 group=group#1",
+          "clip#7 'vox.wav' track=track#3 start=0 length=3 group=",
+          "clip#8 'follow' track=track_ref start=25 length=1 group=group#2",
+          "clip#9 'vox.wav' track=track_ref start=20 length=3 group=",
+          "clip#10 'follow' track=track_vox2 start=5 length=1 group=group#3",
+          "clip#11 'vox.wav' track=track_vox2 start=0 length=3 group=",
+          "clip#12 'follow' track=track#5 start=46 length=1 group=group#4",
+          "clip#13 'loop.wav' track=track#6 start=40 length=8 group=group#4",
+          "clip#14 'follow' track=track#8 start=3 length=1 group=group#5",
+          "clip#15 'loop.wav' track=track#9 start=0 length=8 group=group#5",
+          "clip#16 'follow' track=track#11 start=15 length=1 group=group#6",
+          "clip#17 'vox.wav' track=track#11 start=10 length=3 group=",
+          "clip#18 'follow' track=track#13 start=6.2347 length=1 group=group#7",
+          "clip#19 'vox.wav' track=track#13 start=1.2347 length=3 group=",
+          "clip#20 'follow' track=track_ref start=6 length=1 group=group#8",
+          "clip#21 'vox.wav' track=track_ref start=1 length=3 group=",
+          "clip#22 'melody.mid' track=track#1 start=5 length=4 group=",
+          "clip#23 'bend' track=track#1 start=9 length=2 group=",
+          "clip#24 'c.wav' track=track_ref start=14 length=2 group=",
+          "clip#25 'follow' track=track#1 start=30 length=1 group=group#9",
+          "clip#26 'vox.wav' track=track#1 start=25 length=3 group=",
+          "clip#27 'follow' track=track#1 start=11 length=1 group=group#10",
+          "clip#28 'vox.wav' track=track#1 start=6 length=3 group="
+        ],
+        "disabled_groups": 1,
+        "next_track_order": 19,
+        "playhead": 5.0,
+        "project_sec": 64.0,
+        "roots": [
+          "track#1",
+          "track#10",
+          "track#12",
+          "track#2",
+          "track#3",
+          "track#4",
+          "track#7",
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track#1",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false",
+          "track_bus 'Bus' parent= order=1 compose=true",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false",
+          "track_ref 'Ref' parent= order=2 compose=true",
+          "track#1 'Orphan' parent= order=3 compose=true",
+          "track#2 'Ref' parent= order=4 compose=false",
+          "track#3 'Ref' parent= order=5 compose=true",
+          "track#4 'Bus' parent= order=6 compose=true",
+          "track#5 'Vox' parent=track#4 order=0 compose=false",
+          "track#6 'Vox 2' parent=track#4 order=1 compose=false",
+          "track#7 'Bus' parent= order=7 compose=true",
+          "track#8 'Vox' parent=track#7 order=0 compose=false",
+          "track#9 'Vox 2' parent=track#7 order=1 compose=false",
+          "track#10 'Bus' parent= order=8 compose=true",
+          "track#11 'Vox' parent=track#10 order=0 compose=false",
+          "track#12 'Bus' parent= order=9 compose=true",
+          "track#13 'Vox' parent=track#12 order=0 compose=false"
+        ]
+      }
+    },
+    {
+      "result": {
+        "error": "no_tracks_selected"
+      },
+      "state_blake3": "94134fdbe4357f222559d5dd7c46d1f6c7b97bd87c0b880d96603903dec48d60",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "track_not_found"
+      },
+      "state_blake3": "94134fdbe4357f222559d5dd7c46d1f6c7b97bd87c0b880d96603903dec48d60",
+      "summary": null
+    },
+    {
+      "result": {
+        "error": "no_clips_selected"
+      },
+      "state_blake3": "94134fdbe4357f222559d5dd7c46d1f6c7b97bd87c0b880d96603903dec48d60",
+      "summary": null
+    },
+    {
+      "result": {
+        "bytes": null,
+        "clips": [
+          "clip_ref",
+          "clip_bend",
+          "clip_follow",
+          "clip_audio",
+          "clip_loop",
+          "clip_collapsed",
+          "clip#1",
+          "clip#2",
+          "clip#3",
+          "clip#4",
+          "clip#5",
+          "clip#6",
+          "clip#7",
+          "clip#8",
+          "clip#9",
+          "clip#10",
+          "clip#11",
+          "clip#12",
+          "clip#13",
+          "clip#14",
+          "clip#15",
+          "clip#16",
+          "clip#17",
+          "clip#18",
+          "clip#19",
+          "clip#20",
+          "clip#21",
+          "clip#22",
+          "clip#23",
+          "clip#24",
+          "clip#25",
+          "clip#26",
+          "clip#27",
+          "clip#28"
+        ],
+        "kind": "project",
+        "linked": [],
+        "next_track_order": 19,
+        "params": [
+          "track_bus",
+          "track_ref",
+          "track#1",
+          "track#2",
+          "track#3",
+          "track#4",
+          "track#7",
+          "track#10",
+          "track#12"
+        ],
+        "project_sec": 48.0,
+        "source": "Whole",
+        "tracks": [
+          "track_orphan",
+          "track_bus",
+          "track_vox",
+          "track_vox2",
+          "track_ref",
+          "track#1",
+          "track#2",
+          "track#3",
+          "track#4",
+          "track#5",
+          "track#6",
+          "track#7",
+          "track#8",
+          "track#9",
+          "track#10",
+          "track#11",
+          "track#12",
+          "track#13"
+        ],
+        "version": 2
+      },
+      "state_blake3": "94134fdbe4357f222559d5dd7c46d1f6c7b97bd87c0b880d96603903dec48d60",
+      "summary": null
+    },
+    {
+      "result": {
+        "created_clip_ids": [
+          "clip#29",
+          "clip#30",
+          "clip#31",
+          "clip#32",
+          "clip#33",
+          "clip#34",
+          "clip#35",
+          "clip#36",
+          "clip#37",
+          "clip#38",
+          "clip#39",
+          "clip#40",
+          "clip#41",
+          "clip#42",
+          "clip#43",
+          "clip#44",
+          "clip#45",
+          "clip#46",
+          "clip#47",
+          "clip#48",
+          "clip#49",
+          "clip#50",
+          "clip#51",
+          "clip#52",
+          "clip#53",
+          "clip#54",
+          "clip#55",
+          "clip#56",
+          "clip#57",
+          "clip#58",
+          "clip#59",
+          "clip#60",
+          "clip#61",
+          "clip#62"
+        ],
+        "created_track_ids": [
+          "track#14",
+          "track#15",
+          "track#16",
+          "track#17",
+          "track#18",
+          "track#19",
+          "track#20",
+          "track#21",
+          "track#22",
+          "track#23",
+          "track#24",
+          "track#25",
+          "track#26",
+          "track#27",
+          "track#28",
+          "track#29",
+          "track#30",
+          "track#31"
+        ],
+        "imported_clip_count": 34,
+        "imported_track_count": 18
+      },
+      "state_blake3": "56936240ebc816ea6d2d1e4af3e2b7efc47fb65d140cfaf9664187b1826f31a2",
+      "summary": {
+        "clips": [
+          "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=",
+          "clip_bend 'bend' track=track_ref start=4 length=2 group=",
+          "clip_follow 'follow' track=track_vox start=6 length=1 group=g1",
+          "clip_audio 'vox.wav' track=track_vox start=1 length=3 group=",
+          "clip_loop 'loop.wav' track=track_vox2 start=0 length=8 group=g1",
+          "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=",
+          "clip#1 'melody.mid' track=track#2 start=30 length=4 group=",
+          "clip#2 'bend' track=track#2 start=34 length=2 group=",
+          "clip#3 'c.wav' track=track#1 start=39 length=2 group=",
+          "clip#4 'melody.mid' track=track#3 start=0 length=4 group=",
+          "clip#5 'bend' track=track#3 start=4 length=2 group=",
+          "clip#6 'follow' track=track#3 start=5 length=1 group=group#1",
+          "clip#7 'vox.wav' track=track#3 start=0 length=3 group=",
+          "clip#8 'follow' track=track_ref start=25 length=1 group=group#2",
+          "clip#9 'vox.wav' track=track_ref start=20 length=3 group=",
+          "clip#10 'follow' track=track_vox2 start=5 length=1 group=group#3",
+          "clip#11 'vox.wav' track=track_vox2 start=0 length=3 group=",
+          "clip#12 'follow' track=track#5 start=46 length=1 group=group#4",
+          "clip#13 'loop.wav' track=track#6 start=40 length=8 group=group#4",
+          "clip#14 'follow' track=track#8 start=3 length=1 group=group#5",
+          "clip#15 'loop.wav' track=track#9 start=0 length=8 group=group#5",
+          "clip#16 'follow' track=track#11 start=15 length=1 group=group#6",
+          "clip#17 'vox.wav' track=track#11 start=10 length=3 group=",
+          "clip#18 'follow' track=track#13 start=6.2347 length=1 group=group#7",
+          "clip#19 'vox.wav' track=track#13 start=1.2347 length=3 group=",
+          "clip#20 'follow' track=track_ref start=6 length=1 group=group#8",
+          "clip#21 'vox.wav' track=track_ref start=1 length=3 group=",
+          "clip#22 'melody.mid' track=track#1 start=5 length=4 group=",
+          "clip#23 'bend' track=track#1 start=9 length=2 group=",
+          "clip#24 'c.wav' track=track_ref start=14 length=2 group=",
+          "clip#25 'follow' track=track#1 start=30 length=1 group=group#9",
+          "clip#26 'vox.wav' track=track#1 start=25 length=3 group=",
+          "clip#27 'follow' track=track#1 start=11 length=1 group=group#10",
+          "clip#28 'vox.wav' track=track#1 start=6 length=3 group=",
+          "clip#29 'melody.mid' track=track#18 start=0 length=4 group=",
+          "clip#30 'bend' track=track#18 start=4 length=2 group=",
+          "clip#31 'follow' track=track#16 start=6 length=1 group=group#11",
+          "clip#32 'vox.wav' track=track#16 start=1 length=3 group=",
+          "clip#33 'loop.wav' track=track#17 start=0 length=8 group=group#11",
+          "clip#34 'c.wav' track=track#14 start=9 length=2 group=",
+          "clip#35 'melody.mid' track=track#20 start=30 length=4 group=",
+          "clip#36 'bend' track=track#20 start=34 length=2 group=",
+          "clip#37 'c.wav' track=track#19 start=39 length=2 group=",
+          "clip#38 'melody.mid' track=track#21 start=0 length=4 group=",
+          "clip#39 'bend' track=track#21 start=4 length=2 group=",
+          "clip#40 'follow' track=track#21 start=5 length=1 group=group#12",
+          "clip#41 'vox.wav' track=track#21 start=0 length=3 group=",
+          "clip#42 'follow' track=track#18 start=25 length=1 group=group#13",
+          "clip#43 'vox.wav' track=track#18 start=20 length=3 group=",
+          "clip#44 'follow' track=track#17 start=5 length=1 group=group#14",
+          "clip#45 'vox.wav' track=track#17 start=0 length=3 group=",
+          "clip#46 'follow' track=track#23 start=46 length=1 group=group#15",
+          "clip#47 'loop.wav' track=track#24 start=40 length=8 group=group#15",
+          "clip#48 'follow' track=track#26 start=3 length=1 group=group#16",
+          "clip#49 'loop.wav' track=track#27 start=0 length=8 group=group#16",
+          "clip#50 'follow' track=track#29 start=15 length=1 group=group#17",
+          "clip#51 'vox.wav' track=track#29 start=10 length=3 group=",
+          "clip#52 'follow' track=track#31 start=6.2347 length=1 group=group#18",
+          "clip#53 'vox.wav' track=track#31 start=1.2347 length=3 group=",
+          "clip#54 'follow' track=track#18 start=6 length=1 group=group#19",
+          "clip#55 'vox.wav' track=track#18 start=1 length=3 group=",
+          "clip#56 'melody.mid' track=track#19 start=5 length=4 group=",
+          "clip#57 'bend' track=track#19 start=9 length=2 group=",
+          "clip#58 'c.wav' track=track#18 start=14 length=2 group=",
+          "clip#59 'follow' track=track#19 start=30 length=1 group=group#20",
+          "clip#60 'vox.wav' track=track#19 start=25 length=3 group=",
+          "clip#61 'follow' track=track#19 start=11 length=1 group=group#21",
+          "clip#62 'vox.wav' track=track#19 start=6 length=3 group="
+        ],
+        "disabled_groups": 2,
+        "next_track_order": 37,
+        "playhead": 0.0,
+        "project_sec": 64.0,
+        "roots": [
+          "track#1",
+          "track#10",
+          "track#12",
+          "track#15",
+          "track#18",
+          "track#19",
+          "track#2",
+          "track#20",
+          "track#21",
+          "track#22",
+          "track#25",
+          "track#28",
+          "track#3",
+          "track#30",
+          "track#4",
+          "track#7",
+          "track_bus",
+          "track_ref"
+        ],
+        "selected": "track#18",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0 compose=false",
+          "track_bus 'Bus' parent= order=1 compose=true",
+          "track_vox 'Vox' parent=track_bus order=0 compose=false",
+          "track_vox2 'Vox 2' parent=track_bus order=1 compose=false",
+          "track_ref 'Ref' parent= order=2 compose=true",
+          "track#1 'Orphan' parent= order=3 compose=true",
+          "track#2 'Ref' parent= order=4 compose=false",
+          "track#3 'Ref' parent= order=5 compose=true",
+          "track#4 'Bus' parent= order=6 compose=true",
+          "track#5 'Vox' parent=track#4 order=0 compose=false",
+          "track#6 'Vox 2' parent=track#4 order=1 compose=false",
+          "track#7 'Bus' parent= order=7 compose=true",
+          "track#8 'Vox' parent=track#7 order=0 compose=false",
+          "track#9 'Vox 2' parent=track#7 order=1 compose=false",
+          "track#10 'Bus' parent= order=8 compose=true",
+          "track#11 'Vox' parent=track#10 order=0 compose=false",
+          "track#12 'Bus' parent= order=9 compose=true",
+          "track#13 'Vox' parent=track#12 order=0 compose=false",
+          "track#14 'Orphan' parent= order=10 compose=false",
+          "track#15 'Bus' parent= order=11 compose=true",
+          "track#16 'Vox' parent=track#15 order=0 compose=false",
+          "track#17 'Vox 2' parent=track#15 order=1 compose=false",
+          "track#18 'Ref' parent= order=12 compose=true",
+          "track#19 'Orphan' parent= order=13 compose=true",
+          "track#20 'Ref' parent= order=14 compose=false",
+          "track#21 'Ref' parent= order=15 compose=true",
+          "track#22 'Bus' parent= order=16 compose=true",
+          "track#23 'Vox' parent=track#22 order=0 compose=false",
+          "track#24 'Vox 2' parent=track#22 order=1 compose=false",
+          "track#25 'Bus' parent= order=17 compose=true",
+          "track#26 'Vox' parent=track#25 order=0 compose=false",
+          "track#27 'Vox 2' parent=track#25 order=1 compose=false",
+          "track#28 'Bus' parent= order=18 compose=true",
+          "track#29 'Vox' parent=track#28 order=0 compose=false",
+          "track#30 'Bus' parent= order=19 compose=true",
+          "track#31 'Vox' parent=track#30 order=0 compose=false"
+        ]
+      }
+    },
+    {
+      "result": {
+        "error": "clipboard_parse_failed: unsupported version 3"
+      },
+      "state_blake3": "56936240ebc816ea6d2d1e4af3e2b7efc47fb65d140cfaf9664187b1826f31a2",
+      "summary": null
+    },
+    {
+      "result": {
+        "ok": true,
+        "version": 1
+      },
+      "state_blake3": "56936240ebc816ea6d2d1e4af3e2b7efc47fb65d140cfaf9664187b1826f31a2",
+      "summary": null
+    },
+    {
+      "result": {
+        "ok": false
+      },
+      "state_blake3": "56936240ebc816ea6d2d1e4af3e2b7efc47fb65d140cfaf9664187b1826f31a2",
+      "summary": null
+    },
+    {
+      "result": {
+        "ok": false
+      },
+      "state_blake3": "56936240ebc816ea6d2d1e4af3e2b7efc47fb65d140cfaf9664187b1826f31a2",
+      "summary": null
+    }
+  ]
+}
