@@ -20,6 +20,15 @@ export interface DirEntry {
     name: string;
     isDir: boolean;
     isFile: boolean;
+    /**
+     * `folder_scan::is_hidden_entry` beyond the leading dot: the Windows hidden or system
+     * attribute (`true` = always hide, as for system files). Absent: the dot rule alone.
+     */
+    hidden?: boolean;
+    /** `metadata.len()`, when the host read the metadata. */
+    size?: number;
+    /** Modification time in Unix seconds with the fraction (`as_secs_f64`). */
+    modifiedSec?: number;
 }
 
 export interface HostFs {
@@ -53,6 +62,11 @@ export interface HostFs {
     remapLegacyAppPath?(path: string): Promise<string | null>;
     /** `std::fs::read_dir`: the entries of a directory, `null` when it can't be listed. */
     readDir?(path: string): Promise<DirEntry[] | null>;
+    /**
+     * `Path::canonicalize`: the one spelling of a directory (links resolved), `null` when it
+     * can't be resolved. Absent: paths are taken as they are (no links to loop through).
+     */
+    canonicalize?(path: string): Promise<string | null>;
 }
 
 /** What saving needs on top of reading: whole files in and out. */

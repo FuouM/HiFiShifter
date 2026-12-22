@@ -9,6 +9,7 @@
  */
 
 import type { HostDialogs } from "./dialogCommands.ts";
+import type { HostFileOps } from "./fileBrowserCommands.ts";
 import type { HostPlatform } from "./platformCommands.ts";
 import { frontendLog } from "../../services/frontendLog.ts";
 import { typeDefault } from "../serde/codec.ts";
@@ -197,6 +198,8 @@ export interface SessionHost {
     platform?: HostPlatform;
     /** The file pickers and the mobile workspace locations (`dialogCommands.ts`). */
     dialogs?: HostDialogs;
+    /** Create, rename, trash, drives, decoding, the file manager (`fileBrowserCommands.ts`). */
+    files?: HostFileOps;
 }
 
 /** `hifishifter_clipboard`: the platform clipboard. */

@@ -50,7 +50,11 @@ export function memoryFs(options: MemoryFsOptions): MemoryFs {
     return {
         flavor: options.flavor,
         cwd: () => options.cwd,
-        exists: async (path) => files.has(path) || dirs().has(key(path)),
+        // A root (`/`, `C:\\`) exists once anything is stored under it.
+        exists: async (path) =>
+            files.has(path) ||
+            dirs().has(key(path)) ||
+            (/^(?:\/|[A-Za-z]:[\\/])$/.test(path) && (store.size > 0 || madeDirs.size > 0)),
         isFile: async (path) => files.has(path),
         stat: async (path): Promise<FileStat | null> => {
             const f = files.get(path);
