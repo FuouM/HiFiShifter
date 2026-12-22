@@ -25,6 +25,7 @@ import {
     requireFloats,
     requireIndex,
     requireNumber,
+    requireRecords,
     requireString,
     requireStrings,
     str,
@@ -244,6 +245,28 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
             requireString(args, "param"),
             requireNumber(args, "value"),
             bool(args?.checkpoint),
+        ),
+    stretch_track_linked_params: (s, args) =>
+        params.stretchTrackLinkedParams(
+            s,
+            requireString(args, "trackId"),
+            requireRecords(args, "mappings").map((m) => ({
+                oldStartSec: requireNumber(m, "oldStartSec"),
+                oldLengthSec: requireNumber(m, "oldLengthSec"),
+                newStartSec: requireNumber(m, "newStartSec"),
+                newLengthSec: requireNumber(m, "newLengthSec"),
+            })),
+            bool(args?.checkpoint),
+        ),
+    convert_mix_param: (s, args) =>
+        params.convertMixParam(
+            s,
+            requireString(args, "trackId"),
+            requireString(args, "from"),
+            requireRecords(args, "ranges").map((r) => ({
+                startFrame: requireIndex(r, "startFrame"),
+                frameCount: requireIndex(r, "frameCount"),
+            })),
         ),
     copy_timeline_clips: (s, args) =>
         clipboard.copyTimelineClips(s, requireStrings(args, "clipIds")),

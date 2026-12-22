@@ -63,3 +63,14 @@ export function optionalBools(args: CommandArgs, key: string): boolean[] | null 
         throw new Error(`invalid args: \`${key}\` must be an array of booleans`);
     return v as boolean[];
 }
+
+/** A `Vec<T>` of structs: an array of objects, each read with the readers above. */
+export function requireRecords(args: CommandArgs, key: string): Array<Record<string, unknown>> {
+    const v = args?.[key];
+    if (
+        !Array.isArray(v) ||
+        !v.every((x) => typeof x === "object" && x !== null && !Array.isArray(x))
+    )
+        throw new Error(`invalid args: \`${key}\` must be an array of objects`);
+    return v as Array<Record<string, unknown>>;
+}

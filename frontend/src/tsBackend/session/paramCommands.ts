@@ -1,7 +1,7 @@
 /**
  * Port of the app's parameter commands (`commands/params.rs` over `editor/params`):
  * `get_param_frames`, `set_param_frames`, `restore_param_frames`, `get_static_param`,
- * `set_static_param`.
+ * `set_static_param`, `stretch_track_linked_params` and `convert_mix_param`.
  *
  * The original pitch line and the dyn baseline come from analysis (stage F): a read asks the
  * host to schedule it (`SessionHost.schedulePitchOrig` / `scheduleDynOrig`) and reports what the
@@ -20,6 +20,12 @@ import {
     writeFrames,
 } from "../kernel/paramFrames.ts";
 import { DEFAULT_FRAME_PERIOD_MS } from "../kernel/defaults.ts";
+import {
+    convertMixRanges,
+    stretchLinkedParamsInRootRange,
+    type ConvertRange,
+    type StretchLinkedRange,
+} from "../kernel/paramTransforms.ts";
 import { ensureParamsForRoot } from "../kernel/linkedParams.ts";
 import { resolveRootTrackId } from "../kernel/timeline.ts";
 import type { PitchAnalysisAlgo } from "../serde/kernelTypes.gen.ts";
@@ -30,6 +36,7 @@ const OP = {
     curve: "param_curve",
     static: "param_static",
     restore: "param_restore",
+    stretch: "param_stretch",
 } as const;
 
 type Payload = Record<string, unknown>;
@@ -206,4 +213,52 @@ export function setStaticParam(
     ensureParamsForRoot(tl, root).extra_params[param] = value;
     published(session);
     return { ok: true };
+}
+
+/**
+ * `stretch_track_linked_params`: maps the root's curves after a clip stretch. No checkpoint by
+ * default: the mapping merges into the stretch's own undo step.
+ */
+export function stretchTrackLinkedParams(
+    session: Session,
+    trackId: string,
+    mappings: readonly StretchLinkedRange[],
+    checkpoint: boolean | null,
+): Payload {
+    if (checkpoint ?? false) session.checkpointTimeline(OP.stretch);
+    const tl = session.timeline;
+    const root = resolveRootTrackId(tl, trackId);
+    if (root === null) return { ok: false };
+    stretchLinkedParamsInRootRange(tl, root, mappings);
+    published(session);
+    return { ok: true };
+}
+
+/**
+ * `convert_mix_param`: moves the selected frames from volume to dyn or back with the same
+ * effective gain, as one undo step. It needs the dyn baseline: while `scheduleDynOrig` reports
+ * analysis pending it refuses (the frontend retries after `dyn_orig_updated`). As in Rust it
+ * marks nothing dirty beyond its checkpoint.
+ */
+export function convertMixParam(
+    session: Session,
+    trackId: string,
+    from: string,
+    ranges: readonly ConvertRange[],
+): Payload {
+    if (from !== "volume" && from !== "dyn") return { ok: false, reason: "unsupported_param" };
+    if (ranges.length === 0) return { ok: false, reason: "empty_selection" };
+    const root = resolveRootTrackId(session.timeline, trackId);
+    if (root === null) return { ok: false, reason: "no_root" };
+    if (session.host.scheduleDynOrig?.(root) === true)
+        return { ok: false, reason: "analysis_pending" };
+    if (!(root in session.timeline.params_by_root_track))
+        return { ok: false, reason: "params_missing" };
+    session.checkpointTimeline(OP.curve);
+    const tl = session.timeline;
+    const { converted, skipped } = convertMixRanges(tl, root, from === "volume", ranges);
+    session.host.onTimelinePublished?.(tl);
+    // The dyn curve may have just got its first target: schedule the baseline.
+    session.host.scheduleDynOrig?.(root);
+    return { ok: true, convertedFrames: converted, skippedFrames: skipped };
 }

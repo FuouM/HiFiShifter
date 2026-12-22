@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import { targetParamFrames } from "../kernel/linkedParams.ts";
 import { encodeParamFramesBinary } from "../kernel/paramFrames.ts";
+import { stretchLinkedParamsInRootRange } from "../kernel/paramTransforms.ts";
 import { memoryFs } from "../kernel/memoryFs.ts";
 import { seed } from "../kernel/testing/parityTrace.ts";
 import { DEFAULT_FRAME_PERIOD_MS } from "../kernel/defaults.ts";
@@ -267,5 +268,86 @@ describe("parameter commands", () => {
             param: "formant",
             value: 0,
         });
+    });
+    it("converts volume and dyn only once the baseline is ready", async () => {
+        let pending = true;
+        const scheduled: string[] = [];
+        const published: number[] = [];
+        const { backend, tl, invoke } = await setup({
+            scheduleDynOrig: (root) => (scheduled.push(root), pending),
+            onTimelinePublished: () => published.push(1),
+        });
+        const args = {
+            trackId: "track_vox",
+            from: "volume",
+            ranges: [{ startFrame: 0, frameCount: 2 }],
+        };
+        const depth = () => backend.session.historyStateJson().records.length;
+        const before = depth();
+        expect(await invoke("convert_mix_param", args)).toEqual({
+            ok: false,
+            reason: "analysis_pending",
+        });
+        expect(depth()).toBe(before);
+        pending = false;
+        const entry = tl().params_by_root_track.track_bus;
+        entry.dyn_orig = [0.5, 0.5];
+        entry.extra_curves.volume = [0.5, 1];
+        expect(await invoke("convert_mix_param", args)).toEqual({
+            ok: true,
+            convertedFrames: 2,
+            skippedFrames: 0,
+        });
+        expect(entry.extra_curves.volume.slice(0, 2)).toEqual([1, 1]);
+        expect(entry.extra_curves.dyn.slice(0, 2)).toEqual([0.25, 0.5]);
+        // Before the work, after the writes: two schedules per conversion.
+        expect(scheduled).toEqual(["track_bus", "track_bus", "track_bus"]);
+        expect(published).toHaveLength(1);
+        expect(depth()).toBe(before + 1);
+        await expect(
+            invoke("convert_mix_param", { ...args, ranges: [{ startFrame: -1, frameCount: 1 }] }),
+        ).rejects.toThrow();
+        // Without the scheduler a root with no params is refused before any undo step.
+        const noHook = await setup();
+        const noHookDepth = noHook.backend.session.historyStateJson().records.length;
+        expect(await noHook.invoke("convert_mix_param", { ...args, trackId: "ghost" })).toEqual({
+            ok: false,
+            reason: "params_missing",
+        });
+        expect(noHook.backend.session.historyStateJson().records).toHaveLength(noHookDepth);
+    });
+
+    it("stretches the linked curves through the command", async () => {
+        const { backend, tl, invoke } = await setup();
+        tl().params_by_root_track.track_ref.tension_edit.splice(0, 4, 10, 20, 30, 40);
+        const mapping = { oldStartSec: 0, oldLengthSec: 0.02, newStartSec: 0, newLengthSec: 0.01 };
+        const depth = () => backend.session.historyStateJson().records.length;
+        const before = depth();
+        expect(
+            await invoke("stretch_track_linked_params", {
+                trackId: "track_ref",
+                mappings: [mapping],
+            }),
+        ).toEqual({ ok: true });
+        expect(depth()).toBe(before);
+        expect(tl().params_by_root_track.track_ref.tension_edit.slice(0, 4)).toEqual([
+            10, 40, 0, 0,
+        ]);
+        await invoke("stretch_track_linked_params", {
+            trackId: "track_ref",
+            mappings: [],
+            checkpoint: true,
+        });
+        expect(depth()).toBe(before + 1);
+        await expect(
+            invoke("stretch_track_linked_params", { trackId: "track_ref", mappings: [{}] }),
+        ).rejects.toThrow();
+        // A non-finite length (which JSON cannot carry) skips its mapping.
+        const before2 = JSON.stringify(tl().params_by_root_track.track_ref);
+        stretchLinkedParamsInRootRange(tl(), "track_ref", [
+            { ...mapping, newLengthSec: Infinity },
+            { ...mapping, oldLengthSec: NaN },
+        ]);
+        expect(JSON.stringify(tl().params_by_root_track.track_ref)).toBe(before2);
     });
 });
