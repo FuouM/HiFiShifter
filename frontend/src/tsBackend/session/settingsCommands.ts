@@ -36,7 +36,7 @@ import type { Wire } from "../serde/wire.ts";
 import { requireStrings, type CommandArgs } from "./args.ts";
 import type { Session } from "./session.ts";
 
-function configEnv(session: Session): ConfigStoreEnv | null {
+export function configEnv(session: Session): ConfigStoreEnv | null {
     const dir = session.host.configDir;
     if (dir === undefined) return null;
     return { fs: session.host.fs, paths: new PathOps(session.host.fs.flavor), dir };
