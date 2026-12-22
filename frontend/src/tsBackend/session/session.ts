@@ -141,6 +141,12 @@ export interface SessionHost {
      */
     assembleRootPitch?(tl: TimelineState, rootTrackId: string): void;
     /**
+     * An audio clip's analysed pitch over its timeline span at `framePeriodMs`, for the MIDI
+     * export (`compute_clip_pitch_midi` + `trim_and_resample_midi` + reverse, stage F); `null`
+     * when it can't be analysed.
+     */
+    clipExportPitch?(clip: Clip, framePeriodMs: number): Promise<number[] | null>;
+    /**
      * `editor::glue::bake_glue`: the plan's clips rendered into a temp WAV (stage F), or `null`
      * when the render failed. Without it a glue keeps the first clip's source.
      */
