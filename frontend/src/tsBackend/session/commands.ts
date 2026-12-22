@@ -48,6 +48,7 @@ import * as midiTakes from "./midiTakeImportCommands.ts";
 import * as midiClips from "./midiClipImportCommands.ts";
 import * as clipCreate from "./clipCreateCommands.ts";
 import * as appSettings from "./settingsCommands.ts";
+import * as media from "./mediaTakeCommands.ts";
 import type { Session } from "./session.ts";
 
 export type { CommandArgs } from "./args.ts";
@@ -198,6 +199,16 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
         timeline(await clipCreate.createClipsBulkCommand(s, args)),
     import_audio_item: async (s, args) =>
         timeline(await clipCreate.importAudioItemCommand(s, args)),
+
+    add_clip_take_from_media: async (s, args) =>
+        timeline(await media.addClipTakeFromMedia(s, args)),
+    import_media_files_as_takes: async (s, args) =>
+        timeline(await media.importMediaFilesAsTakes(s, args)),
+    import_audio_bytes: (s, args) => media.importAudioBytes(s, args),
+    replace_clip_source: async (s, args) => timeline(await media.replaceClipSource(s, args)),
+    check_source_files_changed: (s) => media.checkSourceFilesChanged(s),
+    search_source_file_replacements: (s, args) =>
+        media.searchSourceFileReplacementsCommand(s, args),
 
     // Settings (stage G).
     get_ui_settings: (s) => appSettings.getUiSettings(s),

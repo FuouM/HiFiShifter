@@ -170,6 +170,13 @@ export interface SessionHost {
      * one the settings commands use defaults and persist nothing.
      */
     configDir?: string;
+    /**
+     * `app_paths::local_data_dir`: the root of the unsaved-session media directories
+     * (`<root>/unsaved/<session>`), where dropped media lands before a project is saved.
+     */
+    localDataDir?: string;
+    /** The system temp directory, the last resort for dropped media. */
+    tempDir?: string;
 }
 
 /** `hifishifter_clipboard`: the platform clipboard. */

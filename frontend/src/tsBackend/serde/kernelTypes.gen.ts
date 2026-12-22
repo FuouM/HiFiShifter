@@ -135,6 +135,32 @@ export interface AppConfig {
     frontend_prefs: Record<string, string>;
 }
 
+/** `models.rs` */
+export interface CheckSourceFilesChangedPayload {
+    changed: Array<SourceFileChangePayload>;
+}
+
+/** `models.rs` */
+export interface SearchSourceFileMatchesPayload {
+    matches: Record<string, Array<SourceFileMatchCandidatePayload>>;
+}
+
+/** `models.rs` */
+export type SearchSourceFileMode =
+    | "ByFileName"
+    | "ByExtensionHash";
+
+/** `models.rs` */
+export interface FakeStereoScanPayload {
+    ok: boolean;
+    scanned: number;
+    converted: number;
+    pending: number;
+    entries: Array<FakeStereoScanEntry>;
+    pending_files: Array<string> | null;
+    eligibility: FakeStereoScanEligibility;
+}
+
 /** `midi_edit.rs` */
 export interface MidiEditPatch {
     expected_hash: string;
@@ -540,6 +566,41 @@ export interface WindowState {
     height: number | null;
     maximized: boolean | null;
     fullscreen: boolean | null;
+}
+
+/** `models.rs` */
+export interface SourceFileChangePayload {
+    clip_id: string;
+    clip_name: string;
+    source_path: string;
+    change: string;
+}
+
+/** `models.rs` */
+export interface SourceFileMatchCandidatePayload {
+    path: string;
+    exact_hash: boolean;
+}
+
+/** `models.rs` */
+export interface FakeStereoScanEntry {
+    clip_id: string;
+    take_id: string;
+    name: string;
+    verdict: string;
+    applied_mode: number | null;
+    violating_ratio: number | null;
+    max_abs_diff: number | null;
+}
+
+/** `models.rs` */
+export interface FakeStereoScanEligibility {
+    project_clips: number;
+    matched_clips: number;
+    takes_seen: number;
+    skipped_no_source: number;
+    skipped_user_seal: number;
+    overrode_user_seal: number;
 }
 
 /** `midi_edit.rs` */
