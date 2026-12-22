@@ -1,5 +1,9 @@
 /**
- * MIDI-as-take import parity with the app crate (stage E7c):
+ * MIDI import parity with the app crate (stages E7c and E7d). The second fixture,
+ * `midi-clip-import-trace.json`, holds `import_midi_as_clip` (with the tempo map import) and
+ * `replace_midi_clip_data` calls on the same files and ops.
+ *
+ * Stage E7c:
  * `tests/fixtures/ts-port/midi-take-import-trace.json` holds `import_midi_as_take`,
  * `replace_midi_take` and `split_midi_clip_tracks` calls (sources, BPM modes, merged and
  * per-track content, clipboard payloads, the errors) on the `v4-midi-legacy` seed (pinned by
@@ -10,6 +14,7 @@
 import { describe, expect, it } from "vitest";
 
 import inputsText from "../../../../backend/hifishifter-kernel/tests/fixtures/ts-port/midi/inputs.json?raw";
+import clipFixtureText from "../../../../backend/hifishifter-kernel/tests/fixtures/ts-port/midi-clip-import-trace.json?raw";
 import fixtureText from "../../../../backend/hifishifter-kernel/tests/fixtures/ts-port/midi-take-import-trace.json?raw";
 import { blake3Hex } from "../kernel/blake3.ts";
 import { memoryFs } from "../kernel/memoryFs.ts";
@@ -17,6 +22,7 @@ import { setClipMidiTake } from "../kernel/midiEdit.ts";
 import { syncClipTakesFromFlat } from "../kernel/timeline.ts";
 import { FIXTURES, Names, seed, stateText } from "../kernel/testing/parityTrace.ts";
 import type { TimelineState, TimelineStatePayload } from "../serde/kernelSchema.gen.ts";
+import { importMidiAsClip, replaceMidiClipData } from "./midiClipImportCommands.ts";
 import { putClipboardMidi } from "./midiFileCommands.ts";
 import {
     importMidiAsTake,
@@ -32,7 +38,9 @@ interface Step {
     summary: unknown;
     state_blake3: string;
 }
-const fixture = JSON.parse(fixtureText) as { script: Op[]; trace: Step[] };
+type Fixture = { script: Op[]; trace: Step[] };
+const fixture = JSON.parse(fixtureText) as Fixture;
+const clipFixture = JSON.parse(clipFixtureText) as Fixture;
 const inputs = JSON.parse(inputsText) as Record<string, string>;
 const DIR = `${FIXTURES}/ts-port/midi/files`;
 const unhex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (b) => parseInt(b, 16));
@@ -84,6 +92,9 @@ async function run(session: Session, names: Names, op: Op): Promise<unknown> {
             syncClipTakesFromFlat(session.timeline);
             break;
         }
+        case "clean":
+            session.project.dirty = false;
+            break;
         case "set_source": {
             const clip = session.timeline.clips.find((c) => c.id === id(op.clip))!;
             const data = structuredClone(clip.midi_take!);
@@ -126,12 +137,52 @@ async function run(session: Session, names: Names, op: Op): Promise<unknown> {
         case "split":
             result = outcome(await splitMidiClipTracks(session, id(op.clip), indices(op.indices)));
             break;
+        case "clip":
+            result = outcome(
+                await importMidiAsClip(session, {
+                    midiPath: path(req.midiPath),
+                    trackIndices: indices(req.trackIndices),
+                    trackId: req.trackId === undefined ? null : id(req.trackId),
+                    startSec: num(req.startSec) ?? 0,
+                    fillGaps: bool(req.fillGaps),
+                    multiTrackMerge: bool(req.multiTrackMerge),
+                    noteBpmMode: str(req.noteBpmMode),
+                    specifiedBpm: num(req.specifiedBpm),
+                    importMidiBpmAsProject: bool(req.importMidiBpmAsProject),
+                    clipboardGuid: str(req.clipboardGuid),
+                    closeLeadingGap: bool(req.closeLeadingGap),
+                    importMidiAsTempoMap: bool(req.importMidiAsTempoMap),
+                    importMidiTempo: bool(req.importMidiTempo),
+                    importMidiTimeSignature: bool(req.importMidiTimeSignature),
+                    importMidiKeySignature: bool(req.importMidiKeySignature),
+                }),
+            );
+            break;
+        case "replace_data":
+            result = outcome(
+                await replaceMidiClipData(session, {
+                    clipId: id(req.clipId),
+                    midiPath: path(req.midiPath),
+                    trackIndices: indices(req.trackIndices),
+                    fillGaps: bool(req.fillGaps),
+                    noteBpmMode: str(req.noteBpmMode),
+                    specifiedBpm: num(req.specifiedBpm),
+                    importMidiBpmAsProject: bool(req.importMidiBpmAsProject),
+                    clipboardGuid: str(req.clipboardGuid),
+                    closeLeadingGap: bool(req.closeLeadingGap),
+                }),
+            );
+            break;
         default:
             throw new Error(`unknown op ${op.op}`);
     }
     const records = session.history.records;
+    const p = session.project;
     return {
         result,
+        project:
+            `${p.beatsPerBar}/${p.timeSignatureDenominator} scale=${p.baseScale} ` +
+            `custom=${p.useCustomScale} dirty=${p.dirty}`,
         history: records.length,
         label: records.at(-1)?.label ?? null,
         cache: session.clipboardMidi.map(([guid]) => guid),
@@ -156,30 +207,30 @@ function summary(tl: TimelineState, names: Names): unknown {
     };
 }
 
-describe("MIDI-as-take import commands", () => {
-    it("replays the app's imports, replaces and splits with the same results and states", async () => {
-        let clock = 0;
-        const session = new Session({
-            fs,
-            nowMs: () => (clock += 10),
-        });
-        session.timeline = await seed();
-        const names = new Names();
+async function replay(trace: Fixture): Promise<void> {
+    let clock = 0;
+    const session = new Session({ fs, nowMs: () => (clock += 10) });
+    session.timeline = await seed();
+    const names = new Names();
+    names.noteTimeline(session.timeline);
+    expect(trace.trace).toHaveLength(trace.script.length);
+    let last: unknown = null;
+    for (const [step, op] of trace.script.entries()) {
+        const result = await run(session, names, op);
         names.noteTimeline(session.timeline);
-        expect(fixture.trace).toHaveLength(fixture.script.length);
-        let last: unknown = null;
-        for (const [step, op] of fixture.script.entries()) {
-            const result = await run(session, names, op);
-            names.noteTimeline(session.timeline);
-            const expected = fixture.trace[step];
-            const label = `step ${step} (${op.op} ${JSON.stringify(op.req ?? op.clip ?? "")})`;
-            expect(names.renameJson(result), label).toEqual(expected.result);
-            const now = summary(session.timeline, names);
-            const shown = JSON.stringify(now) === JSON.stringify(last) ? null : now;
-            last = now;
-            expect(shown, label).toEqual(expected.summary);
-            const text = stateText(names, session.timeline);
-            expect(blake3Hex(new TextEncoder().encode(text)), label).toBe(expected.state_blake3);
-        }
-    });
+        const expected = trace.trace[step];
+        const label = `step ${step} (${op.op} ${JSON.stringify(op.req ?? op.clip ?? "")})`;
+        expect(names.renameJson(result), label).toEqual(expected.result);
+        const now = summary(session.timeline, names);
+        const shown = JSON.stringify(now) === JSON.stringify(last) ? null : now;
+        last = now;
+        expect(shown, label).toEqual(expected.summary);
+        const text = stateText(names, session.timeline);
+        expect(blake3Hex(new TextEncoder().encode(text)), label).toBe(expected.state_blake3);
+    }
+}
+
+describe("MIDI import commands", () => {
+    it("replays the app's take imports, replaces and splits", () => replay(fixture));
+    it("replays the app's pitch-reference clip imports and replaces", () => replay(clipFixture));
 });

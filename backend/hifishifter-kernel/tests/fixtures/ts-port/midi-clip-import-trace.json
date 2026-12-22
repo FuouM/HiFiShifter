@@ -1,0 +1,3279 @@
+{
+  "script": [
+    {
+      "files": {
+        "bend.mid": {
+          "input": "bend_range"
+        },
+        "late.mid": {
+          "hex": "4d546864000000060001000201e04d54726b0000001800ff51030927c000ff0309436f6e647563746f7200ff2f004d54726b0000003000ff03044c6174658620903e6450803e0082409040645046648120804600812040008620903264831080320000ff2f00"
+        },
+        "meter.mid": {
+          "hex": "4d546864000000060001000201e04d54726b0000002600ff510307a12000ff58040603180800ff5902020000ff0309436f6e647563746f7200ff2f004d54726b0000002000ff03054d657465728550903e648170803e0000904264836080420000ff2f00"
+        },
+        "meter4.mid": {
+          "hex": "4d546864000000060001000201e04d54726b0000002600ff510307a12000ff58040602180800ff5902020000ff0309436f6e647563746f7200ff2f004d54726b0000001700ff03054d657465728550903e648170803e0000ff2f00"
+        },
+        "notempo.mid": {
+          "input": "no_tempo"
+        },
+        "rich.mid": {
+          "input": "rich"
+        },
+        "silent.mid": {
+          "input": "empty_tracks"
+        },
+        "smpte.mid": {
+          "input": "smpte"
+        },
+        "tiny.mid": {
+          "hex": "4d546864000000060000000101e04d54726b0000001c00ff510307a12000ff030454696e7982209042643080420000ff2f00"
+        }
+      },
+      "op": "files"
+    },
+    {
+      "op": "clip",
+      "req": {
+        "midiPath": "<midi>/missing.mid"
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "clipboardGuid": "nope",
+        "midiPath": ""
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "midiPath": "<midi>/silent.mid"
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "midiPath": "<midi>/silent.mid",
+        "multiTrackMerge": false
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "midiPath": "<midi>/rich.mid",
+        "trackIndices": [
+          0
+        ]
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "midiPath": "<midi>/rich.mid",
+        "multiTrackMerge": false,
+        "trackIndices": [
+          9
+        ]
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "midiPath": "<midi>/rich.mid",
+        "startSec": 1.0
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "closeLeadingGap": false,
+        "fillGaps": true,
+        "midiPath": "<midi>/late.mid",
+        "noteBpmMode": "project",
+        "startSec": 2.0,
+        "trackId": "track_ref"
+      }
+    },
+    {
+      "guid": "late",
+      "hex": "4d546864000000060001000201e04d54726b0000001800ff51030927c000ff0309436f6e647563746f7200ff2f004d54726b0000003000ff03044c6174658620903e6450803e0082409040645046648120804600812040008620903264831080320000ff2f00",
+      "op": "put"
+    },
+    {
+      "op": "clip",
+      "req": {
+        "clipboardGuid": "late",
+        "midiPath": "",
+        "noteBpmMode": "specified",
+        "specifiedBpm": 50.0,
+        "startSec": -2.0,
+        "trackId": "track_new"
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "midiPath": "<midi>/rich.mid",
+        "startSec": 3.0,
+        "trackIndices": [
+          2,
+          1,
+          2,
+          7
+        ]
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "fillGaps": true,
+        "midiPath": "<midi>/rich.mid",
+        "multiTrackMerge": false,
+        "startSec": 0.5,
+        "trackId": "track_bus"
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "closeLeadingGap": false,
+        "midiPath": "<midi>/rich.mid",
+        "multiTrackMerge": false,
+        "trackIndices": [
+          2,
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "clipboardGuid": "late",
+        "midiPath": "",
+        "multiTrackMerge": false,
+        "noteBpmMode": "project",
+        "trackId": "track_vox2"
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "midiPath": "<midi>/bend.mid",
+        "multiTrackMerge": false,
+        "trackId": "track_orphan"
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "importMidiAsTempoMap": true,
+        "midiPath": "<midi>/rich.mid"
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "importMidiAsTempoMap": true,
+        "importMidiKeySignature": true,
+        "midiPath": "<midi>/rich.mid",
+        "startSec": 4.0
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "importMidiAsTempoMap": true,
+        "importMidiKeySignature": true,
+        "importMidiTempo": false,
+        "importMidiTimeSignature": false,
+        "midiPath": "<midi>/rich.mid",
+        "startSec": 5.0
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "importMidiAsTempoMap": true,
+        "midiPath": "<midi>/late.mid"
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "importMidiAsTempoMap": true,
+        "midiPath": "<midi>/late.mid"
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "importMidiAsTempoMap": true,
+        "midiPath": "<midi>/notempo.mid"
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "importMidiAsTempoMap": true,
+        "importMidiBpmAsProject": true,
+        "midiPath": "<midi>/rich.mid",
+        "multiTrackMerge": false,
+        "noteBpmMode": "project"
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "importMidiAsTempoMap": true,
+        "importMidiTempo": false,
+        "importMidiTimeSignature": false,
+        "midiPath": "<midi>/notempo.mid"
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "importMidiAsTempoMap": true,
+        "importMidiBpmAsProject": true,
+        "midiPath": "<midi>/smpte.mid"
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "importMidiAsTempoMap": true,
+        "importMidiKeySignature": true,
+        "midiPath": "<midi>/meter.mid",
+        "startSec": 6.0
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "importMidiAsTempoMap": true,
+        "importMidiKeySignature": true,
+        "midiPath": "<midi>/meter.mid",
+        "startSec": 6.5
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "importMidiAsTempoMap": true,
+        "importMidiTempo": false,
+        "midiPath": "<midi>/meter.mid",
+        "startSec": 7.0
+      }
+    },
+    {
+      "op": "clean"
+    },
+    {
+      "op": "clip",
+      "req": {
+        "importMidiAsTempoMap": true,
+        "importMidiKeySignature": true,
+        "midiPath": "<midi>/meter4.mid",
+        "startSec": 7.0
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "importMidiAsTempoMap": true,
+        "midiPath": "<midi>/notempo.mid",
+        "startSec": 7.2
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "importMidiBpmAsProject": true,
+        "midiPath": "<midi>/late.mid",
+        "startSec": 7.5
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "midiPath": "<midi>/tiny.mid",
+        "startSec": 8.0
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "closeLeadingGap": false,
+        "midiPath": "<midi>/tiny.mid",
+        "multiTrackMerge": false,
+        "startSec": 8.5
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "importMidiAsTempoMap": true,
+        "importMidiKeySignature": true,
+        "midiPath": "<midi>/meter.mid",
+        "startSec": 6.0
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "importMidiAsTempoMap": true,
+        "importMidiKeySignature": true,
+        "midiPath": "<midi>/meter.mid",
+        "startSec": 6.5
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "importMidiAsTempoMap": true,
+        "importMidiTempo": false,
+        "midiPath": "<midi>/meter.mid",
+        "startSec": 7.0
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "importMidiBpmAsProject": true,
+        "midiPath": "<midi>/late.mid",
+        "startSec": 7.5
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "midiPath": "<midi>/tiny.mid",
+        "startSec": 8.0
+      }
+    },
+    {
+      "op": "clip",
+      "req": {
+        "closeLeadingGap": false,
+        "midiPath": "<midi>/tiny.mid",
+        "multiTrackMerge": false,
+        "startSec": 8.5
+      }
+    },
+    {
+      "op": "replace_data",
+      "req": {
+        "clipId": "nope",
+        "midiPath": "<midi>/late.mid"
+      }
+    },
+    {
+      "op": "replace_data",
+      "req": {
+        "clipId": "clip#1",
+        "midiPath": "<midi>/missing.mid"
+      }
+    },
+    {
+      "op": "replace_data",
+      "req": {
+        "clipId": "clip#1",
+        "midiPath": "<midi>/silent.mid"
+      }
+    },
+    {
+      "op": "replace_data",
+      "req": {
+        "clipId": "clip#1",
+        "closeLeadingGap": false,
+        "fillGaps": true,
+        "midiPath": "<midi>/late.mid"
+      }
+    },
+    {
+      "clip": "clip#2",
+      "clip_playback_rate": 0.75,
+      "op": "clip_fields",
+      "playback_rate": 2.0,
+      "reversed": true,
+      "source_start_sec": 0.5
+    },
+    {
+      "op": "replace_data",
+      "req": {
+        "clipId": "clip#2",
+        "midiPath": "<midi>/rich.mid",
+        "noteBpmMode": "specified",
+        "specifiedBpm": 240.0,
+        "trackIndices": [
+          1
+        ]
+      }
+    },
+    {
+      "guid": "rich",
+      "input": "rich",
+      "op": "put"
+    },
+    {
+      "op": "replace_data",
+      "req": {
+        "clipId": "clip_audio",
+        "clipboardGuid": "rich",
+        "importMidiBpmAsProject": true,
+        "midiPath": "",
+        "noteBpmMode": "project"
+      }
+    },
+    {
+      "op": "replace_data",
+      "req": {
+        "clipId": "clip_ref",
+        "clipboardGuid": "rich",
+        "midiPath": ""
+      }
+    },
+    {
+      "op": "replace_data",
+      "req": {
+        "clipId": "clip_ref",
+        "fillGaps": true,
+        "midiPath": "<midi>/late.mid"
+      }
+    },
+    {
+      "op": "replace_data",
+      "req": {
+        "clipId": "clip_follow",
+        "midiPath": "<midi>/tiny.mid"
+      }
+    }
+  ],
+  "trace": [
+    {
+      "result": {
+        "cache": [],
+        "history": 0,
+        "label": null,
+        "project": "4/4 scale=C custom=false dirty=false",
+        "result": null
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": {
+        "bpm": 128.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0"
+        ],
+        "selected_clip": "clip_audio",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track_ref 'Ref' parent= order=2"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 0,
+        "label": null,
+        "project": "4/4 scale=C custom=false dirty=false",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": null,
+          "created_track_ids": null,
+          "missing_files": [
+            "file_not_found"
+          ],
+          "ok": false,
+          "selected_clip_id": null
+        }
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 0,
+        "label": null,
+        "project": "4/4 scale=C custom=false dirty=false",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": null,
+          "created_track_ids": null,
+          "missing_files": [
+            "midi_clipboard_guid_not_found"
+          ],
+          "ok": false,
+          "selected_clip_id": null
+        }
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 0,
+        "label": null,
+        "project": "4/4 scale=C custom=false dirty=false",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": null,
+          "created_track_ids": null,
+          "missing_files": [
+            "no_notes_in_track"
+          ],
+          "ok": false,
+          "selected_clip_id": null
+        }
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 0,
+        "label": null,
+        "project": "4/4 scale=C custom=false dirty=false",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": null,
+          "created_track_ids": null,
+          "missing_files": [
+            "no_notes_in_track"
+          ],
+          "ok": false,
+          "selected_clip_id": null
+        }
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 0,
+        "label": null,
+        "project": "4/4 scale=C custom=false dirty=false",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": null,
+          "created_track_ids": null,
+          "missing_files": [
+            "no_notes_in_track"
+          ],
+          "ok": false,
+          "selected_clip_id": null
+        }
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 0,
+        "label": null,
+        "project": "4/4 scale=C custom=false dirty=false",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": null,
+          "created_track_ids": null,
+          "missing_files": [
+            "no_notes_in_track"
+          ],
+          "ok": false,
+          "selected_clip_id": null
+        }
+      },
+      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 2,
+        "label": "import_midi",
+        "project": "4/4 scale=C custom=false dirty=true",
+        "result": {
+          "bpm": 128.0,
+          "created_clip_ids": [
+            "clip#1"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#1"
+        }
+      },
+      "state_blake3": "22492cc630fa5b99cea22de8abfed043464d2f9e5bb9fcb0975595ed00555a6d",
+      "summary": {
+        "bpm": 128.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11"
+        ],
+        "selected_clip": "clip#1",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track_ref 'Ref' parent= order=2"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 3,
+        "label": "import_midi",
+        "project": "4/4 scale=C custom=false dirty=true",
+        "result": {
+          "bpm": 128.0,
+          "created_clip_ids": [
+            "clip#2"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#2"
+        }
+      },
+      "state_blake3": "c91fac51905a97388e4a9786323dfc47edc4be9fdcda8507a59743ef0ab084e0",
+      "summary": {
+        "bpm": 128.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4"
+        ],
+        "selected_clip": "clip#2",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track_ref 'Ref' parent= order=2"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [
+          "late"
+        ],
+        "history": 3,
+        "label": "import_midi",
+        "project": "4/4 scale=C custom=false dirty=true",
+        "result": null
+      },
+      "state_blake3": "c91fac51905a97388e4a9786323dfc47edc4be9fdcda8507a59743ef0ab084e0",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [
+          "late"
+        ],
+        "history": 4,
+        "label": "import_midi",
+        "project": "4/4 scale=C custom=false dirty=true",
+        "result": {
+          "bpm": 128.0,
+          "created_clip_ids": [
+            "clip#3"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#3"
+        }
+      },
+      "state_blake3": "aea519b2f486fd8ba36a3ce4b265ac93dd13cb538eab3ec27fe84c31875a07a9",
+      "summary": {
+        "bpm": 128.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4"
+        ],
+        "selected_clip": "clip#3",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track_ref 'Ref' parent= order=2",
+          "track_new 'Track' parent= order=3"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [
+          "late"
+        ],
+        "history": 5,
+        "label": "import_midi",
+        "project": "4/4 scale=C custom=false dirty=true",
+        "result": {
+          "bpm": 128.0,
+          "created_clip_ids": [
+            "clip#4"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#4"
+        }
+      },
+      "state_blake3": "02c04945c1848ecc329c832f41175a8393518d8a81b35e79006ba3878caba775",
+      "summary": {
+        "bpm": 128.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13"
+        ],
+        "selected_clip": "clip#4",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track_ref 'Ref' parent= order=2",
+          "track_new 'Track' parent= order=3"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [
+          "late"
+        ],
+        "history": 6,
+        "label": "import_midi",
+        "project": "4/4 scale=C custom=false dirty=true",
+        "result": {
+          "bpm": 128.0,
+          "created_clip_ids": [
+            "clip#5",
+            "clip#6",
+            "clip#7"
+          ],
+          "created_track_ids": [
+            "track#1",
+            "track#2"
+          ],
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#7"
+        }
+      },
+      "state_blake3": "84b8c025ea918a10a8cad16ab27454998d7b3ed3bb6b984ff2767ca84a04fcdc",
+      "summary": {
+        "bpm": 128.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2"
+        ],
+        "selected_clip": "clip#7",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track_new 'Track' parent= order=4",
+          "track#2 'rich' parent= order=5"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [
+          "late"
+        ],
+        "history": 7,
+        "label": "import_midi",
+        "project": "4/4 scale=C custom=false dirty=true",
+        "result": {
+          "bpm": 128.0,
+          "created_clip_ids": [
+            "clip#8",
+            "clip#9",
+            "clip#10"
+          ],
+          "created_track_ids": [
+            "track#3",
+            "track#4",
+            "track#5"
+          ],
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#10"
+        }
+      },
+      "state_blake3": "4bdcc02bcb74d5e79551ad58539e7b81303f90de771785cef64e390ac6f853d8",
+      "summary": {
+        "bpm": 128.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3"
+        ],
+        "selected_clip": "clip#10",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track_new 'Track' parent= order=4",
+          "track#2 'rich' parent= order=5",
+          "track#3 'rich' parent= order=6",
+          "track#4 'rich' parent= order=7",
+          "track#5 'rich -   Lead�  #2' parent= order=8"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 8,
+        "label": "import_midi",
+        "project": "4/4 scale=C custom=false dirty=true",
+        "result": {
+          "bpm": 128.0,
+          "created_clip_ids": [
+            "clip#11",
+            "clip#12"
+          ],
+          "created_track_ids": [
+            "track#6"
+          ],
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#12"
+        }
+      },
+      "state_blake3": "aa1ae3fb0463f7f29d6a800833ca7151f36eb483c9e16826f3901db14ad0c292",
+      "summary": {
+        "bpm": 128.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1"
+        ],
+        "selected_clip": "clip#12",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 9,
+        "label": "import_midi",
+        "project": "4/4 scale=C custom=false dirty=true",
+        "result": {
+          "bpm": 128.0,
+          "created_clip_ids": [
+            "clip#13"
+          ],
+          "created_track_ids": [],
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#13"
+        }
+      },
+      "state_blake3": "fa5488636e53b02b9c48ddffe53ae8ed6d49bec4386399d214272c34d3b65302",
+      "summary": {
+        "bpm": 128.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3"
+        ],
+        "selected_clip": "clip#13",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 11,
+        "label": "import_midi",
+        "project": "3/8 scale=C custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": [
+            "clip#14"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#14"
+        }
+      },
+      "state_blake3": "8be56bd40185352a73687209470904ae442d3f2be3201e3f55e0692a79bba9bf",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11"
+        ],
+        "selected_clip": "clip#14",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 13,
+        "label": "import_midi",
+        "project": "3/8 scale=Bb custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": [
+            "clip#15"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#15"
+        }
+      },
+      "state_blake3": "308e40f43fcaabe62ee2290c07476ff93c5c7e71e713abb762395cd74458c281",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11"
+        ],
+        "selected_clip": "clip#15",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 14,
+        "label": "import_midi",
+        "project": "3/8 scale=Bb custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": [
+            "clip#16"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#16"
+        }
+      },
+      "state_blake3": "c1158b460b6fc312160fde7526c1c8d3dc07883eafb97c9046a97e7132077551",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11"
+        ],
+        "selected_clip": "clip#16",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 16,
+        "label": "import_midi",
+        "project": "3/8 scale=Bb custom=false dirty=true",
+        "result": {
+          "bpm": 100.0,
+          "created_clip_ids": [
+            "clip#17"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#17"
+        }
+      },
+      "state_blake3": "a414f0eb44cef5017088e6137c19734424e23b5b082c9436baf8dd95c2f18f04",
+      "summary": {
+        "bpm": 100.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4"
+        ],
+        "selected_clip": "clip#17",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 17,
+        "label": "import_midi",
+        "project": "3/8 scale=Bb custom=false dirty=true",
+        "result": {
+          "bpm": 100.0,
+          "created_clip_ids": [
+            "clip#18"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#18"
+        }
+      },
+      "state_blake3": "8636579503aef81a1e733178dd73105865de692299fedf94ef6743a49e53da6c",
+      "summary": {
+        "bpm": 100.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4"
+        ],
+        "selected_clip": "clip#18",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 18,
+        "label": "import_midi",
+        "project": "3/8 scale=Bb custom=false dirty=true",
+        "result": {
+          "bpm": 100.0,
+          "created_clip_ids": [
+            "clip#19"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#19"
+        }
+      },
+      "state_blake3": "f6d0e0dea405bb3833d3345aa80da3560e34b79d77bcfaab51f3fa9aff3f55e2",
+      "summary": {
+        "bpm": 100.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2"
+        ],
+        "selected_clip": "clip#19",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 20,
+        "label": "import_midi",
+        "project": "3/8 scale=Bb custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": [
+            "clip#20",
+            "clip#21",
+            "clip#22"
+          ],
+          "created_track_ids": [
+            "track#7",
+            "track#8",
+            "track#9"
+          ],
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#22"
+        }
+      },
+      "state_blake3": "68a51f5ad724f626c83dfeff1d859f21b73bb970044628457c2c66ae2b116d13",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2"
+        ],
+        "selected_clip": "clip#22",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 22,
+        "label": "import_midi",
+        "project": "3/8 scale=Bb custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": [
+            "clip#23"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#23"
+        }
+      },
+      "state_blake3": "422b990448592a1847d47e49b6a6b921829b61baa93b98016724a29c103b08c1",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2"
+        ],
+        "selected_clip": "clip#23",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 23,
+        "label": "import_midi",
+        "project": "3/8 scale=Bb custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": [
+            "clip#24"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#24"
+        }
+      },
+      "state_blake3": "464101ac77022ce8c8de59660c1d5ba91cd11b3d63a650acbffc4a600573c5b8",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2",
+          "clip#24 on track#9 'smpte' at 0 len 1.5 cyan notes=1"
+        ],
+        "selected_clip": "clip#24",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 25,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": [
+            "clip#25"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#25"
+        }
+      },
+      "state_blake3": "00f1c1603c1f8ab601b2044e0e4b62cd1f8df621bb2ffd9619609ad96e64e732",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2",
+          "clip#24 on track#9 'smpte' at 0 len 1.5 cyan notes=1",
+          "clip#25 on track#9 'meter' at 6 len 0.75 cyan notes=2"
+        ],
+        "selected_clip": "clip#25",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 26,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": [
+            "clip#26"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#26"
+        }
+      },
+      "state_blake3": "f79d6597346c7d4a0fa040c1318afd03ccd837595dd8c6cd5ba2ffa211b478b3",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2",
+          "clip#24 on track#9 'smpte' at 0 len 1.5 cyan notes=1",
+          "clip#25 on track#9 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#26 on track#9 'meter' at 6.5 len 0.75 cyan notes=2"
+        ],
+        "selected_clip": "clip#26",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 27,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": [
+            "clip#27"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#27"
+        }
+      },
+      "state_blake3": "c1bed2185d09fd1a622bf04eab36dacd20b2f2e70be117b1f3db573e7bf7baa8",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2",
+          "clip#24 on track#9 'smpte' at 0 len 1.5 cyan notes=1",
+          "clip#25 on track#9 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#26 on track#9 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#27 on track#9 'meter' at 7 len 0.75 cyan notes=2"
+        ],
+        "selected_clip": "clip#27",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 27,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=false",
+        "result": null
+      },
+      "state_blake3": "c1bed2185d09fd1a622bf04eab36dacd20b2f2e70be117b1f3db573e7bf7baa8",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 29,
+        "label": "import_midi",
+        "project": "6/4 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": [
+            "clip#28"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#28"
+        }
+      },
+      "state_blake3": "f322a196813690f1294d52d0b40fe3f260defb9bd29646b9b454858cedc9bab8",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2",
+          "clip#24 on track#9 'smpte' at 0 len 1.5 cyan notes=1",
+          "clip#25 on track#9 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#26 on track#9 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#27 on track#9 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#28 on track#9 'meter4' at 7 len 0.25 cyan notes=1"
+        ],
+        "selected_clip": "clip#28",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 30,
+        "label": "import_midi",
+        "project": "6/4 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": [
+            "clip#29"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#29"
+        }
+      },
+      "state_blake3": "9d139c0e664a07c948bf61de5f84daf7777085caaf9e5a6a5005fa025e4f1677",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2",
+          "clip#24 on track#9 'smpte' at 0 len 1.5 cyan notes=1",
+          "clip#25 on track#9 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#26 on track#9 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#27 on track#9 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#28 on track#9 'meter4' at 7 len 0.25 cyan notes=1",
+          "clip#29 on track#9 'notempo' at 7.2 len 1.25 cyan notes=2"
+        ],
+        "selected_clip": "clip#29",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 31,
+        "label": "import_midi",
+        "project": "6/4 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 100.0,
+          "created_clip_ids": [
+            "clip#30"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#30"
+        }
+      },
+      "state_blake3": "842b49933ed0661680392cd3bb0bb309acb7d78c3432ed3edd0f473ad927d897",
+      "summary": {
+        "bpm": 100.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2",
+          "clip#24 on track#9 'smpte' at 0 len 1.5 cyan notes=1",
+          "clip#25 on track#9 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#26 on track#9 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#27 on track#9 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#28 on track#9 'meter4' at 7 len 0.25 cyan notes=1",
+          "clip#29 on track#9 'notempo' at 7.2 len 1.25 cyan notes=2",
+          "clip#30 on track#9 'late' at 7.5 len 2.4999999999999996 cyan notes=4"
+        ],
+        "selected_clip": "clip#30",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 32,
+        "label": "import_midi",
+        "project": "6/4 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 100.0,
+          "created_clip_ids": [
+            "clip#31"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#31"
+        }
+      },
+      "state_blake3": "e8739e54d80e28c256ce86a959a47564f03dc1ec9f89de24db9e9f3462be639a",
+      "summary": {
+        "bpm": 100.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2",
+          "clip#24 on track#9 'smpte' at 0 len 1.5 cyan notes=1",
+          "clip#25 on track#9 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#26 on track#9 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#27 on track#9 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#28 on track#9 'meter4' at 7 len 0.25 cyan notes=1",
+          "clip#29 on track#9 'notempo' at 7.2 len 1.25 cyan notes=2",
+          "clip#30 on track#9 'late' at 7.5 len 2.4999999999999996 cyan notes=4",
+          "clip#31 on track#9 'tiny' at 8 len 0.1 cyan notes=1"
+        ],
+        "selected_clip": "clip#31",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 33,
+        "label": "import_midi",
+        "project": "6/4 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 100.0,
+          "created_clip_ids": [
+            "clip#32"
+          ],
+          "created_track_ids": [
+            "track#10"
+          ],
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#32"
+        }
+      },
+      "state_blake3": "95f4e2a37678525635ceb467c2191a20070e769525e50a92cb4791867e9304fa",
+      "summary": {
+        "bpm": 100.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2",
+          "clip#24 on track#9 'smpte' at 0 len 1.5 cyan notes=1",
+          "clip#25 on track#9 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#26 on track#9 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#27 on track#9 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#28 on track#9 'meter4' at 7 len 0.25 cyan notes=1",
+          "clip#29 on track#9 'notempo' at 7.2 len 1.25 cyan notes=2",
+          "clip#30 on track#9 'late' at 7.5 len 2.4999999999999996 cyan notes=4",
+          "clip#31 on track#9 'tiny' at 8 len 0.1 cyan notes=1",
+          "clip#32 on track#10 'tiny - Tiny' at 8.5 len 0.35 cyan notes=1"
+        ],
+        "selected_clip": "clip#32",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12",
+          "track#10 'tiny' parent= order=13"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 35,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": [
+            "clip#33"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#33"
+        }
+      },
+      "state_blake3": "a6f8527ddeae0bf8708c2baa91f37bb02d4834823d333cc981af0317f93681ae",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2",
+          "clip#24 on track#9 'smpte' at 0 len 1.5 cyan notes=1",
+          "clip#25 on track#9 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#26 on track#9 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#27 on track#9 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#28 on track#9 'meter4' at 7 len 0.25 cyan notes=1",
+          "clip#29 on track#9 'notempo' at 7.2 len 1.25 cyan notes=2",
+          "clip#30 on track#9 'late' at 7.5 len 2.4999999999999996 cyan notes=4",
+          "clip#31 on track#9 'tiny' at 8 len 0.1 cyan notes=1",
+          "clip#32 on track#10 'tiny - Tiny' at 8.5 len 0.35 cyan notes=1",
+          "clip#33 on track#10 'meter' at 6 len 0.75 cyan notes=2"
+        ],
+        "selected_clip": "clip#33",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12",
+          "track#10 'tiny' parent= order=13"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 36,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": [
+            "clip#34"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#34"
+        }
+      },
+      "state_blake3": "71a9288c64a6690fd8e480067fc268f726bc5fc4c316240bd47b0d8b032c203b",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2",
+          "clip#24 on track#9 'smpte' at 0 len 1.5 cyan notes=1",
+          "clip#25 on track#9 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#26 on track#9 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#27 on track#9 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#28 on track#9 'meter4' at 7 len 0.25 cyan notes=1",
+          "clip#29 on track#9 'notempo' at 7.2 len 1.25 cyan notes=2",
+          "clip#30 on track#9 'late' at 7.5 len 2.4999999999999996 cyan notes=4",
+          "clip#31 on track#9 'tiny' at 8 len 0.1 cyan notes=1",
+          "clip#32 on track#10 'tiny - Tiny' at 8.5 len 0.35 cyan notes=1",
+          "clip#33 on track#10 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#34 on track#10 'meter' at 6.5 len 0.75 cyan notes=2"
+        ],
+        "selected_clip": "clip#34",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12",
+          "track#10 'tiny' parent= order=13"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 37,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": [
+            "clip#35"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#35"
+        }
+      },
+      "state_blake3": "a48b3aba114ff5b73bcae40d6c975405995c5cf240d3d8f4321e2a0f2b0f1b05",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2",
+          "clip#24 on track#9 'smpte' at 0 len 1.5 cyan notes=1",
+          "clip#25 on track#9 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#26 on track#9 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#27 on track#9 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#28 on track#9 'meter4' at 7 len 0.25 cyan notes=1",
+          "clip#29 on track#9 'notempo' at 7.2 len 1.25 cyan notes=2",
+          "clip#30 on track#9 'late' at 7.5 len 2.4999999999999996 cyan notes=4",
+          "clip#31 on track#9 'tiny' at 8 len 0.1 cyan notes=1",
+          "clip#32 on track#10 'tiny - Tiny' at 8.5 len 0.35 cyan notes=1",
+          "clip#33 on track#10 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#34 on track#10 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#35 on track#10 'meter' at 7 len 0.75 cyan notes=2"
+        ],
+        "selected_clip": "clip#35",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12",
+          "track#10 'tiny' parent= order=13"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 38,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 100.0,
+          "created_clip_ids": [
+            "clip#36"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#36"
+        }
+      },
+      "state_blake3": "9ab07cc481b62ee4acf6e4061529b5cc401e3407fcdffece85ca8e73f883120c",
+      "summary": {
+        "bpm": 100.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2",
+          "clip#24 on track#9 'smpte' at 0 len 1.5 cyan notes=1",
+          "clip#25 on track#9 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#26 on track#9 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#27 on track#9 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#28 on track#9 'meter4' at 7 len 0.25 cyan notes=1",
+          "clip#29 on track#9 'notempo' at 7.2 len 1.25 cyan notes=2",
+          "clip#30 on track#9 'late' at 7.5 len 2.4999999999999996 cyan notes=4",
+          "clip#31 on track#9 'tiny' at 8 len 0.1 cyan notes=1",
+          "clip#32 on track#10 'tiny - Tiny' at 8.5 len 0.35 cyan notes=1",
+          "clip#33 on track#10 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#34 on track#10 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#35 on track#10 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#36 on track#10 'late' at 7.5 len 2.4999999999999996 cyan notes=4"
+        ],
+        "selected_clip": "clip#36",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12",
+          "track#10 'tiny' parent= order=13"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 39,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 100.0,
+          "created_clip_ids": [
+            "clip#37"
+          ],
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#37"
+        }
+      },
+      "state_blake3": "3d62516cc290deac5fd8c24a4dab6fcdf1e1895257d0e1d2de24829684c9a04e",
+      "summary": {
+        "bpm": 100.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2",
+          "clip#24 on track#9 'smpte' at 0 len 1.5 cyan notes=1",
+          "clip#25 on track#9 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#26 on track#9 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#27 on track#9 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#28 on track#9 'meter4' at 7 len 0.25 cyan notes=1",
+          "clip#29 on track#9 'notempo' at 7.2 len 1.25 cyan notes=2",
+          "clip#30 on track#9 'late' at 7.5 len 2.4999999999999996 cyan notes=4",
+          "clip#31 on track#9 'tiny' at 8 len 0.1 cyan notes=1",
+          "clip#32 on track#10 'tiny - Tiny' at 8.5 len 0.35 cyan notes=1",
+          "clip#33 on track#10 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#34 on track#10 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#35 on track#10 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#36 on track#10 'late' at 7.5 len 2.4999999999999996 cyan notes=4",
+          "clip#37 on track#10 'tiny' at 8 len 0.1 cyan notes=1"
+        ],
+        "selected_clip": "clip#37",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12",
+          "track#10 'tiny' parent= order=13"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 40,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 100.0,
+          "created_clip_ids": [
+            "clip#38"
+          ],
+          "created_track_ids": [
+            "track#11"
+          ],
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#38"
+        }
+      },
+      "state_blake3": "d199108cc381a7c65e807bfefbbdba159116e67702bd7f5876619cfa8bd6eddb",
+      "summary": {
+        "bpm": 100.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'rich' at 1 len 1.19375 cyan notes=11",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2",
+          "clip#24 on track#9 'smpte' at 0 len 1.5 cyan notes=1",
+          "clip#25 on track#9 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#26 on track#9 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#27 on track#9 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#28 on track#9 'meter4' at 7 len 0.25 cyan notes=1",
+          "clip#29 on track#9 'notempo' at 7.2 len 1.25 cyan notes=2",
+          "clip#30 on track#9 'late' at 7.5 len 2.4999999999999996 cyan notes=4",
+          "clip#31 on track#9 'tiny' at 8 len 0.1 cyan notes=1",
+          "clip#32 on track#10 'tiny - Tiny' at 8.5 len 0.35 cyan notes=1",
+          "clip#33 on track#10 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#34 on track#10 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#35 on track#10 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#36 on track#10 'late' at 7.5 len 2.4999999999999996 cyan notes=4",
+          "clip#37 on track#10 'tiny' at 8 len 0.1 cyan notes=1",
+          "clip#38 on track#11 'tiny - Tiny' at 8.5 len 0.35 cyan notes=1"
+        ],
+        "selected_clip": "clip#38",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12",
+          "track#10 'tiny' parent= order=13",
+          "track#11 'tiny' parent= order=14"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 41,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": null,
+          "created_track_ids": null,
+          "missing_files": [
+            "clip_not_found"
+          ],
+          "ok": false,
+          "selected_clip_id": null
+        }
+      },
+      "state_blake3": "d199108cc381a7c65e807bfefbbdba159116e67702bd7f5876619cfa8bd6eddb",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 41,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": null,
+          "created_track_ids": null,
+          "missing_files": [
+            "file_not_found"
+          ],
+          "ok": false,
+          "selected_clip_id": null
+        }
+      },
+      "state_blake3": "d199108cc381a7c65e807bfefbbdba159116e67702bd7f5876619cfa8bd6eddb",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 41,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": null,
+          "created_track_ids": null,
+          "missing_files": [
+            "no_notes_in_track"
+          ],
+          "ok": false,
+          "selected_clip_id": null
+        }
+      },
+      "state_blake3": "d199108cc381a7c65e807bfefbbdba159116e67702bd7f5876619cfa8bd6eddb",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 42,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 100.0,
+          "created_clip_ids": null,
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#38"
+        }
+      },
+      "state_blake3": "fbce14992a3f26e289d39280eded9a1674eb052e26482d8afdf0dc1f8d712202",
+      "summary": {
+        "bpm": 100.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'late' at 1 len 3.4999999999999996 cyan notes=4",
+          "clip#2 on track_ref 'late' at 2 len 2.7343749999999996 cyan notes=4",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2",
+          "clip#24 on track#9 'smpte' at 0 len 1.5 cyan notes=1",
+          "clip#25 on track#9 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#26 on track#9 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#27 on track#9 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#28 on track#9 'meter4' at 7 len 0.25 cyan notes=1",
+          "clip#29 on track#9 'notempo' at 7.2 len 1.25 cyan notes=2",
+          "clip#30 on track#9 'late' at 7.5 len 2.4999999999999996 cyan notes=4",
+          "clip#31 on track#9 'tiny' at 8 len 0.1 cyan notes=1",
+          "clip#32 on track#10 'tiny - Tiny' at 8.5 len 0.35 cyan notes=1",
+          "clip#33 on track#10 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#34 on track#10 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#35 on track#10 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#36 on track#10 'late' at 7.5 len 2.4999999999999996 cyan notes=4",
+          "clip#37 on track#10 'tiny' at 8 len 0.1 cyan notes=1",
+          "clip#38 on track#11 'tiny - Tiny' at 8.5 len 0.35 cyan notes=1"
+        ],
+        "selected_clip": "clip#38",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12",
+          "track#10 'tiny' parent= order=13",
+          "track#11 'tiny' parent= order=14"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 42,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=true",
+        "result": null
+      },
+      "state_blake3": "99d3f63da79fec8fbb52b7f2d72258c53c8e49a85eedd82bdccc92c6619bfd8c",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 43,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 100.0,
+          "created_clip_ids": null,
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#38"
+        }
+      },
+      "state_blake3": "870c8c2da733b18640980c2787ae45222a535ae179d95a986d17403824338fee",
+      "summary": {
+        "bpm": 100.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'vox.wav' at 1 len 3 emerald notes=0",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'late' at 1 len 3.4999999999999996 cyan notes=4",
+          "clip#2 on track_ref 'rich' at 2 len 0.596875 cyan notes=9",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2",
+          "clip#24 on track#9 'smpte' at 0 len 1.5 cyan notes=1",
+          "clip#25 on track#9 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#26 on track#9 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#27 on track#9 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#28 on track#9 'meter4' at 7 len 0.25 cyan notes=1",
+          "clip#29 on track#9 'notempo' at 7.2 len 1.25 cyan notes=2",
+          "clip#30 on track#9 'late' at 7.5 len 2.4999999999999996 cyan notes=4",
+          "clip#31 on track#9 'tiny' at 8 len 0.1 cyan notes=1",
+          "clip#32 on track#10 'tiny - Tiny' at 8.5 len 0.35 cyan notes=1",
+          "clip#33 on track#10 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#34 on track#10 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#35 on track#10 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#36 on track#10 'late' at 7.5 len 2.4999999999999996 cyan notes=4",
+          "clip#37 on track#10 'tiny' at 8 len 0.1 cyan notes=1",
+          "clip#38 on track#11 'tiny - Tiny' at 8.5 len 0.35 cyan notes=1"
+        ],
+        "selected_clip": "clip#38",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12",
+          "track#10 'tiny' parent= order=13",
+          "track#11 'tiny' parent= order=14"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [
+          "rich"
+        ],
+        "history": 43,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=true",
+        "result": null
+      },
+      "state_blake3": "870c8c2da733b18640980c2787ae45222a535ae179d95a986d17403824338fee",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 44,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": null,
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#38"
+        }
+      },
+      "state_blake3": "7e70ec55b445985651e5519f0a134d3372164e53edd0f675357cab6852ba8db1",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip_ref on track_ref 'melody.mid' at 0 len 4 emerald notes=2",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'MIDI' at 1 len 1.19375 emerald notes=11",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'late' at 1 len 3.4999999999999996 cyan notes=4",
+          "clip#2 on track_ref 'rich' at 2 len 0.596875 cyan notes=9",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2",
+          "clip#24 on track#9 'smpte' at 0 len 1.5 cyan notes=1",
+          "clip#25 on track#9 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#26 on track#9 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#27 on track#9 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#28 on track#9 'meter4' at 7 len 0.25 cyan notes=1",
+          "clip#29 on track#9 'notempo' at 7.2 len 1.25 cyan notes=2",
+          "clip#30 on track#9 'late' at 7.5 len 2.4999999999999996 cyan notes=4",
+          "clip#31 on track#9 'tiny' at 8 len 0.1 cyan notes=1",
+          "clip#32 on track#10 'tiny - Tiny' at 8.5 len 0.35 cyan notes=1",
+          "clip#33 on track#10 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#34 on track#10 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#35 on track#10 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#36 on track#10 'late' at 7.5 len 2.4999999999999996 cyan notes=4",
+          "clip#37 on track#10 'tiny' at 8 len 0.1 cyan notes=1",
+          "clip#38 on track#11 'tiny - Tiny' at 8.5 len 0.35 cyan notes=1"
+        ],
+        "selected_clip": "clip#38",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12",
+          "track#10 'tiny' parent= order=13",
+          "track#11 'tiny' parent= order=14"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 44,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": null,
+          "created_track_ids": null,
+          "missing_files": [
+            "midi_clipboard_guid_not_found"
+          ],
+          "ok": false,
+          "selected_clip_id": null
+        }
+      },
+      "state_blake3": "7e70ec55b445985651e5519f0a134d3372164e53edd0f675357cab6852ba8db1",
+      "summary": null
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 45,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": null,
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#38"
+        }
+      },
+      "state_blake3": "18701800bbaff455233ec3d4b448d7f5dd187cb0754a5f18d230042e9159f1f6",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip_ref on track_ref 'late' at 0 len 2.4999999999999996 emerald notes=4",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'follow' at 6 len 1 emerald notes=1",
+          "clip_audio on track_vox 'MIDI' at 1 len 1.19375 emerald notes=11",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'late' at 1 len 3.4999999999999996 cyan notes=4",
+          "clip#2 on track_ref 'rich' at 2 len 0.596875 cyan notes=9",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2",
+          "clip#24 on track#9 'smpte' at 0 len 1.5 cyan notes=1",
+          "clip#25 on track#9 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#26 on track#9 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#27 on track#9 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#28 on track#9 'meter4' at 7 len 0.25 cyan notes=1",
+          "clip#29 on track#9 'notempo' at 7.2 len 1.25 cyan notes=2",
+          "clip#30 on track#9 'late' at 7.5 len 2.4999999999999996 cyan notes=4",
+          "clip#31 on track#9 'tiny' at 8 len 0.1 cyan notes=1",
+          "clip#32 on track#10 'tiny - Tiny' at 8.5 len 0.35 cyan notes=1",
+          "clip#33 on track#10 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#34 on track#10 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#35 on track#10 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#36 on track#10 'late' at 7.5 len 2.4999999999999996 cyan notes=4",
+          "clip#37 on track#10 'tiny' at 8 len 0.1 cyan notes=1",
+          "clip#38 on track#11 'tiny - Tiny' at 8.5 len 0.35 cyan notes=1"
+        ],
+        "selected_clip": "clip#38",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12",
+          "track#10 'tiny' parent= order=13",
+          "track#11 'tiny' parent= order=14"
+        ]
+      }
+    },
+    {
+      "result": {
+        "cache": [],
+        "history": 46,
+        "label": "import_midi",
+        "project": "6/8 scale=D custom=false dirty=true",
+        "result": {
+          "bpm": 120.0,
+          "created_clip_ids": null,
+          "created_track_ids": null,
+          "missing_files": null,
+          "ok": true,
+          "selected_clip_id": "clip#38"
+        }
+      },
+      "state_blake3": "06f6a435fe6bc189937a5d9dbc986df20cd4c1da96e388d09846825746fc85be",
+      "summary": {
+        "bpm": 120.0,
+        "clips": [
+          "clip_ref on track_ref 'late' at 0 len 2.4999999999999996 emerald notes=4",
+          "clip_bend on track_ref 'bend' at 4 len 2 emerald notes=2",
+          "clip_follow on track_vox 'tiny' at 6 len 0.1 emerald notes=1",
+          "clip_audio on track_vox 'MIDI' at 1 len 1.19375 emerald notes=11",
+          "clip_loop on track_vox2 'loop.wav' at 0 len 8 emerald notes=0",
+          "clip_collapsed on track_orphan 'c.wav' at 9 len 2 emerald notes=0",
+          "clip#1 on track_vox 'late' at 1 len 3.4999999999999996 cyan notes=4",
+          "clip#2 on track_ref 'rich' at 2 len 0.596875 cyan notes=9",
+          "clip#3 on track_new 'MIDI' at 0 len 4.999999999999999 cyan notes=4",
+          "clip#4 on track_vox 'rich' at 3 len 1.19375 cyan notes=13",
+          "clip#5 on track_bus 'rich -   Lead�  #1' at 0.5 len 1.19375 cyan notes=6",
+          "clip#6 on track#1 'rich -   Lead�  #2' at 0.5 len 1.06875 cyan notes=3",
+          "clip#7 on track#2 'rich - Second' at 0.5 len 0.6041666666666666 cyan notes=2",
+          "clip#8 on track#3 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#9 on track#4 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#10 on track#5 'rich -   Lead�  #2' at 0 len 1.19375 cyan notes=3",
+          "clip#11 on track_vox2 'MIDI - Late #1' at 0 len 1.9531249999999996 cyan notes=3",
+          "clip#12 on track#6 'MIDI - Late #2' at 0 len 0.15624999999999978 cyan notes=1",
+          "clip#13 on track_orphan 'bend - Track 1' at 0 len 0.5859375 cyan notes=3",
+          "clip#14 on track#6 'rich' at 0 len 1.19375 cyan notes=11",
+          "clip#15 on track#6 'rich' at 4 len 1.19375 cyan notes=11",
+          "clip#16 on track#6 'rich' at 5 len 1.19375 cyan notes=11",
+          "clip#17 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#18 on track#6 'late' at 0 len 2.4999999999999996 cyan notes=4",
+          "clip#19 on track#6 'notempo' at 0 len 1.5 cyan notes=2",
+          "clip#20 on track#7 'rich -   Lead�  #1' at 0 len 1.19375 cyan notes=6",
+          "clip#21 on track#8 'rich -   Lead�  #2' at 0 len 1.06875 cyan notes=3",
+          "clip#22 on track#9 'rich - Second' at 0 len 0.6041666666666666 cyan notes=2",
+          "clip#23 on track#9 'notempo' at 0 len 1.25 cyan notes=2",
+          "clip#24 on track#9 'smpte' at 0 len 1.5 cyan notes=1",
+          "clip#25 on track#9 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#26 on track#9 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#27 on track#9 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#28 on track#9 'meter4' at 7 len 0.25 cyan notes=1",
+          "clip#29 on track#9 'notempo' at 7.2 len 1.25 cyan notes=2",
+          "clip#30 on track#9 'late' at 7.5 len 2.4999999999999996 cyan notes=4",
+          "clip#31 on track#9 'tiny' at 8 len 0.1 cyan notes=1",
+          "clip#32 on track#10 'tiny - Tiny' at 8.5 len 0.35 cyan notes=1",
+          "clip#33 on track#10 'meter' at 6 len 0.75 cyan notes=2",
+          "clip#34 on track#10 'meter' at 6.5 len 0.75 cyan notes=2",
+          "clip#35 on track#10 'meter' at 7 len 0.75 cyan notes=2",
+          "clip#36 on track#10 'late' at 7.5 len 2.4999999999999996 cyan notes=4",
+          "clip#37 on track#10 'tiny' at 8 len 0.1 cyan notes=1",
+          "clip#38 on track#11 'tiny - Tiny' at 8.5 len 0.35 cyan notes=1"
+        ],
+        "selected_clip": "clip#38",
+        "tracks": [
+          "track_orphan 'Orphan' parent= order=0",
+          "track_bus 'Bus' parent= order=1",
+          "track_vox 'Vox' parent=track_bus order=0",
+          "track_vox2 'Vox 2' parent=track_bus order=1",
+          "track#1 'rich -   Lead�  #2' parent= order=2",
+          "track_ref 'Ref' parent= order=3",
+          "track#6 'MIDI - Late #2' parent= order=4",
+          "track_new 'Track' parent= order=5",
+          "track#2 'rich' parent= order=6",
+          "track#3 'rich' parent= order=7",
+          "track#4 'rich' parent= order=8",
+          "track#5 'rich -   Lead�  #2' parent= order=9",
+          "track#7 'rich' parent= order=10",
+          "track#8 'rich -   Lead�  #2' parent= order=11",
+          "track#9 'rich' parent= order=12",
+          "track#10 'tiny' parent= order=13",
+          "track#11 'tiny' parent= order=14"
+        ]
+      }
+    }
+  ]
+}

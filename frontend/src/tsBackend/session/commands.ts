@@ -45,6 +45,7 @@ import * as clipboard from "./timelineClipboardCommands.ts";
 import * as vsPaste from "./vocalshifterPasteCommands.ts";
 import * as midiFiles from "./midiFileCommands.ts";
 import * as midiTakes from "./midiTakeImportCommands.ts";
+import * as midiClips from "./midiClipImportCommands.ts";
 import type { Session } from "./session.ts";
 
 export type { CommandArgs } from "./args.ts";
@@ -330,7 +331,8 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
         ),
     paste_midi_notes: (s, args) => midiFiles.pasteMidiNotes(s, num(args?.fallbackBpm)),
 
-    // Stage E7c: MIDI files as MIDI-take clips (midiTakeImportCommands.ts).
+    // Stage E7c/E7d: MIDI files as MIDI-take and pitch-reference clips
+    // (midiTakeImportCommands.ts, midiClipImportCommands.ts).
     import_midi_as_take: async (s, args) =>
         timeline(
             await midiTakes.importMidiAsTake(s, {
@@ -359,6 +361,40 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
                 clipboardGuid: str(args?.clipboardGuid),
                 closeLeadingGap: bool(args?.closeLeadingGap),
                 multiTrackMerge: bool(args?.multiTrackMerge),
+            }),
+        ),
+    import_midi_as_clip: async (s, args) =>
+        timeline(
+            await midiClips.importMidiAsClip(s, {
+                midiPath: requireString(args, "midiPath"),
+                trackIndices: requireIndices(args, "trackIndices"),
+                trackId: str(args?.trackId),
+                startSec: requireNumber(args, "startSec"),
+                fillGaps: bool(args?.fillGaps),
+                multiTrackMerge: bool(args?.multiTrackMerge),
+                noteBpmMode: str(args?.noteBpmMode),
+                specifiedBpm: num(args?.specifiedBpm),
+                importMidiBpmAsProject: bool(args?.importMidiBpmAsProject),
+                clipboardGuid: str(args?.clipboardGuid),
+                closeLeadingGap: bool(args?.closeLeadingGap),
+                importMidiAsTempoMap: bool(args?.importMidiAsTempoMap),
+                importMidiTempo: bool(args?.importMidiTempo),
+                importMidiTimeSignature: bool(args?.importMidiTimeSignature),
+                importMidiKeySignature: bool(args?.importMidiKeySignature),
+            }),
+        ),
+    replace_midi_clip_data: async (s, args) =>
+        timeline(
+            await midiClips.replaceMidiClipData(s, {
+                clipId: requireString(args, "clipId"),
+                midiPath: requireString(args, "midiPath"),
+                trackIndices: requireIndices(args, "trackIndices"),
+                fillGaps: bool(args?.fillGaps),
+                noteBpmMode: str(args?.noteBpmMode),
+                specifiedBpm: num(args?.specifiedBpm),
+                importMidiBpmAsProject: bool(args?.importMidiBpmAsProject),
+                clipboardGuid: str(args?.clipboardGuid),
+                closeLeadingGap: bool(args?.closeLeadingGap),
             }),
         ),
     split_midi_clip_tracks: async (s, args) =>
