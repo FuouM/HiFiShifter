@@ -8,7 +8,8 @@
  *
  * Scope: `.ts`, `.tsx` and `.css` under `src/`, excluding tests. Locale tables
  * under `src/i18n/` are exempt: they grow with every feature and are not split
- * targets.
+ * targets. Generated files (`*.gen.ts`) are exempt too: their size follows the
+ * Rust types they are generated from.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -46,6 +47,7 @@ const LIMITS: Record<string, number> = {
 };
 
 const EXEMPT_DIRS = ["src/i18n/"];
+const GENERATED = /\.gen\.ts$/;
 
 function countLines(text: string): number {
     // A trailing newline does not start another line.
@@ -67,7 +69,7 @@ function* sourceFiles(dir: string): Generator<string> {
 const sizes = new Map<string, number>();
 for (const path of sourceFiles(SRC)) {
     const key = relative(root, path).split(sep).join("/");
-    if (EXEMPT_DIRS.some((dir) => key.startsWith(dir))) continue;
+    if (GENERATED.test(key) || EXEMPT_DIRS.some((dir) => key.startsWith(dir))) continue;
     sizes.set(key, countLines(readFileSync(path, "utf8")));
 }
 
