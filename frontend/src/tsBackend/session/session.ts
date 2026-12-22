@@ -27,6 +27,7 @@ import {
     DEFAULT_CHANNEL_IMPORT_POLICY,
 } from "../kernel/channelPolicy.ts";
 import type { RippleMode } from "../kernel/clipMoves.ts";
+import type { BakedGlueSource, GlueBakePlan } from "../kernel/glue.ts";
 import { DEFAULT_FRAME_PERIOD_MS, defaultTimelineState } from "../kernel/defaults.ts";
 import {
     checkpoint,
@@ -138,6 +139,11 @@ export interface SessionHost {
      * re-assembled from the analysis cache after its pitch-reference notes changed (stage F).
      */
     assembleRootPitch?(tl: TimelineState, rootTrackId: string): void;
+    /**
+     * `editor::glue::bake_glue`: the plan's clips rendered into a temp WAV (stage F), or `null`
+     * when the render failed. Without it a glue keeps the first clip's source.
+     */
+    bakeGlue?(tl: TimelineState, plan: GlueBakePlan): Promise<BakedGlueSource | null>;
     /** A native "open file" dialog; `null` when the user cancels. */
     pickFile?(filter: { name: string; extensions: string[] }): Promise<string | null>;
     /** The system clipboard formats the interchange commands read. */

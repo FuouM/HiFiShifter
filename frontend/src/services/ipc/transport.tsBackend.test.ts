@@ -55,9 +55,9 @@ describe("TS backend transport", () => {
 
     it("fails clearly for a command it does not answer yet", async () => {
         installTsBackend(backend());
-        const call = invoke("glue_clips", ["clip"]);
+        const call = invoke("analyze_clip_silence", [["clip"], {}]);
         await expect(call).rejects.toBeInstanceOf(BackendInvokeError);
-        await expect(call).rejects.toMatchObject({ mode: "ts", method: "glue_clips" });
+        await expect(call).rejects.toMatchObject({ mode: "ts", method: "analyze_clip_silence" });
     });
 
     it("only implements registered commands", () => {
