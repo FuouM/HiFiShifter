@@ -33,6 +33,11 @@ mod build_info;
 mod project_tests;
 #[cfg(test)]
 mod renderer_cross_checks;
+/// The TS port's parity harness, shared with the kernel's `tests/ts_port_*.rs`; loaded
+/// once here for the app crate's `ts_port` test modules.
+#[cfg(test)]
+#[path = "../../hifishifter-kernel/tests/ts_port_support/mod.rs"]
+mod ts_port_support;
 // App-layer event sink: wraps Tauri's `AppHandle` as the kernel's `EventSink`; kernel
 // modules no longer reference `tauri::` directly.
 mod app_events;

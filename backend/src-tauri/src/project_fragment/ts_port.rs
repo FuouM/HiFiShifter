@@ -15,13 +15,10 @@
 //! `HFS_UPDATE_TS_PORT_FIXTURES=1 cargo test --no-default-features --lib project_fragment::ts_port`
 //! from `backend/src-tauri`.
 
-#[path = "../../../hifishifter-kernel/tests/ts_port_support/mod.rs"]
-mod ts_port_support;
-
 use super::*;
+use crate::ts_port_support::{check_trace, draw, seed, Names};
 use serde_json::{json, Value};
 use std::cell::RefCell;
-use ts_port_support::{check_trace, draw, seed, Names};
 
 thread_local! {
     /// The last copy's bytes: what the next paste decodes.
