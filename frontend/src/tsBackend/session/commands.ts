@@ -49,6 +49,7 @@ import * as midiClips from "./midiClipImportCommands.ts";
 import * as clipCreate from "./clipCreateCommands.ts";
 import * as appSettings from "./settingsCommands.ts";
 import * as media from "./mediaTakeCommands.ts";
+import * as pitchRef from "./pitchReferenceCommands.ts";
 import type { Session } from "./session.ts";
 
 export type { CommandArgs } from "./args.ts";
@@ -209,6 +210,9 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     check_source_files_changed: (s) => media.checkSourceFilesChanged(s),
     search_source_file_replacements: (s, args) =>
         media.searchSourceFileReplacementsCommand(s, args),
+    convert_clips_to_pitch_reference: async (s, args) =>
+        timeline(await pitchRef.convertClipsToPitchReferenceCommand(s, args)),
+    update_pitch_reference: (s, args) => timeline(pitchRef.updatePitchReferenceCommand(s, args)),
 
     // Settings (stage G).
     get_ui_settings: (s) => appSettings.getUiSettings(s),
