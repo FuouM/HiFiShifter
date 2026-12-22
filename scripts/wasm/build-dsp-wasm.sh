@@ -10,12 +10,23 @@
 #                     libclang-rt-18-dev-wasm32 wasi-libc
 # - rustup target add wasm32-wasip1 (for the toolchain pinned in rust-toolchain.toml).
 #
-# Usage: scripts/wasm/build-dsp-wasm.sh [--debug]
+# Usage: scripts/wasm/build-dsp-wasm.sh [--debug | --prebuilt]
+#
+# --prebuilt also updates backend/hifishifter-dsp-wasm/prebuilt/, the committed copy for
+# consumers without this toolchain. Run it after changing the module or the kernel DSP it
+# uses, then smoke-test the copy.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 profile_flag="--release"
 profile_dir="release"
+case "${1:-}" in
+"" | --debug | --prebuilt) ;;
+*)
+    echo "unknown option: $1" >&2
+    exit 1
+    ;;
+esac
 if [[ "${1:-}" == "--debug" ]]; then
     profile_flag=""
     profile_dir="debug"
@@ -52,7 +63,7 @@ export CXX_wasm32_wasip1="$cxx"
 export AR_wasm32_wasip1="$ar"
 export CFLAGS_wasm32_wasip1="--target=wasm32-wasi --sysroot=$sysroot"
 export CXXFLAGS_wasm32_wasip1="--target=wasm32-wasi --sysroot=$sysroot -fno-exceptions"
-export CARGO_TARGET_WASM32_WASIP1_RUSTFLAGS="-L $link_dir -l static=c++ -l static=c++abi"
+export CARGO_TARGET_WASM32_WASIP1_RUSTFLAGS="-L $link_dir -l static=c++ -l static=c++abi -C strip=symbols --remap-path-prefix=$repo_root=. --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo"
 
 cd "$repo_root/backend"
 # shellcheck disable=SC2086
@@ -60,3 +71,10 @@ cargo build -p hifishifter-dsp-wasm --target wasm32-wasip1 $profile_flag
 
 out="$repo_root/backend/target/wasm32-wasip1/$profile_dir/hifishifter_dsp_wasm.wasm"
 echo "[dsp-wasm] $out ($(wc -c < "$out") bytes)"
+
+if [[ "${1:-}" == "--prebuilt" ]]; then
+    prebuilt="$repo_root/backend/hifishifter-dsp-wasm/prebuilt"
+    mkdir -p "$prebuilt"
+    cp "$out" "$prebuilt/"
+    echo "[dsp-wasm] copied to $prebuilt"
+fi

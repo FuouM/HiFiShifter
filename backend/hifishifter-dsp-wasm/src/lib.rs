@@ -17,7 +17,10 @@
 //! The module is single-threaded: results and errors live in one slot each, overwritten
 //! by the next call.
 
+use hifishifter_kernel::renderer::world::WorldRenderer;
+use hifishifter_kernel::renderer::{RenderContext, Renderer};
 use std::cell::RefCell;
+use std::collections::HashMap;
 
 thread_local! {
     static LAST_LEN: RefCell<usize> = const { RefCell::new(0) };
@@ -107,9 +110,76 @@ pub unsafe extern "C" fn hfs_stretch_offline(
     ))
 }
 
+/// WORLD pitch shift of one mono segment, as the WORLD renderer does it.
+///
+/// `source_midi` and `target_midi` hold `frames` absolute pitches, one every
+/// `frame_period_ms` from the first sample. A source of 0 marks an unpitched frame: its
+/// samples come back unchanged. A target of 0 keeps the source pitch. The renderer limits the
+/// shift to 24 semitones and the level to full scale. The result has `len` samples.
+///
+/// # Safety
+/// `samples` must point to `len` readable `f32` values, `source_midi` and `target_midi` to
+/// `frames` values each.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_world_shift(
+    samples: *const f32,
+    len: usize,
+    sample_rate: u32,
+    frame_period_ms: f64,
+    source_midi: *const f32,
+    target_midi: *const f32,
+    frames: usize,
+) -> *mut f32 {
+    // SAFETY: the caller guarantees the lengths of all three arrays.
+    let (input, source, target) = unsafe {
+        (
+            input_slice(samples, len),
+            input_slice(source_midi, frames),
+            input_slice(target_midi, frames),
+        )
+    };
+    finish(world_shift(
+        input,
+        sample_rate,
+        frame_period_ms,
+        source,
+        target,
+    ))
+}
+
 /// Safe core of [`hfs_world_f0`] (shared with the native reference tests).
 pub fn world_f0(samples: &[f32], sample_rate: u32, frame_period_ms: f64) -> Vec<f32> {
     hifishifter_kernel::world_vocoder::estimate_f0_hz(samples, sample_rate, frame_period_ms)
+}
+
+/// Safe core of [`hfs_world_shift`]. Goes through [`WorldRenderer`], so the module and the
+/// native hosts interpolate the pitch curves and join chunks in the same way.
+pub fn world_shift(
+    samples: &[f32],
+    sample_rate: u32,
+    frame_period_ms: f64,
+    source_midi: &[f32],
+    target_midi: &[f32],
+) -> Result<Vec<f32>, String> {
+    if sample_rate == 0 {
+        return Err("WORLD: sample rate is zero".to_string());
+    }
+    if !(frame_period_ms.is_finite() && frame_period_ms > 0.1) {
+        return Err("WORLD: invalid frame period".to_string());
+    }
+    WorldRenderer.render(&RenderContext {
+        mono_pcm: samples,
+        channel_index: 0,
+        sample_rate,
+        seg_start_sec: 0.0,
+        seg_end_sec: samples.len() as f64 / f64::from(sample_rate),
+        clip_start_sec: 0.0,
+        frame_period_ms,
+        pitch_edit: target_midi,
+        clip_midi: source_midi,
+        clip_id: "",
+        extra_params: &HashMap::new(),
+    })
 }
 
 /// Safe core of [`hfs_stretch_offline`].
