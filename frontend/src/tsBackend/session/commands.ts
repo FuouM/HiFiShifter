@@ -46,6 +46,7 @@ import * as vsPaste from "./vocalshifterPasteCommands.ts";
 import * as midiFiles from "./midiFileCommands.ts";
 import * as midiTakes from "./midiTakeImportCommands.ts";
 import * as midiClips from "./midiClipImportCommands.ts";
+import * as clipCreate from "./clipCreateCommands.ts";
 import type { Session } from "./session.ts";
 
 export type { CommandArgs } from "./args.ts";
@@ -191,6 +192,11 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     split_clip: (s, args) => timeline(clipState.splitClipCommand(s, args)),
     split_clips_at: (s, args) => timeline(clipState.splitClipsAtCommand(s, args)),
     duplicate_clips_bulk: (s, args) => timeline(clipState.duplicateClipsBulkCommand(s, args)),
+    add_clip: async (s, args) => timeline(await clipCreate.addClipCommand(s, args)),
+    create_clips_bulk: async (s, args) =>
+        timeline(await clipCreate.createClipsBulkCommand(s, args)),
+    import_audio_item: async (s, args) =>
+        timeline(await clipCreate.importAudioItemCommand(s, args)),
     get_midi_take: (s, args) => midi.getMidiTakeCommand(s, args),
     edit_midi_take: (s, args) => midi.editMidiTakeCommand(s, args),
     create_midi_clip: (s, args) => midi.createMidiClipCommand(s, args),

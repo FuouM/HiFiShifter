@@ -148,6 +148,21 @@ export interface SessionHost {
      * e.g. to let the native kernel decode. Returns how many takes it rewrote.
      */
     applyChannelPolicy?(clips: Clip[]): Promise<number>;
+    /**
+     * `media::extract_audio_stream_to_wav`: one audio stream of a multi-stream video, written
+     * to a WAV cache next to it. Without it, picking a stream fails the import.
+     */
+    extractAudioStream?(
+        videoPath: string,
+        streamIndex: number,
+    ): Promise<{ ok: true; path: string } | { ok: false; error: string }>;
+    /** `syllable::start_clip_syllables`: GAME analysis of a clip on a Compose root track. */
+    startClipSyllables?(clipId: string): void;
+    /**
+     * `channel_scan::request_channel_scan`: the full-budget background scan that settles the
+     * channel decisions an import left pending.
+     */
+    requestChannelScan?(): void;
     /** The system code page's encoding label (VocalShifter text); Shift-JIS when absent. */
     systemEncoding?: string;
 }

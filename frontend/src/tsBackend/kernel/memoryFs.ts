@@ -12,6 +12,8 @@ export interface MemoryFsOptions {
 
 export interface MemoryFs extends HostFs, HostFsWrite {
     writeFile(path: string, bytes: Uint8Array, mtimeSec?: number): void;
+    /** Deletes a file (no-op when absent). */
+    removeFile(path: string): void;
 }
 
 export function memoryFs(options: MemoryFsOptions): MemoryFs {
@@ -24,6 +26,7 @@ export function memoryFs(options: MemoryFsOptions): MemoryFs {
         get: (path: string) => store.get(key(path)),
         has: (path: string) => store.has(key(path)),
         set: (path: string, v: { bytes: Uint8Array; mtimeSec: number }) => store.set(key(path), v),
+        delete: (path: string) => store.delete(key(path)),
         keys: () => store.keys(),
     };
     for (const [path, bytes] of Object.entries(options.files ?? {}))
@@ -61,6 +64,9 @@ export function memoryFs(options: MemoryFsOptions): MemoryFs {
         },
         writeFile: (path, bytes, mtimeSec = 0) => {
             files.set(path, { bytes, mtimeSec });
+        },
+        removeFile: (path) => {
+            files.delete(path);
         },
         writeFileAtomic: async (path, bytes) => {
             files.set(path, { bytes: bytes.slice(), mtimeSec: 0 });

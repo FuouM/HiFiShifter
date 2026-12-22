@@ -148,6 +148,21 @@ export class PathOps {
         return this.isSep(base[base.length - 1]) ? `${base}${child}` : `${base}${this.sep}${child}`;
     }
 
+    /** `Path::file_name`: the last normal component (`null` for `..`, a root or prefix). */
+    fileName(p: string): string | null {
+        const comps = this.components(p);
+        const name = comps[comps.length - 1];
+        if (
+            name === undefined ||
+            name === this.sep ||
+            name === "." ||
+            name === ".." ||
+            name === this.prefix(p)
+        )
+            return null;
+        return name;
+    }
+
     /** `Path::file_stem`. */
     fileStem(p: string): string | null {
         const comps = this.components(p);
