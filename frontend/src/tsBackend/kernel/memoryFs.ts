@@ -1,7 +1,7 @@
 /** An in-memory `HostFs`, for tests and for documents that never touch a disk. */
 
 import type { FileStat, HostFs, HostFsWrite, PathFlavor } from "./host.ts";
-import { readWavHeader } from "./wavHeader.ts";
+import { readWavHeader, readWavInfo } from "./wavHeader.ts";
 
 export interface MemoryFsOptions {
     flavor: PathFlavor;
@@ -54,6 +54,10 @@ export function memoryFs(options: MemoryFsOptions): MemoryFs {
         audioHeader: async (path) => {
             const f = files.get(path);
             return f && /\.wav$/i.test(path) ? readWavHeader(f.bytes) : null;
+        },
+        audioInfo: async (path, previewPoints) => {
+            const f = files.get(path);
+            return f && /\.wav$/i.test(path) ? readWavInfo(f.bytes, previewPoints) : null;
         },
         writeFile: (path, bytes, mtimeSec = 0) => {
             files.set(path, { bytes, mtimeSec });
