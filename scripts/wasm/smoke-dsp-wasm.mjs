@@ -2,9 +2,11 @@
 //
 // Loads backend/target/wasm32-wasip1/<profile>/hifishifter_dsp_wasm.wasm under Node's WASI,
 // runs the inputs pinned in backend/hifishifter-dsp-wasm/tests/fixtures/dsp-reference.json
-// and compares: WORLD f0 bit for bit, the Signalsmith stretch by length and RMS.
+// and compares: WORLD f0 bit for bit, the WORLD pitch shift within
+// a tolerance, the Signalsmith stretch by length and RMS.
 //
 // Usage: node scripts/wasm/smoke-dsp-wasm.mjs [path/to/module.wasm]
+// (for the committed module: backend/hifishifter-dsp-wasm/prebuilt/hifishifter_dsp_wasm.wasm)
 // Build the module first with scripts/wasm/build-dsp-wasm.sh.
 
 import { readFile } from "node:fs/promises";
@@ -80,6 +82,29 @@ check(
         ` (${(t1 - t0).toFixed(0)} ms)`,
 );
 
+const shift = reference.worldShift;
+const shifted = callF32(input, (p, n) => {
+    const curves = [shift.sourceMidi, shift.targetMidi].map((values) => {
+        const ptr = dsp.hfs_alloc_f32(values.length);
+        new Float32Array(dsp.memory.buffer, ptr, values.length).set(values);
+        return ptr;
+    });
+    const frames = shift.sourceMidi.length;
+    const out = dsp.hfs_world_shift(p, n, sampleRate, shift.framePeriodMs, ...curves, frames);
+    for (const ptr of curves) dsp.hfs_free_f32(ptr, frames);
+    return out;
+});
+const tShift = performance.now();
+const shiftError = Math.max(
+    ...shift.samples.map((v, i) => Math.abs(v - shifted[i * shift.sampleStep])),
+);
+check(
+    shifted.length === shift.outputLen && shiftError <= shift.sampleTolerance,
+    `WORLD shift: ${shifted.length} samples, largest difference ${shiftError.toExponential(1)} ` +
+        `over ${shift.samples.length} compared` +
+        ` (${(tShift - t1).toFixed(0)} ms)`,
+);
+
 const stretched = callF32(input, (p, n) =>
     dsp.hfs_stretch_offline(p, n, 1, sampleRate, reference.stretch.timeRatio),
 );
@@ -89,7 +114,7 @@ check(
     stretched.length === reference.stretch.outputLen &&
         Math.abs(rms - reference.stretch.rms) <= reference.stretch.rmsTolerance,
     `Signalsmith stretch: ${stretched.length} samples, RMS ${rms.toFixed(6)} ` +
-        `(native ${reference.stretch.rms.toFixed(6)}) (${(t2 - t1).toFixed(0)} ms)`,
+        `(native ${reference.stretch.rms.toFixed(6)}) (${(t2 - tShift).toFixed(0)} ms)`,
 );
 
 process.exit(failures === 0 ? 0 : 1);
