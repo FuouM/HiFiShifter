@@ -48,6 +48,7 @@ export class Names {
             for (const t of c.takes) this.note(t.id);
             if (c.group_id !== null) this.note(c.group_id);
         }
+        for (const point of tl.tempo_map ?? []) this.note(point.id);
     }
 
     name = (id: string): string => {
