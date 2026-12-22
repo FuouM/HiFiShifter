@@ -1,13 +1,26 @@
 /**
  * The WASI calls of the DSP module (`backend/hifishifter-dsp-wasm`), for a browser or webview.
- * The module gets a clock, random bytes and its log output. It has no environment, no
- * arguments and no files: every file call fails, which the kernel treats as "not there".
+ * The module gets a clock, random bytes, its log output and one read-only folder in memory
+ * (`MEDIA_DIR`), from which its decoders read. It has no environment and no arguments, and it
+ * can't write: those calls fail as on a system without the file.
  */
+
+/** The folder of `WasiShim.files`, as the module sees it. */
+export const MEDIA_DIR = "/media";
 
 const ERRNO_SUCCESS = 0;
 const ERRNO_BADF = 8;
 const ERRNO_NOENT = 44;
+const ERRNO_INVAL = 28;
 const ERRNO_NOTSUP = 58;
+
+/** The descriptor WASI gives the first preopened folder. */
+const DIR_FD = 3;
+const FILETYPE_DIRECTORY = 3;
+const FILETYPE_REGULAR_FILE = 4;
+const OFLAGS_CREAT = 1;
+const OFLAGS_TRUNC = 8;
+const ALL_RIGHTS = 0xffff_ffff_ffff_ffffn;
 
 const CLOCK_REALTIME = 0;
 /** `crypto.getRandomValues` refuses more at once. */
@@ -25,6 +38,8 @@ export class WasiExit extends Error {
 
 export interface WasiShim {
     imports: WebAssembly.Imports;
+    /** The files in `MEDIA_DIR` by name. Add one before the call that reads it. */
+    files: Map<string, Uint8Array>;
     /** Call once after instantiation: the memory to write to, then the module's initializers. */
     start(instance: WebAssembly.Instance): void;
 }
@@ -38,6 +53,20 @@ export function createWasiShim(log: (line: string) => void = () => {}): WasiShim
     const view = (): DataView => {
         if (memory === null) throw new Error("the DSP module is not started");
         return new DataView(memory.buffer);
+    };
+    const files = new Map<string, Uint8Array>();
+    const open = new Map<number, { bytes: Uint8Array; at: number }>();
+    let nextFd = DIR_FD + 1;
+    const fileAt = (ptr: number, len: number): Uint8Array | undefined =>
+        files.get(new TextDecoder().decode(new Uint8Array(view().buffer, ptr, len)));
+    /** `filestat`: only the type and the size mean something here. */
+    const writeStat = (out: number, type: number, size: number): number => {
+        const v = view();
+        new Uint8Array(v.buffer, out, 64).fill(0);
+        v.setUint8(out + 16, type);
+        v.setBigUint64(out + 24, 1n, true);
+        v.setBigUint64(out + 32, BigInt(size), true);
+        return ERRNO_SUCCESS;
     };
     const nowNs = (clock: number): bigint =>
         clock === CLOCK_REALTIME
@@ -83,23 +112,96 @@ export function createWasiShim(log: (line: string) => void = () => {}): WasiShim
         },
         sched_yield: () => ERRNO_SUCCESS,
         poll_oneoff: () => ERRNO_NOTSUP,
-        // No preopened folder, so no path can be opened and no descriptor is ever valid.
-        fd_prestat_get: () => ERRNO_BADF,
-        fd_prestat_dir_name: () => ERRNO_BADF,
-        fd_close: () => ERRNO_BADF,
-        fd_seek: () => ERRNO_BADF,
-        fd_read: () => ERRNO_BADF,
-        fd_readdir: () => ERRNO_BADF,
-        fd_fdstat_get: () => ERRNO_BADF,
-        fd_filestat_get: () => ERRNO_BADF,
-        path_open: () => ERRNO_NOENT,
-        path_filestat_get: () => ERRNO_NOENT,
+        fd_prestat_get(fd: number, out: number) {
+            if (fd !== DIR_FD) return ERRNO_BADF;
+            const v = view();
+            v.setUint32(out, 0, true);
+            v.setUint32(out + 4, MEDIA_DIR.length, true);
+            return ERRNO_SUCCESS;
+        },
+        fd_prestat_dir_name(fd: number, ptr: number, len: number) {
+            if (fd !== DIR_FD) return ERRNO_BADF;
+            const name = new TextEncoder().encode(MEDIA_DIR).subarray(0, len);
+            new Uint8Array(view().buffer, ptr, len).set(name);
+            return ERRNO_SUCCESS;
+        },
+        path_open(
+            fd: number,
+            _lookup: number,
+            ptr: number,
+            len: number,
+            oflags: number,
+            _rights: bigint,
+            _inheriting: bigint,
+            _flags: number,
+            out: number,
+        ) {
+            if (fd !== DIR_FD) return ERRNO_BADF;
+            if ((oflags & (OFLAGS_CREAT | OFLAGS_TRUNC)) !== 0) return ERRNO_NOTSUP;
+            const bytes = fileAt(ptr, len);
+            if (bytes === undefined) return ERRNO_NOENT;
+            open.set(nextFd, { bytes, at: 0 });
+            view().setUint32(out, nextFd++, true);
+            return ERRNO_SUCCESS;
+        },
+        path_filestat_get(fd: number, _lookup: number, ptr: number, len: number, out: number) {
+            if (fd !== DIR_FD) return ERRNO_BADF;
+            const bytes = fileAt(ptr, len);
+            if (bytes === undefined) return ERRNO_NOENT;
+            return writeStat(out, FILETYPE_REGULAR_FILE, bytes.length);
+        },
+        fd_close: (fd: number) => (open.delete(fd) ? ERRNO_SUCCESS : ERRNO_BADF),
+        fd_seek(fd: number, offset: bigint, whence: number, out: number) {
+            const file = open.get(fd);
+            if (file === undefined) return ERRNO_BADF;
+            const base = [0, file.at, file.bytes.length][whence];
+            if (base === undefined) return ERRNO_INVAL;
+            const at = base + Number(offset);
+            if (at < 0) return ERRNO_INVAL;
+            file.at = at;
+            view().setBigUint64(out, BigInt(at), true);
+            return ERRNO_SUCCESS;
+        },
+        fd_read(fd: number, iovs: number, count: number, out: number) {
+            const file = open.get(fd);
+            if (file === undefined) return ERRNO_BADF;
+            const v = view();
+            let total = 0;
+            for (let i = 0; i < count; i++) {
+                const ptr = v.getUint32(iovs + 8 * i, true);
+                const len = v.getUint32(iovs + 8 * i + 4, true);
+                const part = file.bytes.subarray(file.at, file.at + len);
+                new Uint8Array(v.buffer, ptr, len).set(part);
+                file.at += part.length;
+                total += part.length;
+                if (part.length < len) break;
+            }
+            v.setUint32(out, total, true);
+            return ERRNO_SUCCESS;
+        },
+        fd_filestat_get(fd: number, out: number) {
+            const file = open.get(fd);
+            if (file !== undefined) return writeStat(out, FILETYPE_REGULAR_FILE, file.bytes.length);
+            return fd === DIR_FD ? writeStat(out, FILETYPE_DIRECTORY, 0) : ERRNO_BADF;
+        },
+        fd_fdstat_get(fd: number, out: number) {
+            if (fd !== DIR_FD && !open.has(fd)) return ERRNO_BADF;
+            const v = view();
+            new Uint8Array(v.buffer, out, 24).fill(0);
+            v.setUint8(out, fd === DIR_FD ? FILETYPE_DIRECTORY : FILETYPE_REGULAR_FILE);
+            v.setBigUint64(out + 8, ALL_RIGHTS, true);
+            v.setBigUint64(out + 16, ALL_RIGHTS, true);
+            return ERRNO_SUCCESS;
+        },
+        fd_readdir: () => ERRNO_NOTSUP,
+        // Writing: the folder is read-only.
         path_create_directory: () => ERRNO_NOENT,
         path_rename: () => ERRNO_NOENT,
         path_unlink_file: () => ERRNO_NOENT,
     };
 
     return {
+        files,
         imports: { wasi_snapshot_preview1: calls as WebAssembly.ModuleImports },
         start(instance) {
             memory = instance.exports.memory as WebAssembly.Memory;

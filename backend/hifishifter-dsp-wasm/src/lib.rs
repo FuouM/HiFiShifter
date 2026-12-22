@@ -17,8 +17,9 @@
 //! The module is single-threaded: results and errors live in one slot each, overwritten
 //! by the next call.
 //!
-//! The mixdown ([`hfs_mixdown`]) reads decoded audio that the host stored before with
-//! [`hfs_source_set`]: the module opens no files.
+//! The mixdown ([`hfs_mixdown`]) reads decoded audio that the host stored before, as samples
+//! with [`hfs_source_set`] or as a media file with [`hfs_source_decode`]. The latter is the only
+//! call that opens a file: the TS host has a read-only folder in memory for it.
 
 mod mixdown;
 
@@ -198,13 +199,35 @@ pub unsafe extern "C" fn hfs_source_set(
                 .set(id, sample_rate, channels, input.to_vec())
         })
     });
-    match stored {
-        Ok(()) => 1,
-        Err(message) => {
-            LAST_ERROR.with(|e| *e.borrow_mut() = message);
-            0
-        }
-    }
+    status(stored)
+}
+
+/// Decodes the media file at `path` with the kernel's decoder and stores its first audio track
+/// under `id`, as [`hfs_source_set`] does. Returns 1, or 0 with an error message.
+///
+/// AAC and Opus need C libraries that are not in the wasm module.
+///
+/// # Safety
+/// `id` and `path` must point to `id_len` and `path_len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_source_decode(
+    id: *const u8,
+    id_len: usize,
+    path: *const u8,
+    path_len: usize,
+) -> u32 {
+    // SAFETY: the caller guarantees both lengths.
+    let (id, path) = unsafe { (input_text(id, id_len), input_text(path, path_len)) };
+    let stored = id.and_then(|id| {
+        let (rate, channels, samples) =
+            hifishifter_kernel::audio_utils::decode_audio_f32_interleaved(path?.as_ref())?;
+        SOURCES.with(|store| {
+            store
+                .borrow_mut()
+                .set(id, rate, u32::from(channels), samples)
+        })
+    });
+    status(stored)
 }
 
 /// Drops the audio stored under `id`. Returns 1 when there was one.
@@ -311,6 +334,17 @@ unsafe fn input_text<'a>(ptr: *const u8, len: usize) -> Result<&'a str, String> 
     // SAFETY: forwarded from the entry point's contract.
     let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
     std::str::from_utf8(bytes).map_err(|e| format!("argument is not UTF-8: {e}"))
+}
+
+/// 1 for `Ok`; 0 for an error, which becomes the last error message.
+fn status(result: Result<(), String>) -> u32 {
+    match result {
+        Ok(()) => 1,
+        Err(message) => {
+            LAST_ERROR.with(|e| *e.borrow_mut() = message);
+            0
+        }
+    }
 }
 
 fn finish(result: Result<Vec<f32>, String>) -> *mut f32 {

@@ -7,7 +7,7 @@
 import type { TimelineState } from "../serde/kernelSchema.gen.ts";
 import { encode } from "../serde/codec.ts";
 import { ser, toJsonText } from "../serde/ser.ts";
-import { createWasiShim } from "./wasiShim.ts";
+import { createWasiShim, MEDIA_DIR } from "./wasiShim.ts";
 
 /** `ABI_VERSION` of the module this file is written for. */
 const ABI_VERSION = 1;
@@ -47,6 +47,7 @@ interface DspExports {
         samples: number,
         len: number,
     ): number;
+    hfs_source_decode(id: number, idLen: number, path: number, pathLen: number): number;
     hfs_source_remove(id: number, idLen: number): number;
     hfs_mixdown(request: number, len: number): number;
     hfs_mixdown_unpitched_clips(): number;
@@ -94,8 +95,10 @@ export class DspError extends Error {
 
 export class DspModule {
     private readonly dsp: DspExports;
+    private readonly files: Map<string, Uint8Array>;
 
-    private constructor(instance: WebAssembly.Instance) {
+    private constructor(instance: WebAssembly.Instance, files: Map<string, Uint8Array>) {
+        this.files = files;
         this.dsp = instance.exports as unknown as DspExports;
         const abi = this.dsp.hfs_abi_version();
         if (abi !== ABI_VERSION)
@@ -112,7 +115,7 @@ export class DspModule {
         const wasi = createWasiShim(log);
         const instance = await WebAssembly.instantiate(module, wasi.imports);
         wasi.start(instance);
-        return new DspModule(instance);
+        return new DspModule(instance, wasi.files);
     }
 
     /** WORLD Harvest f0 of mono audio, in Hz per frame (0 = unvoiced). */
@@ -175,6 +178,26 @@ export class DspModule {
                 if (stored === 0) throw this.error();
             }),
         );
+    }
+
+    /**
+     * Decodes a media file as the kernel does and stores its audio for `mixdown`. `extension`
+     * (`wav`, `flac`, ...) is a hint for the format. AAC and Opus are not in the module: decode
+     * those with the browser and use `setSource`.
+     */
+    setSourceFile(id: string, bytes: Uint8Array, extension: string): void {
+        const name = extension === "" ? "source" : `source.${extension}`;
+        this.files.set(name, bytes);
+        try {
+            this.withText(id, (idPtr, idLen) =>
+                this.withText(`${MEDIA_DIR}/${name}`, (path, pathLen) => {
+                    if (this.dsp.hfs_source_decode(idPtr, idLen, path, pathLen) === 0)
+                        throw this.error();
+                }),
+            );
+        } finally {
+            this.files.delete(name);
+        }
     }
 
     /** Drops a stored source; `false` when there was none. */

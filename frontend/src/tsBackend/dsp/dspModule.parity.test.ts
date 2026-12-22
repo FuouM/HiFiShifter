@@ -1,10 +1,11 @@
 /**
  * The committed DSP module, loaded through the browser WASI shim, against the native
- * references of `backend/hifishifter-dsp-wasm/tests/{reference,mixdown}.rs`.
+ * references of `backend/hifishifter-dsp-wasm/tests/{reference,mixdown,decode}.rs`.
  */
 
 import { beforeAll, describe, expect, it } from "vitest";
 
+import decodeText from "../../../../backend/hifishifter-dsp-wasm/tests/fixtures/decode-reference.json?raw";
 import dspText from "../../../../backend/hifishifter-dsp-wasm/tests/fixtures/dsp-reference.json?raw";
 import mixText from "../../../../backend/hifishifter-dsp-wasm/tests/fixtures/mixdown-reference.json?raw";
 import type { TimelineState } from "../serde/kernelSchema.gen.ts";
@@ -49,17 +50,40 @@ const rms = (values: ArrayLike<number>): number =>
         Array.from(values).reduce((s: number, v) => s + v * v, 0) / Math.max(1, values.length),
     );
 
+interface DecodeReference {
+    file: string;
+    sampleRate: number;
+    channels: number;
+    frames: number;
+    step: number;
+    tolerance: number;
+    left: number[];
+}
+
+/** A project with one clip that plays the whole of `source` as it is. */
+const oneClip = (source: string, sec: number): TimelineState => {
+    const tl = timeline(structuredClone(reference.scenes.pitch.request.timeline));
+    tl.params_by_root_track = {};
+    tl.project_sec = sec;
+    const [clip] = tl.clips;
+    clip.length_sec = sec;
+    const [take] = clip.takes;
+    Object.assign(take, { source_path: source, source_end_sec: sec, duration_sec: sec });
+    return tl;
+};
+
 let dsp: DspModule;
+let backendFile: (path: string) => Uint8Array<ArrayBuffer>;
 
 beforeAll(async () => {
-    const url = new URL(
-        "../../../../backend/hifishifter-dsp-wasm/prebuilt/hifishifter_dsp_wasm.wasm",
-        import.meta.url,
-    );
     const nodeFs = (await import(/* @vite-ignore */ "node:fs" as string)) as {
         readFileSync(path: string): Uint8Array<ArrayBuffer>;
     };
-    dsp = await DspModule.load(nodeFs.readFileSync(url.pathname));
+    const backend = new URL("../../../../backend/", import.meta.url).pathname;
+    backendFile = (path) => nodeFs.readFileSync(backend + path);
+    dsp = await DspModule.load(
+        backendFile("hifishifter-dsp-wasm/prebuilt/hifishifter_dsp_wasm.wasm"),
+    );
     for (const s of reference.sources) {
         const samples = Float32Array.from({ length: s.frames * s.channels }, (_, i) =>
             sine(s.freqsHz[i % s.channels], s.amplitude, s.sampleRate, Math.floor(i / s.channels)),
@@ -159,5 +183,27 @@ describe("mixdown", () => {
         expect(roots()).toEqual([]);
         tl.params_by_root_track.a.has_pitch_adjustment_active = true;
         expect(roots()).toEqual(["a"]);
+    });
+});
+
+describe("decoding", () => {
+    it.each(JSON.parse(decodeText) as DecodeReference[])("decodes $file", (file) => {
+        dsp.setSourceFile("mem://file", backendFile(file.file), file.file.split(".").pop()!);
+        const sec = file.frames / file.sampleRate;
+        const { samples } = dsp.mixdown(oneClip("mem://file", sec), {
+            sampleRate: file.sampleRate,
+        });
+        expect(samples.length).toBe(2 * file.frames);
+        file.left.forEach((expected, i) => {
+            const got = samples[2 * i * file.step];
+            expect(Math.abs(got - Math.fround(expected))).toBeLessThanOrEqual(file.tolerance);
+        });
+    });
+
+    it("fails on a file it can't decode, and keeps nothing of it", () => {
+        const noise = Uint8Array.from({ length: 4096 }, (_, i) => (i * 37) & 0xff);
+        expect(() => dsp.setSourceFile("mem://noise", noise, "wav")).toThrow(DspError);
+        expect(dsp.removeSource("mem://noise")).toBe(false);
+        expect(() => dsp.setSourceFile("mem://empty", new Uint8Array(), "")).toThrow(DspError);
     });
 });
