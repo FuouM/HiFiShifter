@@ -46,3 +46,20 @@ export function requireStrings(args: CommandArgs, key: string): string[] {
         throw new Error(`invalid args: \`${key}\` must be an array of strings`);
     return v as string[];
 }
+
+/** A `Vec<f32>`: an array of numbers (rounded to f32), else "invalid args". */
+export function requireFloats(args: CommandArgs, key: string): number[] {
+    const v = args?.[key];
+    if (!Array.isArray(v) || !v.every((x) => typeof x === "number"))
+        throw new Error(`invalid args: \`${key}\` must be an array of numbers`);
+    return v.map((x: number) => Math.fround(x));
+}
+
+/** An `Option<Vec<bool>>`: absent or null is null; anything else must be booleans. */
+export function optionalBools(args: CommandArgs, key: string): boolean[] | null {
+    const v = args?.[key];
+    if (v === undefined || v === null) return null;
+    if (!Array.isArray(v) || !v.every((x) => typeof x === "boolean"))
+        throw new Error(`invalid args: \`${key}\` must be an array of booleans`);
+    return v as boolean[];
+}

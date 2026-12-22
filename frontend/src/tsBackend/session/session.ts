@@ -120,9 +120,10 @@ export interface SessionHost {
     onTimelinePublished?(tl: TimelineState): void;
     /**
      * `pitch_analysis::maybe_schedule_pitch_orig` for a root track whose pitch line may need
-     * (re)analysis. The DSP stage connects the analysis here.
+     * (re)analysis. The DSP stage connects the analysis here. Returning `true` means analysis is
+     * still pending (a parameter read reports it as `analysis_pending`).
      */
-    schedulePitchOrig?(rootTrackId: string): void;
+    schedulePitchOrig?(rootTrackId: string): unknown;
     /** A native "open file" dialog; `null` when the user cancels. */
     pickFile?(filter: { name: string; extensions: string[] }): Promise<string | null>;
     /** The system clipboard formats the interchange commands read. */
@@ -131,7 +132,12 @@ export interface SessionHost {
      * `pitch_analysis::maybe_schedule_dyn_orig`: the energy channel of a root, which the
      * REAPER export of a timeline copy reads.
      */
-    scheduleDynOrig?(rootTrackId: string): void;
+    scheduleDynOrig?(rootTrackId: string): unknown;
+    /**
+     * Whether a pitch-editing engine can run (`world_vocoder::is_available` /
+     * `nsf_hifigan_onnx::is_available`); absent means neither can.
+     */
+    pitchBackendAvailable?(engine: "world" | "nsf_hifigan"): boolean;
     /**
      * VocalShifter's clipboard folder (`std::env::temp_dir()/vocalshifter_tmp`), where it
      * leaves `.clb` parameter lines and `.clb.vshp` projects.
@@ -295,6 +301,17 @@ export class Session {
         this.host.setWindowTitle?.(
             `HiFiShifter - ${this.project.name}${this.project.dirty ? "*" : ""}`,
         );
+    }
+
+    /** `param_curve_revision`, which parameter payloads report as `authority_revision`. */
+    authorityRevision(): number {
+        return this.paramCurveRevision;
+    }
+
+    /** `ParamHost::mark_dirty` for the app: parameters changed, the project is dirty. */
+    markParamsDirty(): void {
+        this.paramCurveRevision += 1;
+        this.markProjectDirtyAndRetitle();
     }
 
     /** `mark_project_dirty_and_retitle`. */

@@ -20,6 +20,10 @@ import {
 } from "./projectCommands.ts";
 import {
     bool,
+    index,
+    optionalBools,
+    requireFloats,
+    requireIndex,
     requireNumber,
     requireString,
     requireStrings,
@@ -27,6 +31,7 @@ import {
     type CommandArgs,
 } from "./args.ts";
 import * as clip from "./clipCommands.ts";
+import * as params from "./paramCommands.ts";
 import * as clipState from "./clipStateCommands.ts";
 import * as midi from "./midiCommands.ts";
 import * as settings from "./projectSettingsCommands.ts";
@@ -201,6 +206,45 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
         interchange.importVocalShifterProject(s, requireString(args, "vspPath")),
 
     // Stage E5c: the timeline clipboard (timelineClipboardCommands.ts).
+    get_param_frames: (s, args) =>
+        params.getParamFrames(s, {
+            trackId: requireString(args, "trackId"),
+            param: requireString(args, "param"),
+            startFrame: requireIndex(args, "startFrame"),
+            frameCount: requireIndex(args, "frameCount"),
+            stride: index(args?.stride),
+            binary: bool(args?.binary),
+            withSentinel: bool(args?.withSentinel),
+        }),
+    set_param_frames: (s, args) =>
+        params.setParamFrames(
+            s,
+            requireString(args, "trackId"),
+            requireString(args, "param"),
+            requireIndex(args, "startFrame"),
+            requireFloats(args, "values"),
+            bool(args?.checkpoint),
+            optionalBools(args, "present"),
+        ),
+    restore_param_frames: (s, args) =>
+        params.restoreParamFrames(
+            s,
+            requireString(args, "trackId"),
+            requireString(args, "param"),
+            requireIndex(args, "startFrame"),
+            requireIndex(args, "frameCount"),
+            bool(args?.checkpoint),
+        ),
+    get_static_param: (s, args) =>
+        params.getStaticParam(s, requireString(args, "trackId"), requireString(args, "param")),
+    set_static_param: (s, args) =>
+        params.setStaticParam(
+            s,
+            requireString(args, "trackId"),
+            requireString(args, "param"),
+            requireNumber(args, "value"),
+            bool(args?.checkpoint),
+        ),
     copy_timeline_clips: (s, args) =>
         clipboard.copyTimelineClips(s, requireStrings(args, "clipIds")),
     copy_timeline_tracks: (s, args) =>
