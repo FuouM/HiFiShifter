@@ -1,0 +1,121 @@
+/** The stage F hooks of `SessionHost` that run on the DSP Worker. */
+
+import type { GlueBakePlan, BakedGlueSource } from "../kernel/glue.ts";
+import { PathOps, readWholeFile, type HostFs, type HostFsWrite } from "../kernel/host.ts";
+import { newId } from "../kernel/ids.ts";
+import { ensureProjectEndSec } from "../kernel/takes.ts";
+import { readWavInfo } from "../kernel/wavHeader.ts";
+import type { Clip, TimelineState, UserStretchAlgorithm } from "../serde/kernelSchema.gen.ts";
+import type { SessionHost } from "../session/session.ts";
+import type { DspClient, SourceRef } from "./dspClient.ts";
+import { DspError, type MixdownOptions } from "./dspModule.ts";
+import { float32Wav } from "./wavWriter.ts";
+
+/** `bake_glue` renders at this rate, whatever the sources have. */
+const GLUE_RATE = 44_100;
+const PREVIEW_POINTS = 4096;
+
+export interface DspHostOptions {
+    fs: HostFs & HostFsWrite;
+    client: DspClient;
+    /** `hifishifter_temp_dir`: where baked audio goes. */
+    tempDir: string;
+    /** Gets the reason when a bake fails and the glue goes on without it. */
+    onBakeFailed?(error: Error): void;
+}
+
+/** The hooks, to spread into a `SessionHost`. */
+export function createDspHost(options: DspHostOptions): Pick<SessionHost, "bakeGlue"> {
+    const { fs, client, tempDir } = options;
+    const paths = new PathOps(fs.flavor);
+
+    async function bakeGlue(
+        tl: TimelineState,
+        plan: GlueBakePlan,
+        stretch: UserStretchAlgorithm,
+    ): Promise<BakedGlueSource | null> {
+        const scene = glueTimeline(tl, plan);
+        let mix;
+        try {
+            const sources = await sourceRefs(fs, paths, scene.clips);
+            mix = await client.mixdown(
+                scene,
+                {
+                    sampleRate: GLUE_RATE,
+                    startSec: plan.startSec,
+                    endSec: plan.endSec,
+                    stretch: mixStretch(stretch, scene.clips),
+                },
+                sources,
+            );
+        } catch (e) {
+            // As in Rust: a failed bake keeps the first clip's source.
+            options.onBakeFailed?.(e instanceof Error ? e : new Error(String(e)));
+            return null;
+        }
+        // The new file would replace the edited clips by audio without the edit.
+        if (mix.unpitchedClips > 0)
+            throw new DspError("the clips have a pitch edit, but their pitch is not analysed yet");
+        const path = paths.join(tempDir, `${newId("glue")}.wav`);
+        const bytes = float32Wav(mix.samples, GLUE_RATE, 2);
+        await fs.writeFileAtomic(path, bytes);
+        const info = readWavInfo(bytes, PREVIEW_POINTS);
+        return {
+            path,
+            info: info && {
+                sampleRate: info.sample_rate,
+                totalFrames: info.total_frames,
+                durationSec: info.duration_sec,
+                channels: info.channels,
+                waveformPreview: info.waveform_preview,
+            },
+        };
+    }
+    return { bakeGlue };
+}
+
+/** The timeline `bake_glue` renders: only the plan's clips, on an audible track at unity. */
+function glueTimeline(tl: TimelineState, plan: GlueBakePlan): TimelineState {
+    const scene = structuredClone(tl);
+    ensureProjectEndSec(scene, plan.endSec);
+    scene.clips = scene.clips.filter((c) => plan.clipIds.has(c.id));
+    for (const track of scene.tracks) {
+        const glued = track.id === plan.trackId;
+        track.muted = !glued;
+        track.solo = false;
+        track.volume = glued ? 1 : 0;
+    }
+    return scene;
+}
+
+/** The module has no SoundTouch, but without a stretched clip the algorithm does not matter. */
+function mixStretch(
+    algorithm: UserStretchAlgorithm,
+    clips: readonly Clip[],
+): MixdownOptions["stretch"] {
+    if (algorithm === "Linear") return "linear";
+    const stretched = clips.some((c) => c.playback_rate !== 1);
+    return algorithm === "Soundtouch" && stretched ? "soundtouch" : "signalsmith";
+}
+
+async function sourceRefs(
+    fs: HostFs,
+    paths: PathOps,
+    clips: readonly Clip[],
+): Promise<SourceRef[]> {
+    const ids = new Set(clips.map((c) => c.source_path).filter((p) => p !== null));
+    return Promise.all(
+        [...ids].map(async (path) => {
+            const stat = await fs.stat(path);
+            return {
+                id: path,
+                version: stat === null ? "missing" : `${stat.size}:${stat.mtimeSec}`,
+                read: async () => {
+                    const bytes = await readWholeFile(fs, path);
+                    if (bytes === null) throw new DspError(`can't read ${path}`);
+                    return { file: { bytes, extension: paths.extension(path) ?? "" } };
+                },
+            };
+        }),
+    );
+}

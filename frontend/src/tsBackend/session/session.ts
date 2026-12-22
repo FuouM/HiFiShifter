@@ -175,9 +175,14 @@ export interface SessionHost {
     clipExportPitch?(clip: Clip, framePeriodMs: number): Promise<number[] | null>;
     /**
      * `editor::glue::bake_glue`: the plan's clips rendered into a temp WAV (stage F), or `null`
-     * when the render failed. Without it a glue keeps the first clip's source.
+     * when the render failed. Without it a glue keeps the first clip's source. `stretch` is the
+     * project's algorithm. A rejection cancels the glue (`dsp/dspHost.ts`).
      */
-    bakeGlue?(tl: TimelineState, plan: GlueBakePlan): Promise<BakedGlueSource | null>;
+    bakeGlue?(
+        tl: TimelineState,
+        plan: GlueBakePlan,
+        stretch: UserStretchAlgorithm,
+    ): Promise<BakedGlueSource | null>;
     /** A native "open file" dialog; `null` when the user cancels. */
     pickFile?(filter: { name: string; extensions: string[] }): Promise<string | null>;
     /** The system clipboard formats the interchange commands read. */

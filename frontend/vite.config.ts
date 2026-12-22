@@ -107,6 +107,8 @@ export default defineConfig(({ mode }) => ({
     server: {
         port: 5173,
         strictPort: true,
+        // The DSP module of the TS backend lies in `../backend` (`src/tsBackend/dsp`).
+        fs: { allow: [projectRoot, resolve(projectRoot, "../backend/hifishifter-dsp-wasm")] },
         watch: {
             // 避免监听过多文件
             ignored: ["**/node_modules/**", "**/dist/**"],
