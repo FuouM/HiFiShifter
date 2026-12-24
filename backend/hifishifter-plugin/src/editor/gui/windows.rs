@@ -490,6 +490,15 @@ pub(super) struct WindowsPort {
     error_window: RefCell<Option<HWND>>,
 }
 impl EditorPort for WindowsPort {
+    fn set_title(&self, title: &str) {
+        let hwnd = self.hwnd.get();
+        if hwnd.0.is_null() {
+            return;
+        }
+        let text = wide(title);
+        let _ = unsafe { SetWindowTextW(hwnd, PCWSTR(text.as_ptr())) };
+    }
+
     fn post_message(&self, text: &str) -> bool {
         let controller = self.controller.borrow().clone();
         let Some(controller) = controller else {
@@ -822,7 +831,7 @@ impl WindowsHost {
             CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 w!("HiFiShifter.ARA.Editor"),
-                w!("HiFiShifter plugin editor initializing…"),
+                w!("HiFiShifter ARA"),
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS | WS_CLIPCHILDREN,
                 0,
                 0,
@@ -930,7 +939,7 @@ impl WindowsHost {
             CreateWindowExW(
                 WINDOW_EX_STYLE(WS_EX_TOOLWINDOW.0),
                 w!("HiFiShifter.ARA.Editor"),
-                w!("HiFiShifter plugin editor initializing…"),
+                w!("HiFiShifter ARA"),
                 WS_POPUP | WS_VISIBLE | WS_CLIPCHILDREN,
                 x,
                 y,

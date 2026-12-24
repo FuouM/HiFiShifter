@@ -1,8 +1,9 @@
 /**
- * MCP (agent) bridge of the standalone app: `mcp_project_changed` reloads the
+ * MCP (agent) bridge: `mcp_project_changed` reloads the
  * timeline through the ordinary backend reducer and parameter refresh path;
  * `mcp_view_request` applies a requested view and replies with the live GUI
- * state. Both wait while a human gesture holds the interaction lock.
+ * state. Both wait while a human gesture holds the interaction lock. The plug-in
+ * only serves view requests: its host event path already refreshes the timeline.
  */
 import { useEffect, useRef } from "react";
 import { useAppDispatch, useAppStore } from "../../app/hooks";
@@ -16,7 +17,11 @@ import {
     setVisibleReferenceRootTrackIds,
 } from "../../features/session/slices/paramEditorPrefsSlice";
 import { setPlayheadSec } from "../../features/session/slices/transportSlice";
-import { selectInteractionLockCount } from "../../features/session/selectors/editPipeline";
+import { selectProject } from "../../features/session/selectors/document";
+import {
+    selectInteractionLockCount,
+    selectTimelineRevision,
+} from "../../features/session/selectors/editPipeline";
 import {
     selectEditParam,
     selectToolMode,
@@ -51,21 +56,43 @@ interface McpSync {
     handleView: (command: ViewCommand) => void;
 }
 
+/** Total time one view request may take before the backend gets a timeout reply. */
+const VIEW_REPLY_TIMEOUT_MS = 2500;
+
+/** Wait one animation frame, but never hang in a hidden window or test env. */
+function nextFrame(): Promise<void> {
+    return new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 200);
+        requestAnimationFrame(() => {
+            clearTimeout(timer);
+            resolve();
+        });
+    });
+}
+
 /** MCP edits use the ordinary backend timeline reducer and parameter refresh path. */
 export function useMcpProjectEvents(): void {
     const dispatch = useAppDispatch();
     const store = useAppStore();
-    const enabled = !isPluginMode();
+    const pluginMode = isPluginMode();
     const syncRef = useRef<McpSync | null>(null);
 
     useEffect(() => {
-        if (!enabled) return;
         let disposed = false;
         let dirty = false;
         let running = false;
         let viewChain = Promise.resolve();
         const locked = () => selectInteractionLockCount(store.getState()) > 0;
+        const projectSignature = () => {
+            const project = selectProject(store.getState());
+            return `${project?.path ?? ""}\u0000${project?.name ?? ""}`;
+        };
+        let observedProject = projectSignature();
+        let observedTimelineRevision = selectTimelineRevision(store.getState());
         async function refresh() {
+            // The App-only view/acknowledge path refreshes a backend-owned timeline; in the
+            // plug-in the ordinary host event path already does that.
+            if (pluginMode) return;
             dirty = true;
             if (running) return;
             running = true;
@@ -81,7 +108,7 @@ export function useMcpProjectEvents(): void {
                     }
                     dispatch(fetchTimeline.fulfilled(view.timeline, "mcp-refresh", undefined));
                     dispatch(bumpParamsEpoch());
-                    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+                    await nextFrame();
                     if (!disposed) await mcpApi.acknowledgeView(view.revision);
                 }
             } catch {
@@ -90,11 +117,14 @@ export function useMcpProjectEvents(): void {
                 running = false;
             }
         }
-        async function applyView({ request_id, request }: ViewCommand) {
+        async function applyView(
+            request: ViewCommand["request"],
+            reply: (result: Record<string, unknown>) => Promise<void>,
+        ) {
             if (disposed) return;
             try {
                 if (locked()) {
-                    await mcpApi.replyView(request_id, { ok: false, code: "VIEW_BUSY" });
+                    await reply({ ok: false, code: "VIEW_BUSY" });
                     return;
                 }
                 if (request.selected_track_id)
@@ -118,10 +148,10 @@ export function useMcpProjectEvents(): void {
                     dispatch(setPlayheadSec(request.focus_start_sec));
                     await dispatch(seekPlayhead(request.focus_start_sec));
                 }
-                await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+                await nextFrame();
                 if (disposed) return;
                 const state = store.getState();
-                await mcpApi.replyView(request_id, {
+                await reply({
                     ok: true,
                     selected_track_id: selectSelectedTrackId(state),
                     selected_clip_id: selectSelectedClipId(state),
@@ -133,10 +163,39 @@ export function useMcpProjectEvents(): void {
                     focus_end_sec: request.focus_end_sec ?? null,
                 });
             } catch (error) {
-                await mcpApi.replyView(request_id, {
+                await reply({
                     ok: false,
                     code: "VIEW_UPDATE_FAILED",
                     message: String(error),
+                });
+            }
+        }
+        /** Every request gets exactly one reply, so a stuck one cannot block the queue. */
+        async function serveView({ request_id, request }: ViewCommand) {
+            if (disposed) return;
+            let replied = false;
+            const reply = async (result: Record<string, unknown>) => {
+                if (replied) return;
+                replied = true;
+                try {
+                    await mcpApi.replyView(request_id, result);
+                } catch {
+                    // The request may already be gone; nothing else to do.
+                }
+            };
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const timedOut = await Promise.race([
+                applyView(request, reply).then(() => false),
+                new Promise<boolean>((resolve) => {
+                    timer = setTimeout(() => resolve(true), VIEW_REPLY_TIMEOUT_MS);
+                }),
+            ]);
+            clearTimeout(timer);
+            if (timedOut) {
+                await reply({
+                    ok: false,
+                    code: "VIEW_TIMEOUT",
+                    message: "The editor did not acknowledge the request in time",
                 });
             }
         }
@@ -144,10 +203,23 @@ export function useMcpProjectEvents(): void {
             refresh: () => void refresh(),
             // View requests run strictly in arrival order.
             handleView: (command) => {
-                viewChain = viewChain.then(() => applyView(command)).catch(() => undefined);
+                viewChain = viewChain.then(() => serveView(command)).catch(() => undefined);
             },
         };
         const unsubscribeStore = store.subscribe(() => {
+            // Project load and background timeline refreshes (e.g. the channel scan folding
+            // takes) change the timeline without an MCP event. Re-acknowledge so
+            // hfs_wait_ready(gui_view) does not stay pending.
+            const nextProject = projectSignature();
+            const nextTimelineRevision = selectTimelineRevision(store.getState());
+            if (
+                nextProject !== observedProject ||
+                nextTimelineRevision !== observedTimelineRevision
+            ) {
+                observedProject = nextProject;
+                observedTimelineRevision = nextTimelineRevision;
+                dirty = true;
+            }
             if (dirty && !running && !disposed && !locked()) void refresh();
         });
         // Initial sync: pick up edits made before this window subscribed.
@@ -157,12 +229,10 @@ export function useMcpProjectEvents(): void {
             syncRef.current = null;
             unsubscribeStore();
         };
-    }, [dispatch, store, enabled]);
+    }, [dispatch, store, pluginMode]);
 
-    useHostEvent("mcp_project_changed", () => syncRef.current?.refresh(), enabled);
-    useHostEvent<ViewCommand>(
-        "mcp_view_request",
-        (event) => syncRef.current?.handleView(event.payload),
-        enabled,
+    useHostEvent("mcp_project_changed", () => syncRef.current?.refresh());
+    useHostEvent<ViewCommand>("mcp_view_request", (event) =>
+        syncRef.current?.handleView(event.payload),
     );
 }

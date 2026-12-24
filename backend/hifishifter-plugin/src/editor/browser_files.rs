@@ -355,7 +355,7 @@ fn validate_entry_name(raw: &str) -> Result<String, String> {
 
 /// Opens a file with the system default program (Windows).
 #[cfg(windows)]
-fn open_with_default_app(path: &Path) -> Result<(), String> {
+pub(crate) fn open_with_default_app(path: &Path) -> Result<(), String> {
     use windows::core::HSTRING;
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -375,7 +375,7 @@ fn open_with_default_app(path: &Path) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn open_with_default_app(path: &Path) -> Result<(), String> {
+pub(crate) fn open_with_default_app(path: &Path) -> Result<(), String> {
     crate::editor::platform_services::open_with_default_app(path)
 }
 

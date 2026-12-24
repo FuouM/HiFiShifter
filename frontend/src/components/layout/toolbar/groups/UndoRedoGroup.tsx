@@ -20,7 +20,6 @@ export function UndoRedoGroup({ model }: { model: ToolbarStripModel }) {
                 icon={<UndoIcon />}
                 tooltip={`${t("menu_undo")} (${formatKeybindingList(undoShortcutKb, "")})`}
                 disabled={s.historyUndoDepth <= 0}
-                tabIndex={-1}
                 onClick={() => {
                     void dispatch(undoRemote());
                 }}
@@ -34,7 +33,6 @@ export function UndoRedoGroup({ model }: { model: ToolbarStripModel }) {
                 icon={<RedoIcon />}
                 tooltip={`${t("menu_redo")} (${formatKeybindingList(redoShortcutKb, "")})`}
                 disabled={s.historyRedoDepth <= 0}
-                tabIndex={-1}
                 onClick={() => {
                     void dispatch(redoRemote());
                 }}

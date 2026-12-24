@@ -31,6 +31,7 @@ pub mod editor;
 pub mod fade;
 #[allow(missing_docs)]
 pub mod host_identity;
+pub mod mcp;
 pub mod render;
 pub mod runtime;
 mod settings_store;
@@ -203,8 +204,15 @@ pub(crate) fn guard_ffi<R>(fallback: R, f: impl FnOnce() -> R) -> R {
 /// Tears down the editor and waits for slow-lane tasks (which hold this module's code);
 /// log buffers are flushed by the caller afterwards. Returns whether all editors closed.
 pub fn shutdown_module() -> bool {
-    // Close the GUI first (it writes diagnostic lines), then wait for the slow lane.
+    // Stop the process-wide MCP Hub, close the GUI (it writes diagnostic lines), then wait
+    // for the slow lane.
     crate::guard_ffi(false, || {
+        // 插件 MCP Hub 是进程级单例，不归任何一个编辑器所有；模块卸载时
+        // 必须同步停掉它并删除发现租约，否则宿主仍在运行时 MCP 服务线程会
+        // 继续执行本模块的代码，stdio 桥也会继续指向一个已卸载的插件。
+        if !crate::mcp::hub::shutdown_for_module_unload(std::time::Duration::from_secs(2)) {
+            crate::gui_log_line("module shutdown: MCP Hub thread did not stop in time");
+        }
         let editors = editor::shutdown();
         // Time-limited: slow-lane tasks take minutes. The module is pinned by
         // `editor::pin_module`, so a later FreeLibrary does not really unload it.

@@ -8,6 +8,7 @@ import { Flex } from "@radix-ui/themes";
 import { useAppDispatch, useAppSelector } from "../app/hooks";
 import { AppPanelNoticeChip } from "../components/layout/AppPanelNoticeChip";
 import { AppStatusProgressChips } from "../components/layout/AppStatusProgressChips";
+import { McpActivityIndicator } from "../components/layout/McpActivityIndicator";
 import { ParamDataLoadingChip } from "../components/layout/ParamDataLoadingChip";
 import { PitchAnalysisStatusChip } from "../components/layout/PitchAnalysisStatusChip";
 import { ParamBlockAnalysisStatus } from "../components/layout/pianoRoll/panel/ParamBlockAnalysisStatus";
@@ -126,6 +127,7 @@ export function DesktopStatusBar({ noticeText, noticeTone, noticeTooltip }: Noti
                 <ParamBlockFeedbackChip />
                 <ParamDataLoadingChip />
                 <AppStatusProgressChips />
+                <McpActivityIndicator />
                 <span
                     className="hs-type-label truncate"
                     style={{
@@ -170,6 +172,7 @@ export function MobileStatusBar({ noticeText, noticeTone }: NoticeProps) {
         >
             {noticeText ? <AppStatusChip tone={noticeTone}>{noticeText}</AppStatusChip> : null}
             <AppPanelNoticeChip />
+            <McpActivityIndicator />
             <span className="truncate text-qt-text-muted">{errorText}</span>
         </div>
     );

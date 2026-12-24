@@ -44,9 +44,17 @@ impl EditorSession {
     /// queues the render). Needed when the host restores this FX from bypass: edits made during
     /// bypass were never rendered and invalidating render input alone yields no new audio.
     pub(crate) fn rearm_render(&self) {
-        self.render_requested.store(true, Ordering::Release);
+        self.request_render();
         self.rearm_requests.fetch_add(1, Ordering::AcqRel);
         let _ = self.queue.try_send(Job::Wake);
+    }
+
+    /// Mark that audio work is pending and advance its sequence first. The
+    /// actor compares the sequence against the request it acknowledged so a
+    /// request arriving mid-render is never cleared by that render's completion.
+    pub(super) fn request_render(&self) {
+        self.render_request_seq.fetch_add(1, Ordering::AcqRel);
+        self.render_requested.store(true, Ordering::Release);
     }
 
     /// Cumulative `rearm_render` calls (diagnostic / regression reading); a monotonic count
@@ -418,7 +426,7 @@ impl EditorSession {
                 || current.generation.load(Ordering::Acquire) != generation
             {
                 // A newer edit is waiting and supersedes this result: let the actor re-queue.
-                current.render_requested.store(true, Ordering::Release);
+                current.request_render();
                 return Err("capture render superseded".into());
             }
             Ok(ApplyOutcome::Published)
@@ -470,6 +478,8 @@ impl EditorSession {
     }
 
     pub(super) fn note_render_started(&self) {
+        #[cfg(any(test, feature = "test-support"))]
+        self.render_starts.fetch_add(1, Ordering::AcqRel);
         *self.render_started.lock_or_recover() = Some(Instant::now());
         self.render_announced.store(false, Ordering::Release);
     }

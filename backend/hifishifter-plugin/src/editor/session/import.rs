@@ -455,7 +455,7 @@ impl EditorSession {
         // Only request synthesis / notify when the GUI would see a difference (see
         // `notified_fingerprint`), or a version-only reload loops with the frontend re-fetch.
         if self.notify_timeline() {
-            self.render_requested.store(true, Ordering::Release);
+            self.request_render();
         }
         Ok(())
     }
@@ -679,7 +679,7 @@ impl EditorSession {
         self.schedule_analysis();
         // Push curves on any geometry/content change (`emit_clip_pitch_data_if_changed`).
         self.emit_clip_pitch_data_if_changed();
-        self.render_requested.store(true, Ordering::Release);
+        self.request_render();
         self.host_version.fetch_add(1, Ordering::AcqRel);
         self.emit(
             "plugin_host_changed",

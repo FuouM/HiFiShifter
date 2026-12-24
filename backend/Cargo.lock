@@ -18,6 +18,7 @@ dependencies = [
  "hifishifter-host-link",
  "hifishifter-kernel",
  "hifishifter-mcp",
+ "hifishifter-mcp-edit",
  "hound",
  "id3",
  "libc",
@@ -34,6 +35,7 @@ dependencies = [
  "rusty_mp3",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "symphonia",
  "symphonia-adapter-fdk-aac",
  "symphonia-adapter-libopus",
@@ -41,6 +43,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-opener",
  "tempfile",
+ "tokio",
  "tokio-util",
  "trash",
  "unicode-normalization",
@@ -2107,6 +2110,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
+name = "hfs-mcp-bridge"
+version = "0.1.0"
+dependencies = [
+ "hifishifter-mcp",
+ "hifishifter-plugin-core",
+]
+
+[[package]]
 name = "hifishifter-ara"
 version = "0.2.0-beta"
 dependencies = [
@@ -2228,15 +2239,46 @@ name = "hifishifter-mcp"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "futures",
+ "getrandom 0.4.3",
+ "hifishifter-mcp-contract",
  "hound",
+ "libc",
  "reqwest",
  "rmcp",
  "schemars 1.2.2",
  "serde",
  "serde_json",
+ "serde_path_to_error",
  "sha2 0.10.9",
  "tokio",
  "tokio-util",
+ "uuid",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "hifishifter-mcp-contract"
+version = "0.1.0"
+dependencies = [
+ "hound",
+ "schemars 1.2.2",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio-util",
+]
+
+[[package]]
+name = "hifishifter-mcp-edit"
+version = "0.1.0"
+dependencies = [
+ "hifishifter-kernel",
+ "hifishifter-mcp-contract",
+ "hound",
+ "serde_json",
+ "tempfile",
+ "uuid",
 ]
 
 [[package]]
@@ -2258,6 +2300,9 @@ dependencies = [
  "hifishifter-clipboard",
  "hifishifter-host-link",
  "hifishifter-kernel",
+ "hifishifter-mcp",
+ "hifishifter-mcp-contract",
+ "hifishifter-mcp-edit",
  "hifishifter-plugin-core",
  "javascriptcore-rs",
  "libc",
@@ -2268,6 +2313,10 @@ dependencies = [
  "objc2-web-kit",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-util",
  "trash",
  "webkit2gtk",
  "webview2-com",

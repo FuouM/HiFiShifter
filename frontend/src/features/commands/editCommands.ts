@@ -3,6 +3,7 @@
  * the timeline-only paste variants, and routing of the shared edit ops
  * (copy / cut / paste / select …) to the one panel that executes them.
  */
+import { announce } from "../../a11y/announcerStore";
 import { webApi } from "../../services/webviewApi";
 import { pluginAllowsEditChannel } from "../../services/hostCapabilities";
 import { beginHoldRepeat } from "../keybindings/holdRepeat";
@@ -136,7 +137,7 @@ export const EDIT_COMMANDS: Partial<Record<ActionId, AppCommand>> = {
             // 由后端按事实判断（当前位置是不是一次参数手势）。此前键盘在钢琴
             // 卷帘下发 `undo_parameter_edit`、其余发 `undo_timeline`，于是同一个
             // "撤销"在不同入口做不同的事 —— 而按钮那条路根本撤不动参数线。
-            void ctx.dispatch(undoRemote());
+            void ctx.dispatch(undoRemote()).then(() => announce(ctx.ui.t("a11y_undo_done")));
             return hasUndoableStep;
         });
     },
@@ -144,7 +145,7 @@ export const EDIT_COMMANDS: Partial<Record<ActionId, AppCommand>> = {
         // 空栈时同样静默失败；长按 Ctrl+Y = 连续重做（同上）。
         fireWithHoldRepeat(ctx, "edit.redo", () => {
             const hasRedoableStep = selectHistoryRedoDepth(ctx.getState()) > 0;
-            void ctx.dispatch(redoRemote());
+            void ctx.dispatch(redoRemote()).then(() => announce(ctx.ui.t("a11y_redo_done")));
             return hasRedoableStep;
         });
     },

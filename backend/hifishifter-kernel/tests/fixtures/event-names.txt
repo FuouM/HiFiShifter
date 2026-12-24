@@ -10,7 +10,10 @@ history_state
 hs:log-settings-changed
 import_ready
 import_stalled
+mcp_activity_changed
+mcp_agent_edit_applied
 mcp_project_changed
+mcp_status_changed
 mcp_view_request
 native_drop
 param_block_view_updated

@@ -34,6 +34,7 @@ import {
 import { SCALE_KEYS, type ScaleLike } from "../../../utils/musicalScales";
 import { useNonPassiveWheel } from "../../../utils/useNonPassiveWheel";
 import { wheelPolicyAllows } from "../../../utils/wheelPolicy";
+import { numericCommitChanged } from "./commitGuards";
 import { createFrameCommitter } from "../../../utils/commitOncePerFrame";
 import {
     isModifierActive,
@@ -585,6 +586,14 @@ export function useToolbarStripModel(variant: "desktop" | "sheet") {
         }
         // 与 Tempo Map 变化点一致的 BPM 范围（10-960）。
         const clamped = clampBpm(next);
+        // Focus traversal must have zero side effects: tabbing through a field is
+        // not an edit. Compare against the effective value before any command so
+        // a no-op blur neither dirties the project nor creates an undo step.
+        const current = clampBpm(displayBpm);
+        if (!numericCommitChanged(current, clamped)) {
+            setBpmText(formatBpmValue(current));
+            return;
+        }
         applyBpmCommitRef.current(clamped);
         setBpmText(formatBpmValue(clamped));
     }
@@ -606,7 +615,7 @@ export function useToolbarStripModel(variant: "desktop" | "sheet") {
         beatsCommitRef.cancel();
         wheelBeatsBaseRef.current = null;
         setBeatsText(String(clamped));
-        if (clamped !== fallback) applyBeatsCommitRef.current(clamped);
+        if (numericCommitChanged(fallback, clamped)) applyBeatsCommitRef.current(clamped);
         return clamped;
     }
 

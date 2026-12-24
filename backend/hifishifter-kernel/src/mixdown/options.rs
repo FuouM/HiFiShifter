@@ -61,6 +61,12 @@ pub struct MixdownResult {
     pub channels: u16,
     /// Bytes written.
     pub bytes_written: u64,
+    /// Peak absolute sample after channel conditioning (0.0 for silence).
+    pub peak_linear: f32,
+    /// Samples whose absolute value exceeded 1.0 after conditioning.
+    pub clipped_samples: u64,
+    /// Number of sample frames written (per channel).
+    pub sample_frames: u64,
 }
 
 pub(super) fn mixdown_cancelled(opts: &MixdownOptions) -> bool {

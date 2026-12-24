@@ -92,6 +92,7 @@ MANUAL_DEFAULTS = {
     "RecordingSettings",
     "PluginMusicalContext",
     "MidiEditorSettings",
+    "McpSettings",
     "FolderImportSettings",
     "FileBrowserViewSettings",
     "ExportSettings",
@@ -135,6 +136,7 @@ DEFAULT_FNS = {
     "default_preview_polyphony": "32",
     "default_pitch_bend_ranges": "Array.from({ length: 16 }, () => 2)",
     "default_true_value": "true",
+    "default_mcp_preferred_port": "39393",
     # Settings (stage G).
     "default_vibrato_attack_ms": "90",
     "default_vibrato_baseline": "\"line\"",

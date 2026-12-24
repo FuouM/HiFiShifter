@@ -41,7 +41,6 @@ export function buildHelpMenu(ctx: MenuBuildContext, inputs: HelpMenuInputs): Ap
         {
             key: "about",
             label: t("menu_about"),
-            separatorBefore: true,
             onSelect: () => openDialog("about"),
         },
     ];

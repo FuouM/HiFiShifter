@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-use crate::state::{AppState, HistoryRecord, TimelineState};
+use crate::state::{AppState, HistoryRecord, HistorySource, TimelineState};
 
 /// Companion file suffix (always upper case when written; case-insensitive when read).
 pub const UNDO_FILE_SUFFIX: &str = "-UNDO";
@@ -43,6 +43,12 @@ struct UndoFileRecord {
     /// Unit depends on the file version: v1 = beats, v2+ = frames (see `UNDO_FILE_VERSION`).
     #[serde(default)]
     param_selection: Option<crate::state::ParamSelectionStep>,
+    /// Who produced this step (agent steps keep their provenance across reopen).
+    #[serde(default)]
+    source: HistorySource,
+    /// Optional non-localized detail label (for example an Agent edit label).
+    #[serde(default)]
+    detail_label: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -179,6 +185,8 @@ pub fn serialize_undo_history(state: &AppState) -> Option<Vec<u8>> {
                     .clone()
                     .or_else(|| (index == position).then(|| state.current_notes_value())),
                 param_selection: record.param_selection.clone(),
+                source: record.source,
+                detail_label: record.detail_label.clone(),
             });
         }
         break (position, started_at_ms, records);
@@ -315,6 +323,8 @@ pub fn load_undo_history(state: &AppState, project_path: &Path, project_file_ver
                 } else {
                     None
                 },
+                source: record.source,
+                detail_label: record.detail_label,
             }
         })
         .collect();

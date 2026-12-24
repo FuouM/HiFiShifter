@@ -20,6 +20,7 @@ import { CLIP_BODY_PADDING_Y, CLIP_HEADER_HEIGHT } from "../constants";
 import { KernelClipInlineEditor } from "./KernelClipInlineEditor";
 import { createTimelineAxis, type TimelineAxis } from "../../renderKernel/timelineAxis";
 import { TimelineWaveformSurface } from "../TimelineWaveformSurface";
+import { TimelineA11yLayer } from "../a11y/TimelineA11yLayer";
 import {
     createTimelineKernelHost,
     type TimelineKernelData,
@@ -962,15 +963,10 @@ export const TimelineKernelView: React.FC<TimelineKernelViewProps> = (props) => 
     return (
         <div
             ref={containerRef}
-            tabIndex={0}
             data-hs-timeline-kernel="1"
             data-hs-timeline-track-area
-            /* `data-timeline-scroller`：旧实现挂在原生滚动容器上，被
-               `measureTimelineViewportOffsetPx()`（参数编辑器同步的左右偏移测量）与
-               参数编辑器的 ResizeObserver 当作「时间轴轨道区视口元素」查询。
-               内核模式下该容器不存在，不回填这个标记会让同步偏移恒为 0
-               （两个面板的网格线无法按同一屏幕位置对齐）。此处语义相同：
-               它是轨道区的视口元素（只是滚动由内核自绘而非浏览器维护）。 */
+            /* Marks the track-area viewport element: `measureTimelineViewportOffsetPx()` and the
+               parameter editor's ResizeObserver query it; without it the two grids misalign. */
             data-timeline-scroller
             className="relative flex-1 overflow-hidden bg-qt-graph-bg outline-hidden"
             style={{ touchAction: "none" }}
@@ -978,14 +974,16 @@ export const TimelineKernelView: React.FC<TimelineKernelViewProps> = (props) => 
             onDrop={onDrop}
             onDragLeave={onDragLeave}
         >
-            <canvas ref={canvasRef} className="pointer-events-none absolute inset-0" />
+            <canvas
+                ref={canvasRef}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0"
+            />
+            <TimelineA11yLayer />
             {/* 波形层：独立 WebGL2 画布，由内核视口源驱动（滚动帧只更新 uniform）。
                 位于 clip 块面之上、细节层之下（细节层由宿主创建，z-index 2）。
-                【音高线不在此层】Pitch Reference / MIDI 块的原始音高折线与环回
-                标记由细节层（`timelineCanvasRenderer`）绘制，与波形同一次内容
-                坐标提交；此处**不得**再挂一个音高线面，否则同一批 clip 会被画
-                两遍（合并 feature/tools 时其独立 sticky 音高线层即因此移除，
-                数学统一在 `features/midiEditor/pitchCurve.ts`）。 */}
+                Pitch lines do not belong here: the detail layer draws them (pitchCurve.ts);
+                a second pitch surface would draw the same clips twice. */}
             {hostReady && waveformAxis !== null && visibleRows.rowCount > 0 ? (
                 <div className="pointer-events-none absolute inset-0 z-1">
                     <TimelineWaveformSurface

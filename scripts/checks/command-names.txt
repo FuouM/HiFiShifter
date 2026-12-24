@@ -62,6 +62,7 @@ app get_export_audio_defaults
 app get_gpu_devices
 app get_history_state
 app get_log_settings
+app get_mcp_guide_info
 app get_mcp_status
 app get_mcp_view
 app get_media_audio_streams
@@ -211,6 +212,8 @@ app set_gain_preview
 app set_history_position
 app set_log_settings
 app set_mcp_enabled
+app set_mcp_permissions
+app set_mcp_preferences
 app set_metronome
 app set_midi_pitch_source
 app set_midi_preview
@@ -240,6 +243,7 @@ app stop_audio
 app stop_recording
 app stretch_track_linked_params
 app synthesize
+app test_mcp_connection
 app toggle_group_disabled
 app transliterate
 app ui_kv_delete
@@ -345,6 +349,8 @@ plugin import_native_audio_file
 plugin info
 plugin legacy
 plugin log_frontend_error
+plugin mcp_build_midi_export
+plugin mcp_capture_render_snapshot
 plugin move_track
 plugin notebook_export_document
 plugin notebook_list_assets
@@ -377,6 +383,19 @@ plugin plugin_get_apply_state
 plugin plugin_health
 plugin plugin_heap
 plugin plugin_history_barrier
+plugin plugin_mcp_disable
+plugin plugin_mcp_edit
+plugin plugin_mcp_enable
+plugin plugin_mcp_guide_info
+plugin plugin_mcp_history
+plugin plugin_mcp_notebook
+plugin plugin_mcp_open_docs
+plugin plugin_mcp_set_permissions
+plugin plugin_mcp_set_preferences
+plugin plugin_mcp_settings
+plugin plugin_mcp_status
+plugin plugin_mcp_test_connection
+plugin plugin_mcp_undo_last_agent_step
 plugin plugin_ready
 plugin plugin_refresh
 plugin plugin_ui_ready
@@ -390,6 +409,7 @@ plugin read_system_clipboard_object
 plugin remove_clip
 plugin remove_clips
 plugin replace_midi_host_take
+plugin reply_mcp_view
 plugin restore_game_param_blocks
 plugin restore_param_frames
 plugin run_vocoder_benchmark

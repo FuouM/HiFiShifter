@@ -1,5 +1,13 @@
 use super::*;
 
+fn allow_dir(control: &McpControl, dir: &Path) {
+    let canonical = fs::canonicalize(dir).unwrap();
+    control.set_permissions(crate::mcp::McpPermissions {
+        file_roots: vec![canonical],
+        ..Default::default()
+    });
+}
+
 #[test]
 fn expected_revision_guard_reports_conflict() {
     assert!(check_expected_revision(None, "rev-1").is_ok());
@@ -64,7 +72,11 @@ fn reel_concatenates_in_order_with_250ms_silence_and_offsets() {
 fn render_preview_writes_local_wav_and_never_returns_audio_base64() {
     let state = AppState::default();
     let control = McpControl::default();
+    let session = control.default_session();
     let dir = tempfile::tempdir().unwrap();
+    allow_dir(&control, dir.path());
+    let (snapshot, _revision) =
+        crate::mcp::editor::snapshot_and_stamp(&state, &control.instance_id);
     let request: RenderPreviewRequest = serde_json::from_value(json!({
         "start_sec": 0.0,
         "end_sec": 0.1,
@@ -77,7 +89,16 @@ fn render_preview_writes_local_wav_and_never_returns_audio_base64() {
         }
     }))
     .unwrap();
-    let rendered = execute_render_preview(&state, &control, "rev-render", request).unwrap();
+    let rendered = execute_render_preview(
+        &state,
+        &session,
+        &control,
+        &snapshot,
+        "rev-render",
+        request,
+        None,
+    )
+    .unwrap();
     assert_eq!(rendered["ok"], true);
     assert!(rendered.get("audio_base64").is_none());
     assert_eq!(rendered["local_file"], true);
@@ -117,7 +138,16 @@ fn render_preview_writes_local_wav_and_never_returns_audio_base64() {
         "workspace": { "directory": dir.path().to_string_lossy() }
     }))
     .unwrap();
-    let failure = execute_render_preview(&state, &control, "rev-render", conflict).unwrap_err();
+    let failure = execute_render_preview(
+        &state,
+        &session,
+        &control,
+        &snapshot,
+        "rev-render",
+        conflict,
+        None,
+    )
+    .unwrap_err();
     assert_eq!(failure.code, "INVALID_ARGUMENT");
 }
 
@@ -125,7 +155,11 @@ fn render_preview_writes_local_wav_and_never_returns_audio_base64() {
 fn compare_preview_writes_ordered_groups_manifest_and_reel() {
     let state = AppState::default();
     let control = McpControl::default();
+    let session = control.default_session();
     let dir = tempfile::tempdir().unwrap();
+    allow_dir(&control, dir.path());
+    let (snapshot, _revision) =
+        crate::mcp::editor::snapshot_and_stamp(&state, &control.instance_id);
     let request: ComparePreviewRequest = serde_json::from_value(json!({
         "start_sec": 0.0,
         "end_sec": 0.1,
@@ -146,9 +180,12 @@ fn compare_preview_writes_ordered_groups_manifest_and_reel() {
     .unwrap();
     let compared = execute_compare_preview_with_plan(
         &state,
+        &session,
         &control,
+        &snapshot,
         "rev-compare",
         request,
+        None,
         |_plan_id: &str| -> Result<TimelineState, Failure> {
             Err(Failure::new("PLAN_STALE", "no plans in this test"))
         },

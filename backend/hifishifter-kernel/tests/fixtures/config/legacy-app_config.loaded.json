@@ -98,6 +98,18 @@
     "lineVibratoDragDirection": "free",
     "lockParamLines": true,
     "loopNewClips": true,
+    "mcp": {
+      "permissions": {
+        "allowOverwrite": false,
+        "controlUi": false,
+        "editProject": false,
+        "fileRoots": []
+      },
+      "pluginTokenEnabled": false,
+      "preferredPort": 39393,
+      "startOnLaunch": false,
+      "tokenEnabled": false
+    },
     "metronomeAccent": true,
     "metronomeEnabled": false,
     "metronomeGain": 0.5,

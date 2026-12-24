@@ -4,6 +4,7 @@
  * Design notes: docs/frontend/components/layout/pianoRoll/panel/toolbarParts.md
  */
 import React, { useRef, useState } from "react";
+import { useI18n } from "../../../../i18n/I18nProvider";
 import { ChevronDownIcon, EyeOpenIcon, EyeClosedIcon } from "@radix-ui/react-icons";
 
 import { AppAnchoredMenu, type AppMenuItemSpec } from "../../../../ui/Menu";
@@ -118,6 +119,7 @@ export const ParamToolbarPill: React.FC<ParamToolbarPillProps> = ({
     disabled = false,
     disabledTooltip,
 }) => {
+    const { tVars } = useI18n();
     const eyeInert = eyeMode === "main";
     const eyeIcon = eyeMode === "off" ? <EyeClosedIcon /> : <EyeOpenIcon />;
     return (
@@ -135,7 +137,7 @@ export const ParamToolbarPill: React.FC<ParamToolbarPillProps> = ({
                         : "param-pill__seg param-pill__seg--eye"
                 }
                 data-tooltip={eyeInert ? undefined : eyeTooltip}
-                aria-label={eyeInert ? label : (eyeLabel ?? eyeTooltip)}
+                aria-label={eyeInert ? label : `${label}: ${eyeLabel ?? eyeTooltip ?? ""}`}
                 onClick={(e) => {
                     e.stopPropagation();
                     if (!eyeInert) onToggleEye?.();
@@ -164,6 +166,7 @@ export const ParamToolbarPill: React.FC<ParamToolbarPillProps> = ({
                     // 药丸是一整个控件：Tab 只停在标签片段上，箭头片段不单独进
                     // 焦点序列（与迁移前的 `tabIndex={-1}` 一致）。
                     tabIndex={-1}
+                    aria-label={tVars("a11y_param_more", { param: label })}
                     className="param-pill__seg param-pill__seg--chev"
                     data-tooltip={dropdown.tooltip}
                     aria-haspopup="menu"

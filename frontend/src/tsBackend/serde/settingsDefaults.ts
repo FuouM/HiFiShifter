@@ -10,6 +10,7 @@ import type {
     ExportSettings,
     FileBrowserViewSettings,
     FolderImportSettings,
+    McpSettings,
     MidiEditorSettings,
     PluginMusicalContext,
     RecordingSettings,
@@ -104,6 +105,18 @@ export const SETTINGS_DEFAULTS = {
         ruler_unit: "barBeats",
         palette_recent: [],
         extra: {},
+    }),
+    McpSettings: (): McpSettings => ({
+        token_enabled: false,
+        plugin_token_enabled: false,
+        start_on_launch: false,
+        preferred_port: 39393,
+        permissions: {
+            edit_project: false,
+            control_ui: false,
+            allow_overwrite: false,
+            file_roots: [],
+        },
     }),
     PluginMusicalContext: (): PluginMusicalContext => ({
         base_scale: "C",
@@ -301,6 +314,7 @@ export const SETTINGS_DEFAULTS = {
         dock_plugin: null,
         dock_mobile: null,
         plugin_musical_context: settingsDefault("PluginMusicalContext"),
+        mcp: settingsDefault("McpSettings"),
         pen_input: null,
     }),
 };

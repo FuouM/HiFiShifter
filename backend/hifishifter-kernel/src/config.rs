@@ -18,9 +18,10 @@ pub use process_policy::{
 };
 pub use settings::{
     AutoBackupSettings, ChannelImportPolicy, ExportSettings, FileBrowserViewSettings,
-    FolderImportSettings, MidiEditorSettings, RecordingSettings, RenderCacheSettings,
-    SearchSettings, SilenceDetectSettings, TimelineSnapSettings, CHANNEL_TOLERANCE_VERSION,
-    LEGACY_DEFAULT_TOLERANCE, RENDER_CACHE_POLICY_VERSION,
+    FolderImportSettings, McpPermissionSettings, McpSettings, MidiEditorSettings,
+    RecordingSettings, RenderCacheSettings, SearchSettings, SilenceDetectSettings,
+    TimelineSnapSettings, CHANNEL_TOLERANCE_VERSION, LEGACY_DEFAULT_TOLERANCE,
+    RENDER_CACHE_POLICY_VERSION,
 };
 pub use store::{
     delete_frontend_prefs, load_auto_backup_settings, load_export_settings, load_frontend_prefs,

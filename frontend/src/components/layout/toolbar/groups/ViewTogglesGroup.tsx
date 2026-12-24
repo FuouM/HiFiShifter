@@ -23,7 +23,6 @@ export function ViewTogglesGroup({ model }: { model: ToolbarStripModel }) {
                 // 激活时用主题强调色（旧写法不带 color，Radix 回落强调色）
                 emphasis="accent"
                 tooltip={tf("playhead_zoom")}
-                tabIndex={-1}
                 onClick={() => {
                     dispatch(togglePlayheadZoom());
                     void dispatch(persistUiSettings());

@@ -858,6 +858,25 @@ impl MidiTakeData {
     /// Merges another track's MIDI content into this Take (multi-track merge); keeps channels
     /// and expression.
     pub fn merge_from(&mut self, other: &MidiTakeData, time_offset_sec: f64) {
+        // Tempo map, time/key signatures, PPQ and source BPM are file-global.
+        // The first track merged into an empty take owns that metadata; later
+        // tracks must not overwrite it. Without this, a merged import silently
+        // lost its tempo map and exported with a fallback BPM.
+        if self.notes.is_empty()
+            && self.expression.is_empty()
+            && self.source_bpm <= 0.0
+            && self.ticks_per_beat == 0
+            && self.tempo_map.is_empty()
+            && self.time_signatures.is_empty()
+            && self.key_signatures.is_empty()
+        {
+            self.source_bpm = other.source_bpm;
+            self.ticks_per_beat = other.ticks_per_beat;
+            self.pitch_bend_ranges = other.pitch_bend_ranges;
+            self.tempo_map = other.tempo_map.clone();
+            self.time_signatures = other.time_signatures.clone();
+            self.key_signatures = other.key_signatures.clone();
+        }
         for note in &other.notes {
             let mut note = *note;
             note.start_sec += time_offset_sec;

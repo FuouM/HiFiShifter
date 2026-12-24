@@ -222,6 +222,7 @@ export function TempoGroup({ model }: { model: ToolbarStripModel }) {
                     <span className="hs-type-muted">{t("common_bpm")}:</span>
                     <TextField.Root
                         ref={attachBpmWheel}
+                        aria-label={t("common_bpm")}
                         size="1"
                         value={bpmText}
                         data-tooltip={
@@ -271,6 +272,7 @@ export function TempoGroup({ model }: { model: ToolbarStripModel }) {
                     <Flex align="center" gap="1">
                         <TextField.Root
                             ref={attachBeatsWheel}
+                            aria-label={t("a11y_time_signature_numerator")}
                             size="1"
                             type="number"
                             value={beatsText}
@@ -338,6 +340,7 @@ export function TempoGroup({ model }: { model: ToolbarStripModel }) {
                             }}
                         >
                             <Select.Trigger
+                                aria-label={t("a11y_time_signature_denominator")}
                                 style={{
                                     width: 48,
                                     backgroundColor: "var(--qt-base)",
@@ -398,6 +401,7 @@ export function TempoGroup({ model }: { model: ToolbarStripModel }) {
                 }}
             >
                 <Select.Trigger
+                    aria-label={t("common_grid")}
                     style={{ backgroundColor: "var(--qt-base)" }}
                     onWheel={(event) => {
                         applySelectWheelChange({
@@ -501,6 +505,7 @@ export function TempoGroup({ model }: { model: ToolbarStripModel }) {
                 }}
             >
                 <Select.Trigger
+                    aria-label={t("base_scale")}
                     style={{ backgroundColor: "var(--qt-base)" }}
                     onWheel={(event) => {
                         applySelectWheelChange({

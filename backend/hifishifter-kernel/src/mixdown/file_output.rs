@@ -112,11 +112,27 @@ pub fn render_mixdown_to_file(
     match encode_result {
         Ok(bytes_written) => {
             report_shared(&throttle, 1.0, true);
+            let mut peak_linear = 0.0f32;
+            let mut clipped_samples = 0u64;
+            for sample in &mix {
+                if sample.is_finite() {
+                    let abs = sample.abs();
+                    if abs > peak_linear {
+                        peak_linear = abs;
+                    }
+                    if abs > 1.0 {
+                        clipped_samples += 1;
+                    }
+                }
+            }
             Ok(MixdownResult {
                 sample_rate: out_rate,
                 duration_sec,
                 channels,
                 bytes_written,
+                peak_linear,
+                clipped_samples,
+                sample_frames: mix.len() as u64 / channels.max(1) as u64,
             })
         }
         Err(e) => {

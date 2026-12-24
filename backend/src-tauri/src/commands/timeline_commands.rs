@@ -274,7 +274,7 @@ command! {
         track_id: Option<String>,
         move_linked_params: Option<bool>,
     ) -> hifishifter_kernel::models::TimelineStatePayload {
-        timeline::move_clip(state, clip_id, start_sec, track_id, move_linked_params)
+        timeline::move_clip(state.inner(), clip_id, start_sec, track_id, move_linked_params)
     }
 }
 
@@ -284,7 +284,7 @@ command! {
         moves: Vec<crate::state::MoveClipPayload>,
         move_linked_params: Option<bool>,
     ) -> hifishifter_kernel::models::TimelineStatePayload {
-        timeline::move_clips(state, moves, move_linked_params)
+        timeline::move_clips(state.inner(), moves, move_linked_params)
     }
 }
 

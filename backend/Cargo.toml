@@ -20,8 +20,11 @@ members = [
     "hifishifter-capture",
     "hifishifter-host-link",
     "hifishifter-clipboard",
+    "hfs-mcp-bridge",
     "hifishifter-mcp",
     "build-support",
+    "hifishifter-mcp-contract",
+    "hifishifter-mcp-edit",
 ]
 # 打补丁的第三方 crate 不进 workspace（它有自己的构建语义，也不该被
 # `cargo test --workspace` 拉进来）。testkit 同理：它是独立工作区根，
@@ -58,6 +61,8 @@ hifishifter-clipboard = { path = "hifishifter-clipboard" }
 hifishifter-host-link = { path = "hifishifter-host-link" }
 hifishifter-kernel = { path = "hifishifter-kernel", default-features = false }
 hifishifter-mcp = { path = "hifishifter-mcp" }
+hifishifter-mcp-contract = { path = "hifishifter-mcp-contract" }
+hifishifter-mcp-edit = { path = "hifishifter-mcp-edit" }
 hifishifter-plugin = { path = "hifishifter-plugin" }
 hifishifter-plugin-core = { path = "hifishifter-plugin-core" }
 
@@ -85,6 +90,7 @@ rusty_flac = "=0.1.3"
 rusty_mp3 = "=1.0.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 symphonia = { version = "0.6.1", features = ["all"] }
 symphonia-adapter-fdk-aac = "0.2.0"
 symphonia-adapter-libopus = "0.3.0"

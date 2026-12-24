@@ -298,6 +298,24 @@ export function midiTrimLeadingSilence(data: MidiTakeData): void {
 
 /** `merge_from`: another take's notes and expression, shifted by `offsetSec`. */
 export function midiMergeFrom(data: MidiTakeData, other: MidiTakeData, offsetSec: number): void {
+    // Tempo map, signatures, PPQ and source BPM are file-global: the first track merged into an
+    // empty take owns them, later tracks must not overwrite them.
+    if (
+        data.notes.length === 0 &&
+        data.expression.length === 0 &&
+        data.source_bpm <= 0 &&
+        data.ticks_per_beat === 0 &&
+        data.tempo_map.length === 0 &&
+        data.time_signatures.length === 0 &&
+        data.key_signatures.length === 0
+    ) {
+        data.source_bpm = other.source_bpm;
+        data.ticks_per_beat = other.ticks_per_beat;
+        data.pitch_bend_ranges = [...other.pitch_bend_ranges];
+        data.tempo_map = structuredClone(other.tempo_map);
+        data.time_signatures = structuredClone(other.time_signatures);
+        data.key_signatures = structuredClone(other.key_signatures);
+    }
     for (const note of other.notes)
         data.notes.push({
             ...note,

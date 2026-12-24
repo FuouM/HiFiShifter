@@ -106,7 +106,6 @@ export function RippleButton({
                 // 与"自动滚屏"同一格式：功能名：方向名。它同时是 aria-label，
                 // 所以必须自带功能名 —— 只写方向名的话读屏用户听到的是一枚无名按钮。
                 tooltip={tf(`ripple_tooltip_${scope}`)}
-                tabIndex={-1}
                 // 右下角小三角：提示"右键还有方向可选"（与自动滚屏 / 工具族按钮同一个记号）。
                 menuCaret
                 onClick={onToggle}

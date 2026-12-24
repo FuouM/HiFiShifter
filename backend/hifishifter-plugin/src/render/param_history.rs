@@ -11,6 +11,7 @@ use crate::state_channel::EditState;
 pub(crate) const PARAM_HISTORY_CAPACITY: usize = 100;
 
 /// One history step: a host entry + the authoritative edit snapshot **after** it.
+#[derive(Clone)]
 pub(crate) struct ParamStep {
     pub snapshot: Arc<EditState>,
     pub label: String,
@@ -37,6 +38,7 @@ pub(crate) struct CursorReading {
     pub anchor: Option<u64>,
 }
 
+#[derive(Clone)]
 pub(crate) struct UndoApply {
     pub cursor: CursorReading,
     pub snapshot: Arc<EditState>,
@@ -65,6 +67,7 @@ impl RecordOutcome {
     }
 }
 
+#[derive(Clone)]
 struct OpenGesture {
     id: u64,
     label: String,
@@ -76,7 +79,7 @@ struct OpenGesture {
 }
 
 /// Bounded parameter history. A **pure data structure**: touches neither document nor host.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(crate) struct ParamHistory {
     steps: VecDeque<ParamStep>,
     /// State **before** the oldest record (what "undo the first step" returns to).

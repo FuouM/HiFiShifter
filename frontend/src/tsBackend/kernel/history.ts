@@ -15,6 +15,9 @@ export interface ParamSelectionStep {
     after: Array<[number, number]>;
 }
 
+/** `HistorySource`: who produced a step. Commands of the TS backend are all human edits. */
+export type HistorySource = "human" | "agent" | "import";
+
 /** `HistoryRecord`. */
 export interface HistoryRecord {
     /** Operation key; `null` = the initial state row. */
@@ -24,6 +27,9 @@ export interface HistoryRecord {
     state: TimelineState | null;
     notesMarkdown: string | null;
     paramSelection: ParamSelectionStep | null;
+    source: HistorySource;
+    /** Display detail that is not a localization key (e.g. an MCP edit label). */
+    detailLabel: string | null;
 }
 
 /** `TimelineHistory`. */
@@ -74,7 +80,7 @@ export function paramSelectionRestoreFor(
 const snapshotOf = (tl: TimelineState): TimelineState => structuredClone(tl);
 
 /**
- * `checkpoint`: records the pre-operation state, drops the redo branch, appends the new step
+ * `checkpoint` / `checkpoint_with_source`: records the pre-operation state, drops the redo branch, appends the new step
  * and keeps the 100-step cap. `notes` is read only when a record needs it. Returns how many
  * records were evicted from the head.
  */
@@ -84,6 +90,8 @@ export function checkpoint(
     label: string,
     notes: () => string | null,
     nowMs: number,
+    source: HistorySource = "human",
+    detailLabel: string | null = null,
 ): number {
     if (h.startedAtMs === 0) h.startedAtMs = nowMs;
     if (h.records.length === 0) {
@@ -93,6 +101,8 @@ export function checkpoint(
             state: snapshotOf(snapshot),
             notesMarkdown: notes(),
             paramSelection: null,
+            source: "human",
+            detailLabel: null,
         });
         h.position = 0;
     } else {
@@ -111,6 +121,8 @@ export function checkpoint(
         state: null,
         notesMarkdown: null,
         paramSelection: null,
+        source,
+        detailLabel,
     });
     h.position = h.records.length - 1;
     let evicted = 0;
@@ -159,8 +171,13 @@ export function historyStateJson(h: TimelineHistory, nowMs: number): HistoryStat
     const startedAtMs = h.startedAtMs === 0 ? nowMs : h.startedAtMs;
     const records =
         h.records.length === 0
-            ? [{ label: null, atMs: startedAtMs }]
-            : h.records.map((r) => ({ label: r.label, atMs: r.atMs }));
+            ? [{ label: null, atMs: startedAtMs, source: "human" as const, detailLabel: null }]
+            : h.records.map((r) => ({
+                  label: r.label,
+                  atMs: r.atMs,
+                  source: r.source,
+                  detailLabel: r.detailLabel,
+              }));
     return { ok: true, position: h.position, undoDepth, redoDepth, records };
 }
 
@@ -169,5 +186,10 @@ export interface HistoryStatePayload {
     position: number;
     undoDepth: number;
     redoDepth: number;
-    records: Array<{ label: string | null; atMs: number }>;
+    records: Array<{
+        label: string | null;
+        atMs: number;
+        source: HistorySource;
+        detailLabel: string | null;
+    }>;
 }

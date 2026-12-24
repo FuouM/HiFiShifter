@@ -179,6 +179,13 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         return () => window.removeEventListener("hifi:openEditDialog", handler);
     }, [setDialogOpen]);
 
+    // Status-bar MCP badge click -> the same Agent MCP dialog host.
+    useEffect(() => {
+        const open = () => setDialogOpen("mcp", true);
+        window.addEventListener("hifi:openMcpDialog", open);
+        return () => window.removeEventListener("hifi:openMcpDialog", open);
+    }, [setDialogOpen]);
+
     /**
      * 获取某个操作的快捷键显示文本（未绑定 / 无绑定时返回空字符串，不显示）。
      *
@@ -476,6 +483,8 @@ export const MenuBar: React.FC<MenuBarProps> = ({
 
     return (
         <Flex
+            role="navigation"
+            aria-label={t("a11y_app_menu")}
             align="center"
             /* 【为什么也换行】菜单栏此前是 flex-nowrap + overflow-x-auto，与主工具栏
                同一形态：窄窗口下出现横向滚动条，而 ui/Toolbar 已经把「滚动条吃高度、

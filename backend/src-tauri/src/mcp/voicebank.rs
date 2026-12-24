@@ -7,9 +7,9 @@
 
 use super::{
     draft::{self, Failure},
-    editor::stamp,
+    editor::{self, stamp},
     host::McpRuntimeHost,
-    preview, scope,
+    path_safety, preview, scope,
 };
 use hifishifter_kernel::state::TimelineState;
 use hifishifter_kernel::sync::MutexExt;
@@ -22,6 +22,7 @@ use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
+    sync::{atomic::AtomicBool, Arc},
 };
 
 /// A library opened in this App/MCP session. Files are re-read and re-hashed
@@ -120,14 +121,14 @@ pub(super) fn failure(error: VoicebankError) -> Failure {
 }
 
 fn registry_manifest_path(host: &dyn McpRuntimeHost, library_id: &str) -> Result<PathBuf, Failure> {
-    let control = host.control();
-    let registry = control.voicebank.lock_or_recover();
+    let session = host.session();
+    let registry = session.voicebank.lock_or_recover();
     Ok(registry.library(library_id)?.manifest_path.clone())
 }
 
 fn update_library_revision(host: &dyn McpRuntimeHost, library_id: &str, revision: &str) {
-    let control = host.control();
-    let mut registry = control.voicebank.lock_or_recover();
+    let session = host.session();
+    let mut registry = session.voicebank.lock_or_recover();
     if let Some(handle) = registry.libraries.get_mut(library_id) {
         handle.library_revision = revision.to_owned();
     }
@@ -145,8 +146,16 @@ fn audit_targets(unit: &PlanUnitInput) -> impl Iterator<Item = (&str, bool)> {
         .map(move |id| (id.as_str(), unit.allow_unconfirmed_auto.unwrap_or(false)))
 }
 
+/// Only App/Producer path records are trusted listening evidence. MCP callers
+/// always write `agent_self_report` records, which are recorded for traceability
+/// but never unlock `allow_unconfirmed_auto`.
+fn is_trusted_listening_audit(record: &ReviewAuditRecord) -> bool {
+    record.origin.as_deref() == Some(AUDIT_ORIGIN_PRODUCER_UI)
+        && record.actor == Some(ReviewActor::Producer)
+}
+
 /// Auto-draft trials are allowed only against the current library revision with
-/// a matching model/listening audit record covering the candidate window.
+/// a matching trusted listening audit record covering the candidate window.
 fn ensure_auto_draft_audits<'a>(
     library: &LoadedLibrary,
     manifest_path: &Path,
@@ -166,7 +175,7 @@ fn ensure_auto_draft_audits<'a>(
             continue;
         }
         let covered = audit.iter().any(|record| {
-            if record.phrase_id != candidate.phrase_id {
+            if record.phrase_id != candidate.phrase_id || !is_trusted_listening_audit(record) {
                 return false;
             }
             let current =
@@ -251,19 +260,10 @@ pub(super) fn execute_open(
     host: &dyn McpRuntimeHost,
     request: VoicebankOpenRequest,
 ) -> Result<Value, Failure> {
-    let raw = PathBuf::from(&request.manifest_path);
-    if !raw.is_absolute() {
-        return Err(Failure::new(
-            McpErrorCode::InvalidArgument.as_str(),
-            "manifest_path must be an absolute path to voicebank.json",
-        ));
-    }
-    let manifest_path = raw.canonicalize().map_err(|error| {
-        Failure::new(
-            McpErrorCode::IoError.as_str(),
-            format!("cannot resolve manifest_path: {error}"),
-        )
-    })?;
+    let state = host.state();
+    let control = host.control();
+    let manifest_path =
+        path_safety::ensure_allowed_read(state, control, &request.manifest_path, "manifest_path")?;
     if manifest_path.file_name().and_then(|name| name.to_str()) != Some("voicebank.json") {
         return Err(Failure::new(
             McpErrorCode::InvalidArgument.as_str(),
@@ -273,8 +273,8 @@ pub(super) fn execute_open(
     let library = load_library(&manifest_path).map_err(failure)?;
     let validate_only = request.validate_only.unwrap_or(false);
     if !validate_only {
-        let control = host.control();
-        let mut registry = control.voicebank.lock_or_recover();
+        let session = host.session();
+        let mut registry = session.voicebank.lock_or_recover();
         registry.libraries.insert(
             library.manifest.library_id.clone(),
             LibraryHandle {
@@ -659,6 +659,7 @@ fn execute_plan_inner(
     }
     let state = host.state();
     let control = host.control();
+    let session = host.session();
     let instance = &control.instance_id;
     if request.expected_revision.is_none() && request.expected_scope.is_none() {
         return Err(Failure::new(
@@ -717,7 +718,7 @@ fn execute_plan_inner(
         replace: None,
     };
     if let Some(prefix_id) = &request.append_from_plan_id {
-        let registry = control.voicebank.lock_or_recover();
+        let registry = session.voicebank.lock_or_recover();
         let prefix = registry
             .plans
             .get(prefix_id)
@@ -748,7 +749,7 @@ fn execute_plan_inner(
             ));
         }
         let applied = {
-            let registry = control.voicebank.lock_or_recover();
+            let registry = session.voicebank.lock_or_recover();
             registry.applied.get(&replace_req.source_plan_id).cloned()
         }
         .ok_or_else(|| {
@@ -988,6 +989,7 @@ fn execute_plan_inner(
             snapshot.clone(),
             &output.edit_operations(),
             state.ui_settings_snapshot().lock_param_lines,
+            state,
         )?;
     }
     if let Some(scope_req) = &request.expected_scope {
@@ -995,7 +997,7 @@ fn execute_plan_inner(
         scope::validate_operations_fit_scope(&snapshot, scope_req, &operations)?;
     }
     {
-        let mut registry = control.voicebank.lock_or_recover();
+        let mut registry = session.voicebank.lock_or_recover();
         registry.plans.insert(
             output.plan_id.clone(),
             StoredPlan {
@@ -1106,8 +1108,8 @@ pub(super) fn timeline_for_plan(
     plan_id: &str,
 ) -> Result<(TimelineState, StoredPlan, Vec<Operation>), Failure> {
     let plan = {
-        let control = host.control();
-        let registry = control.voicebank.lock_or_recover();
+        let session = host.session();
+        let registry = session.voicebank.lock_or_recover();
         registry.plans.get(plan_id).cloned()
     }
     .ok_or_else(|| {
@@ -1122,6 +1124,7 @@ pub(super) fn timeline_for_plan(
         snapshot.clone(),
         &operations,
         host.state().ui_settings_snapshot().lock_param_lines,
+        host.state(),
     )?
     .0;
     Ok((applied, plan, operations))
@@ -1131,14 +1134,22 @@ pub(super) fn timeline_for_plan(
 pub(super) fn execute_compare_preview(
     host: &dyn McpRuntimeHost,
     request: ComparePreviewRequest,
+    cancel: Option<&Arc<AtomicBool>>,
 ) -> Result<Value, Failure> {
     let state = host.state();
     let control = host.control();
-    let snapshot = state.timeline.lock_or_recover().clone();
-    let revision = stamp(state, &snapshot, &control.instance_id);
-    preview::execute_compare_preview_with_plan(state, control, &revision, request, |plan_id| {
-        timeline_for_plan(host, &snapshot, plan_id).map(|(timeline, _, _)| timeline)
-    })
+    let (snapshot, revision) = editor::snapshot_and_stamp(state, &control.instance_id);
+    let session = host.session();
+    preview::execute_compare_preview_with_plan(
+        state,
+        &session,
+        control,
+        &snapshot,
+        &revision,
+        request,
+        cancel,
+        |plan_id| timeline_for_plan(host, &snapshot, plan_id).map(|(timeline, _, _)| timeline),
+    )
 }
 
 /// Per-part binding returned by either plan operation.
@@ -1181,13 +1192,13 @@ pub(super) fn expand_edit_operations(
 ) -> Result<(Vec<Operation>, Vec<PlanApplyBinding>), Failure> {
     let mut out = Vec::with_capacity(operations.len());
     let mut bindings = Vec::new();
-    let control = host.control();
+    let session = host.session();
     for operation in operations {
         match operation {
             Operation::ApplySyllablePlan { plan_id, .. }
             | Operation::ApplyArrangementPlan { plan_id } => {
                 let plan = {
-                    let registry = control.voicebank.lock_or_recover();
+                    let registry = session.voicebank.lock_or_recover();
                     registry.plans.get(plan_id).cloned()
                 }
                 .ok_or_else(|| {
@@ -1371,8 +1382,8 @@ pub(super) fn record_applied(
     if bindings.is_empty() {
         return;
     }
-    let control = host.control();
-    let mut registry = control.voicebank.lock_or_recover();
+    let session = host.session();
+    let mut registry = session.voicebank.lock_or_recover();
     for (binding, value) in bindings.iter().zip(units) {
         let clip_ids: Vec<String> = value["clip_ids"]
             .as_array()

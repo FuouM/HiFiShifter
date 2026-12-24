@@ -239,3 +239,45 @@ fn new_ripple_settings_keep_scope_while_disabled() {
     assert_eq!(encoded["rippleEnabled"], serde_json::json!(false));
     assert_eq!(encoded["rippleMode"], serde_json::json!("all"));
 }
+
+#[test]
+fn mcp_preferences_default_off_and_round_trip() {
+    let ui = UiSettings::default();
+    assert!(!ui.mcp.token_enabled);
+    assert!(!ui.mcp.plugin_token_enabled);
+    assert!(!ui.mcp.start_on_launch);
+    assert!(!ui.mcp.permissions.edit_project);
+    assert!(!ui.mcp.permissions.control_ui);
+    assert!(!ui.mcp.permissions.allow_overwrite);
+    assert!(ui.mcp.permissions.file_roots.is_empty());
+
+    let parsed: UiSettings = serde_json::from_value(serde_json::json!({
+        "mcp": {
+            "tokenEnabled": true,
+            "pluginTokenEnabled": true,
+            "startOnLaunch": true,
+            "permissions": {
+                "editProject": true,
+                "controlUi": true,
+                "allowOverwrite": true,
+                "fileRoots": ["C:\\audio"]
+            }
+        }
+    }))
+    .expect("MCP preferences must deserialize");
+    assert!(parsed.mcp.token_enabled);
+    assert!(parsed.mcp.plugin_token_enabled);
+    assert!(parsed.mcp.start_on_launch);
+    assert!(parsed.mcp.permissions.edit_project);
+    assert_eq!(parsed.mcp.permissions.file_roots, vec!["C:\\audio"]);
+    let encoded = serde_json::to_value(&parsed).expect("serialize");
+    assert_eq!(encoded["mcp"]["tokenEnabled"], serde_json::json!(true));
+    assert_eq!(
+        encoded["mcp"]["pluginTokenEnabled"],
+        serde_json::json!(true)
+    );
+    assert_eq!(
+        encoded["mcp"]["permissions"]["controlUi"],
+        serde_json::json!(true)
+    );
+}
