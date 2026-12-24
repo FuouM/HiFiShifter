@@ -14,6 +14,7 @@ import {
 } from "../../../features/session/slices/appPrefsSlice";
 import { toggleSyncEditsAcrossTakes } from "../../../features/session/slices/timelinePrefsSlice";
 import { isPluginMode } from "../../../services/hostCapabilities";
+import { backendHandles } from "../../../services/invoke";
 import type { AppMenuItemSpec } from "../../../ui";
 import type { MenuBuildContext } from "./menuContext";
 import { STRETCH_ALGORITHMS, stretchAlgorithmLabelKey, withCheck } from "./menuModel";
@@ -340,11 +341,16 @@ export function buildOptionsMenu(
             separatorBefore: true,
             onSelect: () => openDialog("keybindings"),
         },
-        {
-            key: "agent-mcp",
-            label: t("agent_access_title"),
-            separatorBefore: true,
-            onSelect: () => openDialog("mcp"),
-        },
+        // The TS backend has no MCP server (a webview can't listen on a port).
+        ...(backendHandles(isPluginMode() ? "plugin_mcp_status" : "get_mcp_status")
+            ? [
+                  {
+                      key: "agent-mcp",
+                      label: t("agent_access_title"),
+                      separatorBefore: true,
+                      onSelect: () => openDialog("mcp"),
+                  },
+              ]
+            : []),
     ];
 }
