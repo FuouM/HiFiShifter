@@ -80,6 +80,7 @@ export function applyUiSettings(session: Session, ui: UiSettings): void {
             monoTargetMode: policy.mono_target_mode,
             toleranceVersion: policy.tolerance_version,
         },
+        swingPercent: ui.timeline_snap.swing_enabled ? ui.timeline_snap.swing_percent : 0,
         metronome: metronomeSettings(
             ui.metronome_enabled,
             ui.metronome_gain,

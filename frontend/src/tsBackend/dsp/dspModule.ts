@@ -81,6 +81,8 @@ export interface MixdownOptions {
      * caller's decision, so asking for it is an error.
      */
     stretch?: "signalsmith" | "linear" | "soundtouch";
+    /** Adds the audition of MIDI takes, for playback. Default false. */
+    midiPreview?: boolean;
 }
 
 export interface Mixdown {
@@ -335,6 +337,7 @@ export function mixdownRequest(tl: TimelineState, options: MixdownOptions): stri
             ["applyPitchEdit", options.applyPitchEdit ?? true],
             ["stretch", options.stretch ?? "signalsmith"],
             ["pitchAdjustedRoots", adjusted],
+            ["midiPreview", options.midiPreview ?? false],
         ]),
     );
 }

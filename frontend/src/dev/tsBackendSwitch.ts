@@ -3,12 +3,14 @@
  * URL the app talks to the port instead of Tauri, so the port can be tried in a plain browser.
  * Files live in memory for the page's lifetime (`/config` for settings, `/docs` for
  * documents, `/data` for imported media, `/tmp` for baked audio). Glue and audio export render on
- * the DSP Worker. Commands not ported yet (playback and analysis: stage F) fail with "not ported
+ * the DSP Worker, playback on another one. Commands not ported yet (analysis: stage F) fail with "not ported
  * yet", as the transport reports them.
  */
 
 import { installTsBackend } from "../services/ipc/transport.tsBackend";
 import { frontendLog } from "../services/frontendLog";
+import { webAudioOutput } from "../tsBackend/audio/audioOutput";
+import { Player } from "../tsBackend/audio/player";
 import { DspClient } from "../tsBackend/dsp/dspClient";
 import { createDspHost } from "../tsBackend/dsp/dspHost";
 import { memoryFs } from "../tsBackend/kernel/memoryFs";
@@ -23,6 +25,12 @@ export function wantsTsBackend(search: string): boolean {
 /** Installs a TS backend over an in-memory file system and returns it. */
 export function installDevTsBackend(): TsBackendHandle {
     const fs = memoryFs({ flavor: "posix", cwd: "/" });
+    const player = new Player({
+        fs,
+        client: new DspClient(),
+        openOutput: webAudioOutput,
+        log: (line) => frontendLog("warn", `playback: ${line}`),
+    });
     const backend = createTsBackend({
         fs,
         configDir: "/config",
@@ -30,6 +38,8 @@ export function installDevTsBackend(): TsBackendHandle {
         localDataDir: "/data",
         tempDir: "/tmp",
         nowMs: () => Date.now(),
+        player,
+        onTimelinePublished: () => player.timelineChanged(),
         ...createDspHost({
             fs,
             client: new DspClient(),
@@ -37,6 +47,8 @@ export function installDevTsBackend(): TsBackendHandle {
             onBakeFailed: (e) => frontendLog("warn", `glue render failed: ${e.message}`),
         }),
     });
+    const { session } = backend;
+    player.attach(session);
     installTsBackend(backend);
     return backend;
 }

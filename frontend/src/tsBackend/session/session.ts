@@ -98,6 +98,8 @@ export interface SessionSettings {
     channelImportPolicy: ChannelImportPolicy;
     /** `UiSettings::metronome_*` as the in-process cache holds them (`set_metronome`). */
     metronome: MetronomeSettings;
+    /** `TimelineSnapSettings::swing_percent`, 0 with swing off: the metronome follows it. */
+    swingPercent: number;
 }
 
 /** The metronome's settings: `gain` in 0..1, `mode` and `sound` among their names. */
@@ -130,9 +132,33 @@ export const DEFAULT_SESSION_SETTINGS: SessionSettings = {
     unvoicedPitchPolicy: "bridge",
     channelImportPolicy: DEFAULT_CHANNEL_IMPORT_POLICY,
     metronome: DEFAULT_METRONOME_SETTINGS,
+    swingPercent: 0,
 };
 
 /** The parts of the machine the session talks to. */
+/** The state of `HostPlayer` (`AudioEngineStateSnapshot`). */
+export interface PlayerState {
+    playing: boolean;
+    /** Playing, but the position stands still until the audio under it is rendered. */
+    waiting: boolean;
+    target: "original" | null;
+    positionSec: number;
+    durationSec: number;
+}
+
+/** `AudioEngine`: plays the session's timeline from a position of its own. */
+export interface HostPlayer {
+    play(): void;
+    /** Keeps the position: the next `play` goes on from there. */
+    stop(): void;
+    seek(sec: number): void;
+    state(): PlayerState;
+    /** Renders ahead of any play; `skipped` when it is at it already. */
+    prerender(): { rendering: number } | { skipped: true };
+    /** Whether a prerender was under way. */
+    cancelPrerender(): boolean;
+}
+
 /** `MixdownOptions` as the export commands fill them. */
 export interface ExportMixOptions {
     path: string;
@@ -211,6 +237,8 @@ export interface SessionHost {
      * then leaves no new file. Without it the export commands fail.
      */
     exportMix?(tl: TimelineState, options: ExportMixOptions): Promise<ExportedMix>;
+    /** Playback (stage F4). Without it the transport commands fail. */
+    player?: HostPlayer;
     /** A native "open file" dialog; `null` when the user cancels. */
     pickFile?(filter: { name: string; extensions: string[] }): Promise<string | null>;
     /** The system clipboard formats the interchange commands read. */

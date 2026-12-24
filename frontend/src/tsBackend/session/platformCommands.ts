@@ -201,7 +201,10 @@ export function setTransport(session: Session, args: CommandArgs): Payload {
         if (first !== undefined) first.bpm = clamped;
     }
     const platform = session.host.platform;
-    if (seek !== null) platform?.seekSec?.(seek);
+    if (seek !== null) {
+        session.host.player?.seek(seek);
+        platform?.seekSec?.(seek);
+    }
     const bpmChanged = Math.abs(tl.bpm - prevBpm) > 1e-9;
     if (bpmChanged) {
         session.host.onTimelinePublished?.(tl);

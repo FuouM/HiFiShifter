@@ -20,9 +20,14 @@ export interface SourceRef {
     read(): Promise<Pick<DspSource, "file" | "pcm">>;
 }
 
-export interface ExportControl {
-    /** Aborting stops the export, also in the middle; it rejects with `export_cancelled`. */
+export interface CallControl {
+    /** Aborting stops the call, also in the middle; it rejects with `export_cancelled`. */
     signal?: AbortSignal;
+    /** Sources to leave in the Worker, for a later call, if it holds them. */
+    keep?: ReadonlySet<string>;
+}
+
+export interface ExportControl extends CallControl {
     onProgress?(fraction: number): void;
 }
 
@@ -57,14 +62,17 @@ export class DspClient {
 
     /**
      * The offline mix of `tl`. `sources` names the audio of every audible clip. Other sources
-     * the Worker holds are dropped: a mix never needs more memory than its own project.
+     * the Worker holds are dropped, unless `control.keep` names them: a mix never needs more
+     * memory than its own project.
      */
     async mixdown(
         tl: TimelineState,
         options: MixdownOptions,
         sources: readonly SourceRef[],
+        control: CallControl = {},
     ): Promise<Mixdown> {
-        const reply = await this.enqueue({ request: mixdownRequest(tl, options) }, sources);
+        const work = { request: mixdownRequest(tl, options) };
+        const reply = await this.enqueue(work, sources, control);
         return (reply as Extract<Success, { mix: Mixdown }>).mix;
     }
 
@@ -103,7 +111,9 @@ export class DspClient {
         };
         throwIfCancelled();
         const wanted = new Map(sources.map((s) => [s.id, s]));
-        const drop = [...this.held.keys()].filter((id) => !wanted.has(id));
+        const drop = [...this.held.keys()].filter(
+            (id) => !wanted.has(id) && !control.keep?.has(id),
+        );
         const missing = [...wanted.values()].filter((s) => this.held.get(s.id) !== s.version);
         const sent = await Promise.all(
             missing.map(async ({ id, version, read }) => ({ id, version, ...(await read()) })),
