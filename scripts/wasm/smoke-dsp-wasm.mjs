@@ -27,11 +27,14 @@ const reference = JSON.parse(
 
 const wasi = new WASI({ version: "preview1", args: [], env: {} });
 const module = await WebAssembly.compile(await readFile(wasmPath));
-const instance = await WebAssembly.instantiate(module, wasi.getImportObject());
+const instance = await WebAssembly.instantiate(module, {
+    ...wasi.getImportObject(),
+    hifishifter: { progress() {} },
+});
 wasi.initialize(instance);
 const dsp = instance.exports;
 
-const EXPECTED_ABI = 1;
+const EXPECTED_ABI = 2;
 if (dsp.hfs_abi_version() !== EXPECTED_ABI) {
     throw new Error(`ABI ${dsp.hfs_abi_version()}, expected ${EXPECTED_ABI}`);
 }

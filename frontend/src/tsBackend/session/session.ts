@@ -16,6 +16,7 @@ import { frontendLog } from "../../services/frontendLog.ts";
 import { typeDefault } from "../serde/codec.ts";
 import type {
     Clip,
+    OutputSpec,
     ProjectMetaPayload,
     TimelineState,
     TimelineStatePayload,
@@ -132,6 +133,27 @@ export const DEFAULT_SESSION_SETTINGS: SessionSettings = {
 };
 
 /** The parts of the machine the session talks to. */
+/** `MixdownOptions` as the export commands fill them. */
+export interface ExportMixOptions {
+    path: string;
+    sampleRate: number;
+    startSec: number;
+    /** `null`: the end of the project. */
+    endSec: number | null;
+    stretch: UserStretchAlgorithm;
+    output: OutputSpec;
+    signal?: AbortSignal;
+    /** The done fraction, 0 to 1. */
+    onProgress?(fraction: number): void;
+}
+
+/** `MixdownResult`, as far as the export replies tell it. */
+export interface ExportedMix {
+    sampleRate: number;
+    durationSec: number;
+    bytesWritten: number;
+}
+
 export interface SessionHost {
     fs: HostFs & HostFsWrite;
     /** `window.set_title`; absent in tests and headless use. */
@@ -183,6 +205,12 @@ export interface SessionHost {
         plan: GlueBakePlan,
         stretch: UserStretchAlgorithm,
     ): Promise<BakedGlueSource | null>;
+    /**
+     * `render_mixdown_to_file`: the offline mix of `tl` written to `options.path` (stage F3).
+     * Rejects with the kernel's message, or `export_cancelled` when `options.signal` aborts, and
+     * then leaves no new file. Without it the export commands fail.
+     */
+    exportMix?(tl: TimelineState, options: ExportMixOptions): Promise<ExportedMix>;
     /** A native "open file" dialog; `null` when the user cancels. */
     pickFile?(filter: { name: string; extensions: string[] }): Promise<string | null>;
     /** The system clipboard formats the interchange commands read. */

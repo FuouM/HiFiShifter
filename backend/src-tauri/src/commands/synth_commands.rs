@@ -81,7 +81,7 @@ pub async fn synthesize(app: tauri::AppHandle) -> hifishifter_kernel::models::Sy
 pub async fn save_synthesized(app: tauri::AppHandle, output_path: String) -> serde_json::Value {
     match tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
-        synth::save_synthesized(state, output_path)
+        synth::save_synthesized(&state, output_path)
     })
     .await
     {
@@ -97,7 +97,7 @@ pub async fn save_synthesized(app: tauri::AppHandle, output_path: String) -> ser
 pub async fn save_separated(app: tauri::AppHandle, output_dir: String) -> serde_json::Value {
     match tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
-        synth::save_separated(state, output_dir)
+        synth::save_separated(&state, output_dir)
     })
     .await
     {
@@ -116,7 +116,7 @@ pub async fn export_audio_advanced(
 ) -> serde_json::Value {
     match tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
-        synth::export_audio_advanced(state, request)
+        synth::export_audio_advanced(&state, request)
     })
     .await
     {
@@ -144,7 +144,7 @@ pub fn cancel_export_audio() -> serde_json::Value {
 
 command! {
     pub fn get_export_audio_defaults(state: State<'_, AppState>) -> synth::ExportAudioDefaultsPayload {
-        synth::get_export_audio_defaults(state)
+        synth::get_export_audio_defaults(&state)
     }
 }
 
@@ -153,7 +153,7 @@ command! {
         state: State<'_, AppState>,
         request: synth::ExportAudioRequest,
     ) -> synth::ExportAudioPlanPayload {
-        synth::preview_export_audio_plan(state, request)
+        synth::preview_export_audio_plan(&state, request)
     }
 }
 
@@ -164,7 +164,7 @@ pub async fn quick_export_selected_clips(
 ) -> serde_json::Value {
     match tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
-        synth::quick_export_selected_clips(state, request)
+        synth::quick_export_selected_clips(&state, request)
     })
     .await
     {

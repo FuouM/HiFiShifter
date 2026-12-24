@@ -18,13 +18,19 @@
 //! by the next call.
 //!
 //! The mixdown ([`hfs_mixdown`]) reads decoded audio that the host stored before, as samples
-//! with [`hfs_source_set`] or as a media file with [`hfs_source_decode`]. The latter is the only
-//! call that opens a file: the TS host has a read-only folder in memory for it.
+//! with [`hfs_source_set`] or as a media file with [`hfs_source_decode`]. That call and
+//! [`hfs_export`], which writes the mix as an audio file, are the only ones that touch files:
+//! the TS host has a folder in memory for them.
+//!
+//! On wasm the host provides one function, `hifishifter.progress(fraction)`, called during an
+//! export.
 
 mod mixdown;
 
-pub use mixdown::{mixdown, MixdownRequest, SourceStore};
+pub use mixdown::{export, mixdown, MixdownRequest, SourceStore};
 
+use hifishifter_kernel::encode::OutputSpec;
+use hifishifter_kernel::mixdown::ProgressCallback;
 use hifishifter_kernel::renderer::world::WorldRenderer;
 use hifishifter_kernel::renderer::{RenderContext, Renderer};
 use std::cell::RefCell;
@@ -38,7 +44,7 @@ thread_local! {
 }
 
 /// ABI version. Bump when an exported signature changes; the TS loader checks it.
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 
 #[no_mangle]
 pub extern "C" fn hfs_abi_version() -> u32 {
@@ -267,6 +273,54 @@ pub unsafe extern "C" fn hfs_mixdown(request: *const u8, len: usize) -> *mut f32
 pub extern "C" fn hfs_mixdown_unpitched_clips() -> u32 {
     LAST_UNPITCHED.with(|count| *count.borrow())
 }
+
+/// Mixes the timeline of `request` (a [`MixdownRequest`]) and writes it to the file `path` in the
+/// format of `output` (the kernel's [`OutputSpec`]); both are JSON. Sources as for
+/// [`hfs_mixdown`]. Returns 1, or 0 with an error message; a failed export leaves no file.
+///
+/// # Safety
+/// `request`, `output` and `path` must point to as many readable bytes as their lengths say.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_export(
+    request: *const u8,
+    request_len: usize,
+    output: *const u8,
+    output_len: usize,
+    path: *const u8,
+    path_len: usize,
+) -> u32 {
+    // SAFETY: the caller guarantees all three lengths.
+    let (request, output, path) = unsafe {
+        (
+            input_text(request, request_len),
+            input_text(output, output_len),
+            input_text(path, path_len),
+        )
+    };
+    let written = request.and_then(|request| {
+        let request = MixdownRequest::from_json(request)?;
+        let output: OutputSpec =
+            serde_json::from_str(output?).map_err(|e| format!("invalid output format: {e}"))?;
+        let path = std::path::Path::new(path?);
+        let progress = ProgressCallback::new(host_progress);
+        SOURCES.with(|store| export(request, output, path, &store.borrow(), progress))
+    });
+    status(written.map(|_| ()))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn host_progress(fraction: f64) {
+    #[link(wasm_import_module = "hifishifter")]
+    extern "C" {
+        fn progress(fraction: f64);
+    }
+    // SAFETY: the host function takes a number and touches no memory of the module.
+    unsafe { progress(fraction) }
+}
+
+/// Native builds have no host to tell.
+#[cfg(not(target_arch = "wasm32"))]
+fn host_progress(_fraction: f64) {}
 
 /// Safe core of [`hfs_world_f0`] (shared with the native reference tests).
 pub fn world_f0(samples: &[f32], sample_rate: u32, frame_period_ms: f64) -> Vec<f32> {

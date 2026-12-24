@@ -9,7 +9,9 @@
 import type {
     BlockGeometry,
     BlockGeometryWire,
+    FlacEncodeOptions,
     MidiPreviewSettings,
+    Mp3BitrateMode,
     ParamBlockEditSet,
     ParamBlockEditSetWire,
     PitchSourceOptions,
@@ -39,6 +41,10 @@ export const MANUAL_DEFAULTS: Record<string, () => unknown> = {
     PitchSourceOptions: (): PitchSourceOptions => defaultPitchSourceOptions(),
     /** `ParamBlockEditSet::default()` (param_blocks/types.rs). */
     ParamBlockEditSet: (): ParamBlockEditSet => ({ schema_version: 2, revision: 0, blocks: [] }),
+    /** `FlacEncodeOptions::default()` (encode/mod.rs). */
+    FlacEncodeOptions: (): FlacEncodeOptions => ({ bit_depth: "I24", compression_level: 5 }),
+    /** `Mp3BitrateMode::default()` (encode/mod.rs). */
+    Mp3BitrateMode: (): Mp3BitrateMode => ({ variant: "Vbr", quality_index: 2 }),
     ...SETTINGS_DEFAULTS,
 };
 

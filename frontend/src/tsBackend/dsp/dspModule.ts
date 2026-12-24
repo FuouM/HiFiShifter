@@ -4,13 +4,13 @@
  * Worker. One instance holds one set of stored sources.
  */
 
-import type { TimelineState } from "../serde/kernelSchema.gen.ts";
+import type { OutputSpec, TimelineState } from "../serde/kernelSchema.gen.ts";
 import { encode } from "../serde/codec.ts";
 import { ser, toJsonText } from "../serde/ser.ts";
 import { createWasiShim, MEDIA_DIR } from "./wasiShim.ts";
 
 /** `ABI_VERSION` of the module this file is written for. */
-const ABI_VERSION = 1;
+const ABI_VERSION = 2;
 
 interface DspExports {
     memory: WebAssembly.Memory;
@@ -51,6 +51,14 @@ interface DspExports {
     hfs_source_remove(id: number, idLen: number): number;
     hfs_mixdown(request: number, len: number): number;
     hfs_mixdown_unpitched_clips(): number;
+    hfs_export(
+        request: number,
+        requestLen: number,
+        output: number,
+        outputLen: number,
+        path: number,
+        pathLen: number,
+    ): number;
 }
 
 /** Decoded audio: interleaved, one or two channels. */
@@ -93,12 +101,23 @@ export class DspError extends Error {
     }
 }
 
+/** What the module calls while it works. */
+interface HostCalls {
+    progress(fraction: number): void;
+}
+
 export class DspModule {
     private readonly dsp: DspExports;
     private readonly files: Map<string, Uint8Array>;
+    private readonly host: HostCalls;
 
-    private constructor(instance: WebAssembly.Instance, files: Map<string, Uint8Array>) {
+    private constructor(
+        instance: WebAssembly.Instance,
+        files: Map<string, Uint8Array>,
+        host: HostCalls,
+    ) {
         this.files = files;
+        this.host = host;
         this.dsp = instance.exports as unknown as DspExports;
         const abi = this.dsp.hfs_abi_version();
         if (abi !== ABI_VERSION)
@@ -113,9 +132,13 @@ export class DspModule {
         const module =
             source instanceof WebAssembly.Module ? source : await WebAssembly.compile(source);
         const wasi = createWasiShim(log);
-        const instance = await WebAssembly.instantiate(module, wasi.imports);
+        const host: HostCalls = { progress: () => {} };
+        const instance = await WebAssembly.instantiate(module, {
+            ...wasi.imports,
+            hifishifter: { progress: (fraction: number) => host.progress(fraction) },
+        });
         wasi.start(instance);
-        return new DspModule(instance, wasi.files);
+        return new DspModule(instance, wasi.files, host);
     }
 
     /** WORLD Harvest f0 of mono audio, in Hz per frame (0 = unvoiced). */
@@ -221,6 +244,40 @@ export class DspModule {
         });
     }
 
+    /**
+     * `render_mixdown_to_file`: the mix as an audio file in the format of `output` (`OutputSpec`
+     * as JSON). `onProgress` gets the done fraction while the call runs.
+     */
+    exportJson(
+        request: string,
+        output: string,
+        onProgress: (fraction: number) => void = () => {},
+    ): Uint8Array {
+        const name = "export";
+        this.host.progress = onProgress;
+        try {
+            this.withText(request, (requestPtr, requestLen) =>
+                this.withText(output, (outputPtr, outputLen) =>
+                    this.withText(`${MEDIA_DIR}/${name}`, (path, pathLen) => {
+                        const written = this.dsp.hfs_export(
+                            requestPtr,
+                            requestLen,
+                            outputPtr,
+                            outputLen,
+                            path,
+                            pathLen,
+                        );
+                        if (written === 0) throw this.error();
+                    }),
+                ),
+            );
+            return this.files.get(name)!;
+        } finally {
+            this.host.progress = () => {};
+            this.files.delete(name);
+        }
+    }
+
     private error(): DspError {
         const { memory, hfs_error_ptr, hfs_error_len } = this.dsp;
         const bytes = new Uint8Array(memory.buffer, hfs_error_ptr(), hfs_error_len());
@@ -280,4 +337,9 @@ export function mixdownRequest(tl: TimelineState, options: MixdownOptions): stri
             ["pitchAdjustedRoots", adjusted],
         ]),
     );
+}
+
+/** The kernel's `OutputSpec` as JSON. */
+export function outputJson(output: OutputSpec): string {
+    return toJsonText(encode("OutputSpec", output));
 }

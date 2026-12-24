@@ -23,7 +23,7 @@ from the parent.
 | `pitch_stage.rs` | whole-clip render cache reuse/backfill, pitch edit, breath mix-in |
 | `mix_clip.rs` | curves, fades and the frame loop into the output buffer |
 | `host_pcm.rs` | host PCM identity hash, DSP single-flight, host pitch processor |
-| `file_output.rs` | `render_mixdown_to_file`: downmix and chunked encode |
+| `file_output.rs` | `render_mixdown_to_file{,_with_pcm}`: downmix and chunked encode |
 
 ## `pass_summary!` in the mix loop and `peak_dbfs_bucket`
 

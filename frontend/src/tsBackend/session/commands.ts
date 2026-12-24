@@ -53,6 +53,7 @@ import * as media from "./mediaTakeCommands.ts";
 import * as pitchRef from "./pitchReferenceCommands.ts";
 import { glueClipsCommand } from "./glueCommands.ts";
 import * as diagnostics from "./diagnosticsCommands.ts";
+import * as audioExport from "./exportCommands.ts";
 import { exportPitchToMidi } from "./pitchMidiExportCommands.ts";
 import { scanAndConvertFakeStereo } from "./channelScanCommands.ts";
 import * as paramBlocks from "./paramBlockCommands.ts";
@@ -398,6 +399,14 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     save_auto_backup_settings: (s, args) => appSettings.saveAutoBackupSettings(s, args),
     // Stage G5b.
     run_timed_auto_backup: (s, args) => runTimedAutoBackup(s, requireString(args, "pathTemplate")),
+    // Audio export (stage F3).
+    get_export_audio_defaults: (s) => audioExport.getExportAudioDefaults(s),
+    preview_export_audio_plan: (s, args) => audioExport.previewExportAudioPlan(s, args),
+    export_audio_advanced: (s, args) => audioExport.exportAudioAdvanced(s, args),
+    cancel_export_audio: (s) => audioExport.cancelExportAudio(s),
+    quick_export_selected_clips: (s, args) => audioExport.quickExportSelectedClips(s, args),
+    save_synthesized: (s, args) => audioExport.saveSynthesized(s, args),
+    save_separated: (s, args) => audioExport.saveSeparated(s, args),
     // Stage G6.
     export_pitch_to_midi: (s, args) => exportPitchToMidi(s, args),
     emit_ui_event: (s, args) => {

@@ -1,10 +1,12 @@
 //! The kernel's offline mix over sources the host decoded ([`render_mixdown_with_pcm`]): the
-//! entry the plugin uses, so no file is opened and a missing source is an error.
+//! entry the plugin uses, so no media file is opened and a missing source is an error. An export
+//! writes the mix in its output format with the kernel's encoders.
 
 use hifishifter_kernel::encode::OutputSpec;
 use hifishifter_kernel::gain::GainScope;
 use hifishifter_kernel::mixdown::{
-    render_mixdown_with_pcm, MixdownOptions, MixdownPcm, SourceIdentity,
+    render_mixdown_to_file_with_pcm, render_mixdown_with_pcm, MixdownOptions, MixdownPcm,
+    MixdownResult, ProgressCallback, SourceIdentity,
 };
 use hifishifter_kernel::pitch_editing::does_clip_need_processor_render;
 use hifishifter_kernel::renderer::pitch_curve_is_renderable;
@@ -12,6 +14,7 @@ use hifishifter_kernel::state::TimelineState;
 use hifishifter_kernel::time_stretch::UserStretchAlgorithm;
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::path::Path;
 
 /// What to mix. The timeline is the kernel's serde form, as in a project file.
 #[derive(Debug, Deserialize)]
@@ -93,6 +96,37 @@ pub struct Mixed {
 
 /// Safe core of `hfs_mixdown`.
 pub fn mixdown(request: MixdownRequest, store: &SourceStore) -> Result<Mixed, String> {
+    let (timeline, options, unpitched_clips) = prepare(request, OutputSpec::wav_32f())?;
+    let (_, _, _, samples) = render_mixdown_with_pcm(&timeline, options, &store.sources)?;
+    Ok(Mixed {
+        samples,
+        unpitched_clips,
+    })
+}
+
+/// Safe core of `hfs_export`: the mix written to `path` as `output` says. `progress` gets the
+/// done fraction, throttled by the kernel. A pitch edit without an analysed source is an error:
+/// the file would silently lack it.
+pub fn export(
+    request: MixdownRequest,
+    output: OutputSpec,
+    path: &Path,
+    store: &SourceStore,
+    progress: ProgressCallback,
+) -> Result<MixdownResult, String> {
+    let (timeline, mut options, unpitched_clips) = prepare(request, output)?;
+    if unpitched_clips > 0 {
+        return Err("clips have a pitch edit, but their pitch is not analysed yet".to_string());
+    }
+    options.progress = Some(progress);
+    render_mixdown_to_file_with_pcm(&timeline, path, options, &store.sources)
+}
+
+/// The timeline to render, the kernel's options and the number of unpitched clips.
+fn prepare(
+    request: MixdownRequest,
+    output: OutputSpec,
+) -> Result<(TimelineState, MixdownOptions, u32), String> {
     if request.stretch == UserStretchAlgorithm::Soundtouch {
         // The kernel loads SoundTouch from a DLL, which wasm can't. Failing is better than a
         // mix with another stretch than the project asks for.
@@ -111,26 +145,19 @@ pub fn mixdown(request: MixdownRequest, store: &SourceStore) -> Result<Mixed, St
     } else {
         0
     };
-    let (_, _, _, samples) = render_mixdown_with_pcm(
-        &timeline,
-        MixdownOptions {
-            sample_rate: request.sample_rate,
-            start_sec: request.start_sec,
-            end_sec: request.end_sec,
-            stretch: request.stretch.to_runtime(),
-            apply_pitch_edit: request.apply_pitch_edit,
-            output: OutputSpec::wav_32f(),
-            cancel_flag: None,
-            progress: None,
-            gain_scope: GainScope::AppOwned,
-            cache_stats: None,
-        },
-        &store.sources,
-    )?;
-    Ok(Mixed {
-        samples,
-        unpitched_clips,
-    })
+    let options = MixdownOptions {
+        sample_rate: request.sample_rate,
+        start_sec: request.start_sec,
+        end_sec: request.end_sec,
+        stretch: request.stretch.to_runtime(),
+        apply_pitch_edit: request.apply_pitch_edit,
+        output,
+        cancel_flag: None,
+        progress: None,
+        gain_scope: GainScope::AppOwned,
+        cache_stats: None,
+    };
+    Ok((timeline, options, unpitched_clips))
 }
 
 /// Unmuted clips whose pitch edit has no source pitch to work from. The kernel passes their

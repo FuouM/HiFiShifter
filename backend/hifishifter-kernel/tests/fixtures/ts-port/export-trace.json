@@ -1,0 +1,2447 @@
+{
+  "script": [
+    {
+      "op": "defaults"
+    },
+    {
+      "name": "My: song",
+      "op": "project",
+      "path": null
+    },
+    {
+      "op": "defaults"
+    },
+    {
+      "name": "x",
+      "op": "project",
+      "path": "<files>/$1 song 50%.hshp"
+    },
+    {
+      "op": "plan",
+      "request": {
+        "mode": "project",
+        "projectOutputDir": "<files>/project",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000
+      }
+    },
+    {
+      "op": "plan",
+      "request": {
+        "format": "mp3",
+        "mode": "project",
+        "projectFileName": " a/b:<ProjectName>.FLAC ",
+        "projectOutputDir": "<files>/project",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000
+      }
+    },
+    {
+      "op": "plan",
+      "request": {
+        "format": "flac",
+        "mode": "project",
+        "projectFileName": " %% ",
+        "projectOutputDir": "<files>/project",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000
+      }
+    },
+    {
+      "op": "plan",
+      "request": {
+        "mode": "project",
+        "projectFileName": "x.y",
+        "projectOutputDir": "<ProjectFolder>/<ProjectName>/",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000
+      }
+    },
+    {
+      "op": "plan",
+      "request": {
+        "mode": "project",
+        "projectOutputDir": " ",
+        "projectOutputPath": "<files>/p.ogg",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000
+      }
+    },
+    {
+      "op": "plan",
+      "request": {
+        "mode": "project",
+        "projectOutputDir": null,
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000
+      }
+    },
+    {
+      "op": "plan",
+      "request": {
+        "mode": "separated",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000,
+        "separatedOutputDir": "<files>/sep",
+        "separatedTargets": [
+          {
+            "kind": "sub",
+            "trackId": "deep"
+          },
+          {
+            "kind": "root",
+            "trackId": "deep"
+          },
+          {
+            "kind": "main",
+            "trackId": "lead"
+          },
+          {
+            "kind": "sub",
+            "trackId": "lead"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub2"
+          },
+          {
+            "kind": "root",
+            "trackId": "bass"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub"
+          },
+          {
+            "kind": "root",
+            "trackId": "stray"
+          }
+        ]
+      }
+    },
+    {
+      "op": "plan",
+      "request": {
+        "mode": "separated",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000,
+        "separatedNamePattern": "<TrackType>/../<TrackName>\\<ProjectName>-<TrackIndex>-<TrackId>",
+        "separatedOutputDir": "<files>/sep",
+        "separatedTargets": [
+          {
+            "kind": "sub",
+            "trackId": "deep"
+          },
+          {
+            "kind": "root",
+            "trackId": "deep"
+          },
+          {
+            "kind": "main",
+            "trackId": "lead"
+          },
+          {
+            "kind": "sub",
+            "trackId": "lead"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub2"
+          },
+          {
+            "kind": "root",
+            "trackId": "bass"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub"
+          },
+          {
+            "kind": "root",
+            "trackId": "stray"
+          }
+        ]
+      }
+    },
+    {
+      "op": "plan",
+      "request": {
+        "format": "flac",
+        "mode": "separated",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000,
+        "separatedNamePattern": "same.wav",
+        "separatedOutputDir": "<files>/sep",
+        "separatedTargets": [
+          {
+            "kind": "sub",
+            "trackId": "deep"
+          },
+          {
+            "kind": "root",
+            "trackId": "deep"
+          },
+          {
+            "kind": "main",
+            "trackId": "lead"
+          },
+          {
+            "kind": "sub",
+            "trackId": "lead"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub2"
+          },
+          {
+            "kind": "root",
+            "trackId": "bass"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub"
+          },
+          {
+            "kind": "root",
+            "trackId": "stray"
+          }
+        ]
+      }
+    },
+    {
+      "op": "plan",
+      "request": {
+        "mode": "separated",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000,
+        "separatedNamePattern": "/<TrackType>/same",
+        "separatedOutputDir": "<files>/sep",
+        "separatedTargets": [
+          {
+            "kind": "sub",
+            "trackId": "deep"
+          },
+          {
+            "kind": "root",
+            "trackId": "deep"
+          },
+          {
+            "kind": "main",
+            "trackId": "lead"
+          },
+          {
+            "kind": "sub",
+            "trackId": "lead"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub2"
+          },
+          {
+            "kind": "root",
+            "trackId": "bass"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub"
+          },
+          {
+            "kind": "root",
+            "trackId": "stray"
+          }
+        ]
+      }
+    },
+    {
+      "op": "plan",
+      "request": {
+        "mode": "separated",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000,
+        "separatedNamePattern": " ?/. ",
+        "separatedOutputDir": "<files>/sep",
+        "separatedTargets": [
+          {
+            "kind": "sub",
+            "trackId": "deep"
+          },
+          {
+            "kind": "root",
+            "trackId": "deep"
+          },
+          {
+            "kind": "main",
+            "trackId": "lead"
+          },
+          {
+            "kind": "sub",
+            "trackId": "lead"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub2"
+          },
+          {
+            "kind": "root",
+            "trackId": "bass"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub"
+          },
+          {
+            "kind": "root",
+            "trackId": "stray"
+          }
+        ]
+      }
+    },
+    {
+      "op": "plan",
+      "request": {
+        "mode": "separated",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000,
+        "separatedOutputDir": "<files>/sep",
+        "separatedTargets": []
+      }
+    },
+    {
+      "op": "plan",
+      "request": {
+        "mode": "separated",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000,
+        "separatedOutputDir": "<files>/sep",
+        "separatedTargets": [
+          {
+            "kind": "sub",
+            "trackId": "nobody"
+          }
+        ]
+      }
+    },
+    {
+      "op": "plan",
+      "request": {
+        "mode": "separated",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000,
+        "separatedOutputDir": "  ",
+        "separatedTargets": [
+          {
+            "kind": "sub",
+            "trackId": "deep"
+          },
+          {
+            "kind": "root",
+            "trackId": "deep"
+          },
+          {
+            "kind": "main",
+            "trackId": "lead"
+          },
+          {
+            "kind": "sub",
+            "trackId": "lead"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub2"
+          },
+          {
+            "kind": "root",
+            "trackId": "bass"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub"
+          },
+          {
+            "kind": "root",
+            "trackId": "stray"
+          }
+        ]
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "mode": "project",
+        "projectOutputDir": "<files>/project",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000
+      }
+    },
+    {
+      "op": "defaults"
+    },
+    {
+      "op": "export",
+      "request": {
+        "mode": "project",
+        "projectOutputDir": "<files>/project",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000
+      }
+    },
+    {
+      "op": "plan",
+      "request": {
+        "mode": "project",
+        "projectOutputDir": "<files>/project",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "mode": "project",
+        "projectOutputDir": "<files>/project",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000,
+        "skipExistingPaths": [
+          "<files>\\project\\$1 song 50%.wav"
+        ]
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "bitDepth": 16,
+        "mode": "project",
+        "overwriteExistingPaths": [
+          "<files>/project/$1 song 50%.wav"
+        ],
+        "projectOutputDir": "<files>/project",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 1234
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "bitDepth": 24,
+        "encoder": null,
+        "mode": "project",
+        "projectFileName": "part",
+        "projectOutputDir": "<files>/project",
+        "range": {
+          "endSec": 0.35,
+          "kind": "custom",
+          "startSec": 0.1
+        },
+        "sampleRate": 8000
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "encoder": {
+          "channelMode": "mono",
+          "wav": {
+            "bitDepth": "i16"
+          }
+        },
+        "mode": "project",
+        "projectFileName": "tail",
+        "projectOutputDir": "<files>/project",
+        "range": {
+          "endSec": 99.0,
+          "kind": "custom",
+          "startSec": 0.6
+        },
+        "sampleRate": 8000
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "mode": "project",
+        "projectOutputDir": "<files>/project",
+        "range": {
+          "endSec": 0.5,
+          "kind": "custom",
+          "startSec": 0.5
+        },
+        "sampleRate": 8000
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "mode": "project",
+        "projectOutputDir": "<files>/project",
+        "range": {
+          "kind": "custom",
+          "startSec": 5.0
+        },
+        "sampleRate": 8000
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "encoder": {
+          "flac": {
+            "compressionLevel": 99
+          },
+          "format": "mp3",
+          "mp3": {
+            "mode": {
+              "bitrateKbps": 900,
+              "mode": "cbr"
+            },
+            "tags": {
+              "artist": null,
+              "title": " T "
+            }
+          }
+        },
+        "mode": "project",
+        "projectFileName": "enc",
+        "projectOutputDir": "<files>/project",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 44100
+      }
+    },
+    {
+      "op": "defaults"
+    },
+    {
+      "op": "export",
+      "request": {
+        "format": "mp3",
+        "mode": "project",
+        "projectFileName": "rate",
+        "projectOutputDir": "<files>/project",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 96000
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "mode": "project",
+        "projectOutputDir": null,
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "mode": "project",
+        "projectOutputDir": null,
+        "projectOutputPath": " <files>/new/p.ogg ",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000
+      }
+    },
+    {
+      "op": "settings",
+      "settings": {
+        "bitDepth": 8,
+        "channelMode": "quad",
+        "dither": "TPDF",
+        "flacBitDepth": " I16",
+        "flacCompressionLevel": 200,
+        "format": " MP3 ",
+        "mp3BitrateKbps": 1,
+        "mp3Mode": "Cbr",
+        "projectFileName": " x ",
+        "projectOutputDir": " ",
+        "sampleRate": 7
+      }
+    },
+    {
+      "op": "defaults"
+    },
+    {
+      "op": "settings",
+      "settings": {
+        "bitDepth": 24,
+        "format": "ogg",
+        "mp3Mode": "vbr",
+        "mp3Tags": {
+          "title": "t"
+        },
+        "mp3VbrQualityIndex": 77
+      }
+    },
+    {
+      "op": "defaults"
+    },
+    {
+      "op": "export",
+      "request": {
+        "bitDepth": 16,
+        "format": "wav",
+        "mode": "project",
+        "projectFileName": "stored",
+        "projectOutputDir": "<files>/project",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000
+      }
+    },
+    {
+      "op": "file",
+      "path": "<files>/sep/1_Dub.wav"
+    },
+    {
+      "op": "file",
+      "path": "<files>/sep/3_Dub.wav"
+    },
+    {
+      "op": "export",
+      "request": {
+        "mode": "separated",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000,
+        "separatedOutputDir": "<files>/sep",
+        "separatedTargets": [
+          {
+            "kind": "sub",
+            "trackId": "deep"
+          },
+          {
+            "kind": "root",
+            "trackId": "deep"
+          },
+          {
+            "kind": "main",
+            "trackId": "lead"
+          },
+          {
+            "kind": "sub",
+            "trackId": "lead"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub2"
+          },
+          {
+            "kind": "root",
+            "trackId": "bass"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub"
+          },
+          {
+            "kind": "root",
+            "trackId": "stray"
+          }
+        ]
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "mode": "separated",
+        "overwriteExistingPaths": [
+          "<files>/sep/0_$& 100%.wav"
+        ],
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000,
+        "separatedNamePattern": "<ExportIndex>_<TrackName>",
+        "separatedOutputDir": "<ProjectFolder>/sep",
+        "separatedTargets": [
+          {
+            "kind": "root",
+            "trackId": "bass"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub2"
+          }
+        ],
+        "skipExistingPaths": [
+          "<files>/sep/1_Dub.wav"
+        ]
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "mode": "separated",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000,
+        "separatedNamePattern": "quiet",
+        "separatedOutputDir": "<files>/sep",
+        "separatedTargets": [
+          {
+            "kind": "root",
+            "trackId": "hushed"
+          }
+        ]
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "mode": "separated",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000,
+        "separatedOutputDir": null,
+        "separatedTargets": [
+          {
+            "kind": "sub",
+            "trackId": "deep"
+          },
+          {
+            "kind": "root",
+            "trackId": "deep"
+          },
+          {
+            "kind": "main",
+            "trackId": "lead"
+          },
+          {
+            "kind": "sub",
+            "trackId": "lead"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub2"
+          },
+          {
+            "kind": "root",
+            "trackId": "bass"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub"
+          },
+          {
+            "kind": "sub",
+            "trackId": "dub"
+          },
+          {
+            "kind": "root",
+            "trackId": "stray"
+          }
+        ]
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "mode": "separated",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000,
+        "separatedOutputDir": "<files>/sep",
+        "separatedTargets": []
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "mode": "separated",
+        "range": {
+          "kind": "all"
+        },
+        "sampleRate": 8000,
+        "separatedOutputDir": "<files>/sep",
+        "separatedTargets": [
+          {
+            "kind": "root",
+            "trackId": "nobody"
+          }
+        ]
+      }
+    },
+    {
+      "op": "settings",
+      "settings": {
+        "format": "wav",
+        "projectFileName": "kept",
+        "sampleRate": 96000
+      }
+    },
+    {
+      "op": "quick",
+      "request": {
+        "clipIds": [
+          "b",
+          "a"
+        ],
+        "fileName": "<ProjectName> take.mp3",
+        "outputDir": "<files>/quick"
+      }
+    },
+    {
+      "op": "quick",
+      "request": {
+        "clipIds": [
+          "b",
+          "a"
+        ],
+        "fileName": " <ProjectName>/b.flac ",
+        "format": "mp3",
+        "outputDir": "<files>/quick"
+      }
+    },
+    {
+      "op": "quick",
+      "request": {
+        "clipIds": [
+          "c"
+        ],
+        "fileName": "?",
+        "outputDir": "<files>/quick"
+      }
+    },
+    {
+      "op": "quick",
+      "request": {
+        "clipIds": [
+          "b",
+          "a"
+        ],
+        "fileName": "<ProjectName> take.mp3",
+        "outputDir": " "
+      }
+    },
+    {
+      "op": "quick",
+      "request": {
+        "clipIds": [
+          "b",
+          "a"
+        ],
+        "fileName": "",
+        "outputDir": "<files>/quick"
+      }
+    },
+    {
+      "op": "quick",
+      "request": {
+        "clipIds": [],
+        "fileName": "<ProjectName> take.mp3",
+        "outputDir": "<files>/quick"
+      }
+    },
+    {
+      "op": "quick",
+      "request": {
+        "clipIds": [
+          "zz"
+        ],
+        "fileName": "<ProjectName> take.mp3",
+        "outputDir": "<files>/quick"
+      }
+    },
+    {
+      "op": "save_synthesized",
+      "path": "<files>/project/synth.wav"
+    },
+    {
+      "dir": "<files>/old",
+      "op": "save_separated"
+    }
+  ],
+  "timeline": {
+    "bpm": 120.0,
+    "clips": [
+      {
+        "active_take_id": "a_t",
+        "color": "#000000",
+        "id": "a",
+        "length_sec": 0.25,
+        "name": "a",
+        "start_sec": 0.0,
+        "takes": [
+          {
+            "duration_sec": 1.0,
+            "id": "a_t",
+            "name": "a",
+            "playback_rate": 1.0,
+            "source_end_sec": 0.25,
+            "source_path": "<fixtures>/ts-port/channel/mono16.wav",
+            "source_start_sec": 0.0
+          }
+        ],
+        "track_id": "lead"
+      },
+      {
+        "active_take_id": "b_t",
+        "color": "#000000",
+        "id": "b",
+        "length_sec": 0.3,
+        "name": "b",
+        "start_sec": 0.2,
+        "takes": [
+          {
+            "duration_sec": 1.0,
+            "id": "b_t",
+            "name": "b",
+            "playback_rate": 1.0,
+            "source_end_sec": 0.3,
+            "source_path": "<fixtures>/ts-port/channel/mono16.wav",
+            "source_start_sec": 0.0
+          }
+        ],
+        "track_id": "dub"
+      },
+      {
+        "active_take_id": "c_t",
+        "color": "#000000",
+        "id": "c",
+        "length_sec": 0.25,
+        "name": "c",
+        "start_sec": 0.5,
+        "takes": [
+          {
+            "duration_sec": 1.0,
+            "id": "c_t",
+            "name": "c",
+            "playback_rate": 1.0,
+            "source_end_sec": 0.25,
+            "source_path": "<fixtures>/ts-port/channel/mono16.wav",
+            "source_start_sec": 0.0
+          }
+        ],
+        "track_id": "bass"
+      },
+      {
+        "active_take_id": "lost_t",
+        "color": "#000000",
+        "id": "lost",
+        "length_sec": 0.2,
+        "name": "lost",
+        "start_sec": 0.0,
+        "takes": [
+          {
+            "duration_sec": 1.0,
+            "id": "lost_t",
+            "name": "lost",
+            "playback_rate": 1.0,
+            "source_end_sec": 0.2,
+            "source_path": "<files>/no such file.wav",
+            "source_start_sec": 0.0
+          }
+        ],
+        "track_id": "bass"
+      },
+      {
+        "active_take_id": "d_t",
+        "color": "#000000",
+        "id": "d",
+        "length_sec": 0.1,
+        "name": "d",
+        "start_sec": 0.0,
+        "takes": [
+          {
+            "duration_sec": 1.0,
+            "id": "d_t",
+            "name": "d",
+            "playback_rate": 1.0,
+            "source_end_sec": 0.1,
+            "source_path": "<fixtures>/ts-port/channel/mono16.wav",
+            "source_start_sec": 0.0
+          }
+        ],
+        "track_id": "hushed"
+      },
+      {
+        "active_take_id": "e_t",
+        "color": "#000000",
+        "id": "e",
+        "length_sec": 0.1,
+        "name": "e",
+        "start_sec": 0.3,
+        "takes": [
+          {
+            "duration_sec": 1.0,
+            "id": "e_t",
+            "name": "e",
+            "playback_rate": 1.0,
+            "source_end_sec": 0.1,
+            "source_path": "<fixtures>/ts-port/channel/mono16.wav",
+            "source_start_sec": 0.0
+          }
+        ],
+        "track_id": "deep"
+      }
+    ],
+    "project_sec": 1.0,
+    "tracks": [
+      {
+        "color": "#000000",
+        "compose_enabled": false,
+        "id": "lead",
+        "muted": false,
+        "name": "Lead: a/b?",
+        "order": 1,
+        "parent_id": null,
+        "pitch_analysis_algo": "none",
+        "solo": false,
+        "volume": 1.0
+      },
+      {
+        "color": "#000000",
+        "compose_enabled": false,
+        "id": "dub",
+        "muted": false,
+        "name": "Dub",
+        "order": 1,
+        "parent_id": "lead",
+        "pitch_analysis_algo": "none",
+        "solo": false,
+        "volume": 1.0
+      },
+      {
+        "color": "#000000",
+        "compose_enabled": false,
+        "id": "dub2",
+        "muted": false,
+        "name": "Dub",
+        "order": 0,
+        "parent_id": "lead",
+        "pitch_analysis_algo": "none",
+        "solo": false,
+        "volume": 1.0
+      },
+      {
+        "color": "#000000",
+        "compose_enabled": false,
+        "id": "bass",
+        "muted": false,
+        "name": "$& 100%",
+        "order": 0,
+        "parent_id": null,
+        "pitch_analysis_algo": "none",
+        "solo": false,
+        "volume": 1.0
+      },
+      {
+        "color": "#000000",
+        "compose_enabled": false,
+        "id": "deep",
+        "muted": false,
+        "name": " ",
+        "order": 0,
+        "parent_id": "dub",
+        "pitch_analysis_algo": "none",
+        "solo": false,
+        "volume": 1.0
+      },
+      {
+        "color": "#000000",
+        "compose_enabled": false,
+        "id": "hushed",
+        "muted": true,
+        "name": "Hushed",
+        "order": 3,
+        "parent_id": null,
+        "pitch_analysis_algo": "none",
+        "solo": false,
+        "volume": 1.0
+      },
+      {
+        "color": "#000000",
+        "compose_enabled": false,
+        "id": "stray",
+        "muted": false,
+        "name": "Stray",
+        "order": 9,
+        "parent_id": "gone",
+        "pitch_analysis_algo": "none",
+        "solo": false,
+        "volume": 1.0
+      }
+    ]
+  },
+  "trace": [
+    {
+      "result": {
+        "bitDepth": 32,
+        "encoder": {
+          "channelMode": "stereo",
+          "dither": "none",
+          "flac": {
+            "bitDepth": "i24",
+            "compressionLevel": 5
+          },
+          "format": "wav",
+          "mp3": {
+            "mode": {
+              "mode": "vbr",
+              "qualityIndex": 2
+            },
+            "tags": {
+              "album": null,
+              "artist": null,
+              "comment": null,
+              "title": null
+            }
+          },
+          "wav": {
+            "bitDepth": "f32"
+          }
+        },
+        "format": "wav",
+        "ok": true,
+        "projectFileName": "<ProjectName>.wav",
+        "projectName": "Untitled",
+        "projectOutputDir": "<ProjectFolder>",
+        "sampleRate": 48000,
+        "separatedFileName": "<ExportIndex>_<TrackName>.wav",
+        "separatedOutputDir": "<ProjectFolder>/<ProjectName>"
+      },
+      "settings": {
+        "bitDepth": 32,
+        "channelMode": null,
+        "dither": null,
+        "flacBitDepth": null,
+        "flacCompressionLevel": null,
+        "format": null,
+        "mp3BitrateKbps": null,
+        "mp3Mode": null,
+        "mp3Tags": null,
+        "mp3VbrQualityIndex": null,
+        "projectFileName": null,
+        "projectOutputDir": null,
+        "sampleRate": 48000,
+        "separatedFileNamePattern": null,
+        "separatedOutputDir": null
+      }
+    },
+    {
+      "result": null,
+      "settings": null
+    },
+    {
+      "result": {
+        "bitDepth": 32,
+        "encoder": {
+          "channelMode": "stereo",
+          "dither": "none",
+          "flac": {
+            "bitDepth": "i24",
+            "compressionLevel": 5
+          },
+          "format": "wav",
+          "mp3": {
+            "mode": {
+              "mode": "vbr",
+              "qualityIndex": 2
+            },
+            "tags": {
+              "album": null,
+              "artist": null,
+              "comment": null,
+              "title": null
+            }
+          },
+          "wav": {
+            "bitDepth": "f32"
+          }
+        },
+        "format": "wav",
+        "ok": true,
+        "projectFileName": "<ProjectName>.wav",
+        "projectName": "My_ song",
+        "projectOutputDir": "<ProjectFolder>",
+        "sampleRate": 48000,
+        "separatedFileName": "<ExportIndex>_<TrackName>.wav",
+        "separatedOutputDir": "<ProjectFolder>/<ProjectName>"
+      },
+      "settings": null
+    },
+    {
+      "result": null,
+      "settings": null
+    },
+    {
+      "result": {
+        "existingPaths": [],
+        "mode": "project",
+        "ok": true,
+        "targets": [
+          {
+            "path": "<fixtures>/ts-port/export/files/project/$1 song 50%.wav",
+            "trackId": null
+          }
+        ]
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "existingPaths": [],
+        "mode": "project",
+        "ok": true,
+        "targets": [
+          {
+            "path": "<fixtures>/ts-port/export/files/project/a_b_$1 song 50%.mp3",
+            "trackId": null
+          }
+        ]
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "existingPaths": [],
+        "mode": "project",
+        "ok": true,
+        "targets": [
+          {
+            "path": "<fixtures>/ts-port/export/files/project/%.flac",
+            "trackId": null
+          }
+        ]
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "existingPaths": [],
+        "mode": "project",
+        "ok": true,
+        "targets": [
+          {
+            "path": "<fixtures>/ts-port/export/files/$1 song 50%/x.y.wav",
+            "trackId": null
+          }
+        ]
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "existingPaths": [],
+        "mode": "project",
+        "ok": true,
+        "targets": [
+          {
+            "path": "<fixtures>/ts-port/export/files/p.ogg",
+            "trackId": null
+          }
+        ]
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "existingPaths": [],
+        "mode": "project",
+        "ok": false,
+        "targets": []
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "existingPaths": [],
+        "mode": "separated",
+        "ok": true,
+        "targets": [
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/0_$& 100%.wav",
+            "trackId": "bass"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/1_Lead_ a/b_.wav",
+            "trackId": "lead"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/2_Lead_ a/b_.wav",
+            "trackId": "lead"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/3_Dub.wav",
+            "trackId": "dub2"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/4_Dub.wav",
+            "trackId": "dub"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/5_ .wav",
+            "trackId": "deep"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/6_Stray.wav",
+            "trackId": "stray"
+          }
+        ]
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "existingPaths": [],
+        "mode": "separated",
+        "ok": true,
+        "targets": [
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/Root/$& 100%/$1 song 50%-1-bass.wav",
+            "trackId": "bass"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/Root/Lead_ a/b_/$1 song 50%-2-lead.wav",
+            "trackId": "lead"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/Sub/Lead_ a/b_/$1 song 50%-2-lead.wav",
+            "trackId": "lead"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/Sub/Dub/$1 song 50%-3-dub2.wav",
+            "trackId": "dub2"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/Sub/Dub/$1 song 50%-4-dub.wav",
+            "trackId": "dub"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/Sub/$1 song 50%-5-deep.wav",
+            "trackId": "deep"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/Root/Stray/$1 song 50%-7-stray.wav",
+            "trackId": "stray"
+          }
+        ]
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "existingPaths": [],
+        "mode": "separated",
+        "ok": true,
+        "targets": [
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/same.flac",
+            "trackId": "bass"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/same_2.flac",
+            "trackId": "lead"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/same_3.flac",
+            "trackId": "lead"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/same_4.flac",
+            "trackId": "dub2"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/same_5.flac",
+            "trackId": "dub"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/same_6.flac",
+            "trackId": "deep"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/same_7.flac",
+            "trackId": "stray"
+          }
+        ]
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "existingPaths": [],
+        "mode": "separated",
+        "ok": true,
+        "targets": [
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/Root/same.wav",
+            "trackId": "bass"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/Root/same_2.wav",
+            "trackId": "lead"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/Sub/same.wav",
+            "trackId": "lead"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/Sub/same_2.wav",
+            "trackId": "dub2"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/Sub/same_3.wav",
+            "trackId": "dub"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/Sub/same_4.wav",
+            "trackId": "deep"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/Root/same_3.wav",
+            "trackId": "stray"
+          }
+        ]
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "existingPaths": [],
+        "mode": "separated",
+        "ok": true,
+        "targets": [
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/_.wav",
+            "trackId": "bass"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/__2.wav",
+            "trackId": "lead"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/__3.wav",
+            "trackId": "lead"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/__4.wav",
+            "trackId": "dub2"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/__5.wav",
+            "trackId": "dub"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/__6.wav",
+            "trackId": "deep"
+          },
+          {
+            "path": "<fixtures>/ts-port/export/files/sep/__7.wav",
+            "trackId": "stray"
+          }
+        ]
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "existingPaths": [],
+        "mode": "separated",
+        "ok": true,
+        "targets": []
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "existingPaths": [],
+        "mode": "separated",
+        "ok": false,
+        "targets": []
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "existingPaths": [],
+        "mode": "separated",
+        "ok": false,
+        "targets": []
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "bytes_written": 48068,
+        "cache_reused": 0,
+        "cache_stored": 0,
+        "format": "wav",
+        "mode": "project",
+        "num_samples": 6000,
+        "ok": true,
+        "output_dir": "<fixtures>/ts-port/export/files/project",
+        "path": "<fixtures>/ts-port/export/files/project/$1 song 50%.wav",
+        "sample_rate": 8000
+      },
+      "settings": {
+        "bitDepth": 32,
+        "channelMode": "stereo",
+        "dither": "none",
+        "flacBitDepth": "i24",
+        "flacCompressionLevel": 5,
+        "format": "wav",
+        "mp3BitrateKbps": null,
+        "mp3Mode": "vbr",
+        "mp3Tags": {
+          "album": null,
+          "artist": null,
+          "comment": null,
+          "title": null
+        },
+        "mp3VbrQualityIndex": 2,
+        "projectFileName": "<ProjectName>.wav",
+        "projectOutputDir": "<fixtures>/ts-port/export/files/project",
+        "sampleRate": 8000,
+        "separatedFileNamePattern": null,
+        "separatedOutputDir": null
+      }
+    },
+    {
+      "result": {
+        "bitDepth": 32,
+        "encoder": {
+          "channelMode": "stereo",
+          "dither": "none",
+          "flac": {
+            "bitDepth": "i24",
+            "compressionLevel": 5
+          },
+          "format": "wav",
+          "mp3": {
+            "mode": {
+              "mode": "vbr",
+              "qualityIndex": 2
+            },
+            "tags": {
+              "album": null,
+              "artist": null,
+              "comment": null,
+              "title": null
+            }
+          },
+          "wav": {
+            "bitDepth": "f32"
+          }
+        },
+        "format": "wav",
+        "ok": true,
+        "projectFileName": "<ProjectName>.wav",
+        "projectName": "$1 song 50%",
+        "projectOutputDir": "<fixtures>/ts-port/export/files/project",
+        "sampleRate": 8000,
+        "separatedFileName": "<ExportIndex>_<TrackName>.wav",
+        "separatedOutputDir": "<ProjectFolder>/<ProjectName>"
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "error": "export_target_exists",
+        "mode": "project",
+        "ok": false,
+        "path": "<fixtures>/ts-port/export/files/project/$1 song 50%.wav"
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "existingPaths": [
+          "<fixtures>/ts-port/export/files/project/$1 song 50%.wav"
+        ],
+        "mode": "project",
+        "ok": true,
+        "targets": [
+          {
+            "path": "<fixtures>/ts-port/export/files/project/$1 song 50%.wav",
+            "trackId": null
+          }
+        ]
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "mode": "project",
+        "ok": true,
+        "output_dir": "<fixtures>/ts-port/export/files/project",
+        "path": "<fixtures>/ts-port/export/files/project/$1 song 50%.wav",
+        "skipped": true
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "bytes_written": 132344,
+        "cache_reused": 0,
+        "cache_stored": 0,
+        "format": "wav",
+        "mode": "project",
+        "num_samples": 33075,
+        "ok": true,
+        "output_dir": "<fixtures>/ts-port/export/files/project",
+        "path": "<fixtures>/ts-port/export/files/project/$1 song 50%.wav",
+        "sample_rate": 44100
+      },
+      "settings": {
+        "bitDepth": 16,
+        "channelMode": "stereo",
+        "dither": "none",
+        "flacBitDepth": "i24",
+        "flacCompressionLevel": 5,
+        "format": "wav",
+        "mp3BitrateKbps": null,
+        "mp3Mode": "vbr",
+        "mp3Tags": {
+          "album": null,
+          "artist": null,
+          "comment": null,
+          "title": null
+        },
+        "mp3VbrQualityIndex": 2,
+        "projectFileName": "<ProjectName>.wav",
+        "projectOutputDir": "<fixtures>/ts-port/export/files/project",
+        "sampleRate": 44100,
+        "separatedFileNamePattern": null,
+        "separatedOutputDir": null
+      }
+    },
+    {
+      "result": {
+        "bytes_written": 12068,
+        "cache_reused": 0,
+        "cache_stored": 0,
+        "format": "wav",
+        "mode": "project",
+        "num_samples": 2000,
+        "ok": true,
+        "output_dir": "<fixtures>/ts-port/export/files/project",
+        "path": "<fixtures>/ts-port/export/files/project/part.wav",
+        "sample_rate": 8000
+      },
+      "settings": {
+        "bitDepth": 24,
+        "channelMode": "stereo",
+        "dither": "none",
+        "flacBitDepth": "i24",
+        "flacCompressionLevel": 5,
+        "format": "wav",
+        "mp3BitrateKbps": null,
+        "mp3Mode": "vbr",
+        "mp3Tags": {
+          "album": null,
+          "artist": null,
+          "comment": null,
+          "title": null
+        },
+        "mp3VbrQualityIndex": 2,
+        "projectFileName": "part",
+        "projectOutputDir": "<fixtures>/ts-port/export/files/project",
+        "sampleRate": 8000,
+        "separatedFileNamePattern": null,
+        "separatedOutputDir": null
+      }
+    },
+    {
+      "result": {
+        "bytes_written": 2444,
+        "cache_reused": 0,
+        "cache_stored": 0,
+        "format": "wav",
+        "mode": "project",
+        "num_samples": 1200,
+        "ok": true,
+        "output_dir": "<fixtures>/ts-port/export/files/project",
+        "path": "<fixtures>/ts-port/export/files/project/tail.wav",
+        "sample_rate": 8000
+      },
+      "settings": {
+        "bitDepth": 16,
+        "channelMode": "mono",
+        "dither": "none",
+        "flacBitDepth": "i24",
+        "flacCompressionLevel": 5,
+        "format": "wav",
+        "mp3BitrateKbps": null,
+        "mp3Mode": "vbr",
+        "mp3Tags": {
+          "album": null,
+          "artist": null,
+          "comment": null,
+          "title": null
+        },
+        "mp3VbrQualityIndex": 2,
+        "projectFileName": "tail",
+        "projectOutputDir": "<fixtures>/ts-port/export/files/project",
+        "sampleRate": 8000,
+        "separatedFileNamePattern": null,
+        "separatedOutputDir": null
+      }
+    },
+    {
+      "result": {
+        "error": "Custom export range must have end > start",
+        "ok": false
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "error": "Custom export range must have end > start",
+        "ok": false
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "bytes_written": 31342,
+        "cache_reused": 0,
+        "cache_stored": 0,
+        "format": "mp3",
+        "mode": "project",
+        "num_samples": 33075,
+        "ok": true,
+        "output_dir": "<fixtures>/ts-port/export/files/project",
+        "path": "<fixtures>/ts-port/export/files/project/enc.mp3",
+        "sample_rate": 44100
+      },
+      "settings": {
+        "bitDepth": 32,
+        "channelMode": "stereo",
+        "dither": "none",
+        "flacBitDepth": "i24",
+        "flacCompressionLevel": 8,
+        "format": "mp3",
+        "mp3BitrateKbps": 320,
+        "mp3Mode": "cbr",
+        "mp3Tags": {
+          "album": null,
+          "artist": null,
+          "comment": null,
+          "title": " T "
+        },
+        "mp3VbrQualityIndex": 2,
+        "projectFileName": "enc",
+        "projectOutputDir": "<fixtures>/ts-port/export/files/project",
+        "sampleRate": 44100,
+        "separatedFileNamePattern": null,
+        "separatedOutputDir": null
+      }
+    },
+    {
+      "result": {
+        "bitDepth": 32,
+        "encoder": {
+          "channelMode": "stereo",
+          "dither": "none",
+          "flac": {
+            "bitDepth": "i24",
+            "compressionLevel": 8
+          },
+          "format": "mp3",
+          "mp3": {
+            "mode": {
+              "bitrateKbps": 320,
+              "mode": "cbr"
+            },
+            "tags": {
+              "album": null,
+              "artist": null,
+              "comment": null,
+              "title": " T "
+            }
+          },
+          "wav": {
+            "bitDepth": "f32"
+          }
+        },
+        "format": "mp3",
+        "ok": true,
+        "projectFileName": "enc",
+        "projectName": "$1 song 50%",
+        "projectOutputDir": "<fixtures>/ts-port/export/files/project",
+        "sampleRate": 44100,
+        "separatedFileName": "<ExportIndex>_<TrackName>.wav",
+        "separatedOutputDir": "<ProjectFolder>/<ProjectName>"
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "error": "mp3_unsupported_sample_rate",
+        "mode": "project",
+        "ok": false,
+        "path": "<fixtures>/ts-port/export/files/project/rate.mp3"
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "error": "project_output_dir and project_file_name are required",
+        "mode": "project",
+        "ok": false
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "bytes_written": 48068,
+        "cache_reused": 0,
+        "cache_stored": 0,
+        "format": "wav",
+        "mode": "project",
+        "num_samples": 6000,
+        "ok": true,
+        "output_dir": "<fixtures>/ts-port/export/files/new",
+        "path": "<fixtures>/ts-port/export/files/new/p.ogg",
+        "sample_rate": 8000
+      },
+      "settings": {
+        "bitDepth": 32,
+        "channelMode": "stereo",
+        "dither": "none",
+        "flacBitDepth": "i24",
+        "flacCompressionLevel": 5,
+        "format": "wav",
+        "mp3BitrateKbps": 320,
+        "mp3Mode": "vbr",
+        "mp3Tags": {
+          "album": null,
+          "artist": null,
+          "comment": null,
+          "title": null
+        },
+        "mp3VbrQualityIndex": 2,
+        "projectFileName": "p.ogg",
+        "projectOutputDir": "<fixtures>/ts-port/export/files/new",
+        "sampleRate": 8000,
+        "separatedFileNamePattern": null,
+        "separatedOutputDir": null
+      }
+    },
+    {
+      "result": null,
+      "settings": {
+        "bitDepth": 8,
+        "channelMode": "quad",
+        "dither": "TPDF",
+        "flacBitDepth": " I16",
+        "flacCompressionLevel": 200,
+        "format": " MP3 ",
+        "mp3BitrateKbps": 1,
+        "mp3Mode": "Cbr",
+        "mp3Tags": null,
+        "mp3VbrQualityIndex": null,
+        "projectFileName": " x ",
+        "projectOutputDir": " ",
+        "sampleRate": 7,
+        "separatedFileNamePattern": null,
+        "separatedOutputDir": null
+      }
+    },
+    {
+      "result": {
+        "bitDepth": 32,
+        "encoder": {
+          "channelMode": "stereo",
+          "dither": "tpdf",
+          "flac": {
+            "bitDepth": "i16",
+            "compressionLevel": 8
+          },
+          "format": "mp3",
+          "mp3": {
+            "mode": {
+              "bitrateKbps": 8,
+              "mode": "cbr"
+            },
+            "tags": {
+              "album": null,
+              "artist": null,
+              "comment": null,
+              "title": null
+            }
+          },
+          "wav": {
+            "bitDepth": "f32"
+          }
+        },
+        "format": "mp3",
+        "ok": true,
+        "projectFileName": "x",
+        "projectName": "$1 song 50%",
+        "projectOutputDir": "<ProjectFolder>",
+        "sampleRate": 44100,
+        "separatedFileName": "<ExportIndex>_<TrackName>.wav",
+        "separatedOutputDir": "<ProjectFolder>/<ProjectName>"
+      },
+      "settings": null
+    },
+    {
+      "result": null,
+      "settings": {
+        "bitDepth": 24,
+        "channelMode": null,
+        "dither": null,
+        "flacBitDepth": null,
+        "flacCompressionLevel": null,
+        "format": "ogg",
+        "mp3BitrateKbps": null,
+        "mp3Mode": "vbr",
+        "mp3Tags": {
+          "album": null,
+          "artist": null,
+          "comment": null,
+          "title": "t"
+        },
+        "mp3VbrQualityIndex": 77,
+        "projectFileName": null,
+        "projectOutputDir": null,
+        "sampleRate": 48000,
+        "separatedFileNamePattern": null,
+        "separatedOutputDir": null
+      }
+    },
+    {
+      "result": {
+        "bitDepth": 24,
+        "encoder": {
+          "channelMode": "stereo",
+          "dither": "none",
+          "flac": {
+            "bitDepth": "i24",
+            "compressionLevel": 5
+          },
+          "format": "wav",
+          "mp3": {
+            "mode": {
+              "mode": "vbr",
+              "qualityIndex": 9
+            },
+            "tags": {
+              "album": null,
+              "artist": null,
+              "comment": null,
+              "title": "t"
+            }
+          },
+          "wav": {
+            "bitDepth": "i24"
+          }
+        },
+        "format": "wav",
+        "ok": true,
+        "projectFileName": "<ProjectName>.wav",
+        "projectName": "$1 song 50%",
+        "projectOutputDir": "<ProjectFolder>",
+        "sampleRate": 48000,
+        "separatedFileName": "<ExportIndex>_<TrackName>.wav",
+        "separatedOutputDir": "<ProjectFolder>/<ProjectName>"
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "bytes_written": 36068,
+        "cache_reused": 0,
+        "cache_stored": 0,
+        "format": "wav",
+        "mode": "project",
+        "num_samples": 6000,
+        "ok": true,
+        "output_dir": "<fixtures>/ts-port/export/files/project",
+        "path": "<fixtures>/ts-port/export/files/project/stored.wav",
+        "sample_rate": 8000
+      },
+      "settings": {
+        "bitDepth": 24,
+        "channelMode": "stereo",
+        "dither": "none",
+        "flacBitDepth": "i24",
+        "flacCompressionLevel": 5,
+        "format": "wav",
+        "mp3BitrateKbps": null,
+        "mp3Mode": "vbr",
+        "mp3Tags": {
+          "album": null,
+          "artist": null,
+          "comment": null,
+          "title": "t"
+        },
+        "mp3VbrQualityIndex": 9,
+        "projectFileName": "stored",
+        "projectOutputDir": "<fixtures>/ts-port/export/files/project",
+        "sampleRate": 8000,
+        "separatedFileNamePattern": null,
+        "separatedOutputDir": null
+      }
+    },
+    {
+      "result": null,
+      "settings": null
+    },
+    {
+      "result": null,
+      "settings": null
+    },
+    {
+      "result": {
+        "cache_reused": 0,
+        "cache_stored": 0,
+        "cancelled": false,
+        "count": 7,
+        "mode": "separated",
+        "ok": false,
+        "output_dir": "<fixtures>/ts-port/export/files/sep",
+        "tracks": [
+          {
+            "bytes_written": 48068,
+            "format": "wav",
+            "name": "$& 100%",
+            "num_samples": 6000,
+            "ok": true,
+            "path": "<fixtures>/ts-port/export/files/sep/0_$& 100%.wav",
+            "sample_rate": 8000,
+            "track_id": "bass",
+            "track_index": 1,
+            "track_type": "Root"
+          },
+          {
+            "bytes_written": 48068,
+            "format": "wav",
+            "name": "Lead: a/b?",
+            "num_samples": 6000,
+            "ok": true,
+            "path": "<fixtures>/ts-port/export/files/sep/1_Lead_ a/b_.wav",
+            "sample_rate": 8000,
+            "track_id": "lead",
+            "track_index": 2,
+            "track_type": "Root"
+          },
+          {
+            "bytes_written": 48068,
+            "format": "wav",
+            "name": "Lead: a/b?",
+            "num_samples": 6000,
+            "ok": true,
+            "path": "<fixtures>/ts-port/export/files/sep/2_Lead_ a/b_.wav",
+            "sample_rate": 8000,
+            "track_id": "lead",
+            "track_index": 2,
+            "track_type": "Sub"
+          },
+          {
+            "error": "export_target_exists",
+            "name": "Dub",
+            "ok": false,
+            "path": "<fixtures>/ts-port/export/files/sep/3_Dub.wav",
+            "track_id": "dub2",
+            "track_index": 3,
+            "track_type": "Sub"
+          },
+          {
+            "bytes_written": 48068,
+            "format": "wav",
+            "name": "Dub",
+            "num_samples": 6000,
+            "ok": true,
+            "path": "<fixtures>/ts-port/export/files/sep/4_Dub.wav",
+            "sample_rate": 8000,
+            "track_id": "dub",
+            "track_index": 4,
+            "track_type": "Sub"
+          },
+          {
+            "bytes_written": 48068,
+            "format": "wav",
+            "name": " ",
+            "num_samples": 6000,
+            "ok": true,
+            "path": "<fixtures>/ts-port/export/files/sep/5_ .wav",
+            "sample_rate": 8000,
+            "track_id": "deep",
+            "track_index": 5,
+            "track_type": "Sub"
+          },
+          {
+            "bytes_written": 48068,
+            "format": "wav",
+            "name": "Stray",
+            "num_samples": 6000,
+            "ok": true,
+            "path": "<fixtures>/ts-port/export/files/sep/6_Stray.wav",
+            "sample_rate": 8000,
+            "track_id": "stray",
+            "track_index": 7,
+            "track_type": "Root"
+          }
+        ]
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "cache_reused": 0,
+        "cache_stored": 0,
+        "cancelled": false,
+        "count": 2,
+        "mode": "separated",
+        "ok": true,
+        "output_dir": "<fixtures>/ts-port/export/files/sep",
+        "tracks": [
+          {
+            "bytes_written": 48068,
+            "format": "wav",
+            "name": "$& 100%",
+            "num_samples": 6000,
+            "ok": true,
+            "path": "<fixtures>/ts-port/export/files/sep/0_$& 100%.wav",
+            "sample_rate": 8000,
+            "track_id": "bass",
+            "track_index": 1,
+            "track_type": "Root"
+          },
+          {
+            "name": "Dub",
+            "ok": true,
+            "path": "<fixtures>/ts-port/export/files/sep/1_Dub.wav",
+            "skipped": true,
+            "track_id": "dub2",
+            "track_index": 3,
+            "track_type": "Sub"
+          }
+        ]
+      },
+      "settings": {
+        "bitDepth": 32,
+        "channelMode": "stereo",
+        "dither": "none",
+        "flacBitDepth": "i24",
+        "flacCompressionLevel": 5,
+        "format": "wav",
+        "mp3BitrateKbps": null,
+        "mp3Mode": "vbr",
+        "mp3Tags": {
+          "album": null,
+          "artist": null,
+          "comment": null,
+          "title": null
+        },
+        "mp3VbrQualityIndex": 2,
+        "projectFileName": "stored",
+        "projectOutputDir": "<fixtures>/ts-port/export/files/project",
+        "sampleRate": 8000,
+        "separatedFileNamePattern": "<ExportIndex>_<TrackName>",
+        "separatedOutputDir": "<ProjectFolder>/sep"
+      }
+    },
+    {
+      "result": {
+        "cache_reused": 0,
+        "cache_stored": 0,
+        "cancelled": false,
+        "count": 1,
+        "mode": "separated",
+        "ok": true,
+        "output_dir": "<fixtures>/ts-port/export/files/sep",
+        "tracks": [
+          {
+            "bytes_written": 48068,
+            "format": "wav",
+            "name": "Hushed",
+            "num_samples": 6000,
+            "ok": true,
+            "path": "<fixtures>/ts-port/export/files/sep/quiet.wav",
+            "sample_rate": 8000,
+            "track_id": "hushed",
+            "track_index": 6,
+            "track_type": "Root"
+          }
+        ]
+      },
+      "settings": {
+        "bitDepth": 32,
+        "channelMode": "stereo",
+        "dither": "none",
+        "flacBitDepth": "i24",
+        "flacCompressionLevel": 5,
+        "format": "wav",
+        "mp3BitrateKbps": null,
+        "mp3Mode": "vbr",
+        "mp3Tags": {
+          "album": null,
+          "artist": null,
+          "comment": null,
+          "title": null
+        },
+        "mp3VbrQualityIndex": 2,
+        "projectFileName": "stored",
+        "projectOutputDir": "<fixtures>/ts-port/export/files/project",
+        "sampleRate": 8000,
+        "separatedFileNamePattern": "quiet",
+        "separatedOutputDir": "<fixtures>/ts-port/export/files/sep"
+      }
+    },
+    {
+      "result": {
+        "error": "separated_output_dir is required",
+        "ok": false
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "error": "No separated export targets selected",
+        "ok": false
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "error": "Track not found: nobody",
+        "ok": false
+      },
+      "settings": null
+    },
+    {
+      "result": null,
+      "settings": {
+        "bitDepth": 32,
+        "channelMode": null,
+        "dither": null,
+        "flacBitDepth": null,
+        "flacCompressionLevel": null,
+        "format": "wav",
+        "mp3BitrateKbps": null,
+        "mp3Mode": null,
+        "mp3Tags": null,
+        "mp3VbrQualityIndex": null,
+        "projectFileName": "kept",
+        "projectOutputDir": null,
+        "sampleRate": 96000,
+        "separatedFileNamePattern": null,
+        "separatedOutputDir": null
+      }
+    },
+    {
+      "result": {
+        "bytes_written": 384068,
+        "duration_sec": 0.5,
+        "format": "wav",
+        "num_samples": 48000,
+        "ok": true,
+        "output_dir": "<fixtures>/ts-port/export/files/quick",
+        "path": "<fixtures>/ts-port/export/files/quick/$1 song 50% take.wav",
+        "sample_rate": 96000
+      },
+      "settings": {
+        "bitDepth": 32,
+        "channelMode": "stereo",
+        "dither": "none",
+        "flacBitDepth": "i24",
+        "flacCompressionLevel": 5,
+        "format": "wav",
+        "mp3BitrateKbps": null,
+        "mp3Mode": "vbr",
+        "mp3Tags": {
+          "album": null,
+          "artist": null,
+          "comment": null,
+          "title": null
+        },
+        "mp3VbrQualityIndex": 2,
+        "projectFileName": "kept",
+        "projectOutputDir": "<fixtures>/ts-port/export/files/quick",
+        "sampleRate": 96000,
+        "separatedFileNamePattern": null,
+        "separatedOutputDir": null
+      }
+    },
+    {
+      "result": {
+        "bytes_written": 7440,
+        "duration_sec": 0.5,
+        "format": "mp3",
+        "num_samples": 24000,
+        "ok": true,
+        "output_dir": "<fixtures>/ts-port/export/files/quick",
+        "path": "<fixtures>/ts-port/export/files/quick/$1 song 50%_b.mp3",
+        "sample_rate": 48000
+      },
+      "settings": {
+        "bitDepth": 32,
+        "channelMode": "stereo",
+        "dither": "none",
+        "flacBitDepth": "i24",
+        "flacCompressionLevel": 5,
+        "format": "mp3",
+        "mp3BitrateKbps": null,
+        "mp3Mode": "vbr",
+        "mp3Tags": {
+          "album": null,
+          "artist": null,
+          "comment": null,
+          "title": null
+        },
+        "mp3VbrQualityIndex": 2,
+        "projectFileName": "kept",
+        "projectOutputDir": "<fixtures>/ts-port/export/files/quick",
+        "sampleRate": 48000,
+        "separatedFileNamePattern": null,
+        "separatedOutputDir": null
+      }
+    },
+    {
+      "result": {
+        "bytes_written": 4080,
+        "duration_sec": 0.25,
+        "format": "mp3",
+        "num_samples": 12000,
+        "ok": true,
+        "output_dir": "<fixtures>/ts-port/export/files/quick",
+        "path": "<fixtures>/ts-port/export/files/quick/_.mp3",
+        "sample_rate": 48000
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "error": "quick_export_output_dir_required",
+        "ok": false
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "error": "quick_export_file_name_required",
+        "ok": false
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "error": "quick export requires at least one clip",
+        "ok": false
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "error": "quick export could not find selected clips",
+        "ok": false
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "num_samples": 44100,
+        "ok": true,
+        "path": "<fixtures>/ts-port/export/files/project/synth.wav",
+        "sample_rate": 44100
+      },
+      "settings": null
+    },
+    {
+      "result": {
+        "count": 2,
+        "ok": true,
+        "output_dir": "<fixtures>/ts-port/export/files/old",
+        "tracks": [
+          {
+            "name": "Lead: a/b?",
+            "num_samples": 44100,
+            "ok": true,
+            "path": "<fixtures>/ts-port/export/files/old/0_Lead_ a_b_.wav",
+            "sample_rate": 44100,
+            "track_id": "lead"
+          },
+          {
+            "name": "$& 100%",
+            "num_samples": 44100,
+            "ok": true,
+            "path": "<fixtures>/ts-port/export/files/old/1_$& 100%.wav",
+            "sample_rate": 44100,
+            "track_id": "bass"
+          }
+        ]
+      },
+      "settings": null
+    }
+  ]
+}

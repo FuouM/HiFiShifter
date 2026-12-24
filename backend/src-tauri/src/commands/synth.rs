@@ -20,6 +20,8 @@ use super::naming::{
 
 #[cfg(test)]
 mod synth_quick_export_tests;
+#[cfg(test)]
+mod ts_port;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -301,10 +303,7 @@ pub(super) fn synthesize(state: State<'_, AppState>) -> SynthesizePayload {
     }
 }
 
-pub(super) fn save_synthesized(
-    state: State<'_, AppState>,
-    output_path: String,
-) -> serde_json::Value {
+pub(super) fn save_synthesized(state: &AppState, output_path: String) -> serde_json::Value {
     let out_path = Path::new(&output_path);
 
     // 1. Get the latest timeline state
@@ -352,7 +351,7 @@ pub(super) fn save_synthesized(
 
 /// Exports one WAV per root track (`parent_id == None`, child tracks mixed in) into
 /// `output_dir`, named `{TrackIndex}_{TrackName}.wav`.
-pub(super) fn save_separated(state: State<'_, AppState>, output_dir: String) -> serde_json::Value {
+pub(super) fn save_separated(state: &AppState, output_dir: String) -> serde_json::Value {
     let out_dir = Path::new(&output_dir);
     if !out_dir.exists() {
         if let Err(e) = fs::create_dir_all(out_dir) {
@@ -651,9 +650,9 @@ fn apply_output_spec_to_settings(settings: &mut config::ExportSettings, spec: &e
     settings.flac_compression_level = Some(spec.flac.compression_level);
 }
 
-pub(super) fn get_export_audio_defaults(state: State<'_, AppState>) -> ExportAudioDefaultsPayload {
-    let project_name = resolve_project_name(&state);
-    let documents_dir = resolve_documents_dir(&state).unwrap_or_else(|| PathBuf::from("."));
+pub(super) fn get_export_audio_defaults(state: &AppState) -> ExportAudioDefaultsPayload {
+    let project_name = resolve_project_name(state);
+    let documents_dir = resolve_documents_dir(state).unwrap_or_else(|| PathBuf::from("."));
 
     let defaults_project_dir = PathBuf::from("<ProjectFolder>");
     let defaults_project_file_name = "<ProjectName>.wav".to_string();
@@ -718,12 +717,12 @@ pub(super) fn get_export_audio_defaults(state: State<'_, AppState>) -> ExportAud
 }
 
 pub(super) fn preview_export_audio_plan(
-    state: State<'_, AppState>,
+    state: &AppState,
     request: ExportAudioRequest,
 ) -> ExportAudioPlanPayload {
     let timeline = state.timeline.lock_or_recover().clone();
-    let project_name = resolve_project_name(&state);
-    let project_folder = resolve_project_folder(&state).display().to_string();
+    let project_name = resolve_project_name(state);
+    let project_folder = resolve_project_folder(state).display().to_string();
     let export_start_time = Local::now();
     let export_settings = state
         .config_dir
@@ -735,7 +734,7 @@ pub(super) fn preview_export_audio_plan(
     match request.mode {
         ExportAudioMode::Project => {
             let Ok((path, _, _)) = resolve_project_output_path(
-                &state,
+                state,
                 &request,
                 &project_name,
                 export_start_time,
@@ -872,7 +871,7 @@ pub(super) fn preview_export_audio_plan(
 }
 
 pub(super) fn export_audio_advanced(
-    state: State<'_, AppState>,
+    state: &AppState,
     request: ExportAudioRequest,
 ) -> serde_json::Value {
     let cancel_flag = Arc::new(AtomicBool::new(false));
@@ -911,10 +910,10 @@ pub(super) fn export_audio_advanced(
 
     match request.mode {
         ExportAudioMode::Project => {
-            let project_name = resolve_project_name(&state);
+            let project_name = resolve_project_name(state);
             let export_start_time = Local::now();
             let (out_path, output_dir_value, file_name_value) = match resolve_project_output_path(
-                &state,
+                state,
                 &request,
                 &project_name,
                 export_start_time,
@@ -945,7 +944,7 @@ pub(super) fn export_audio_advanced(
             if out_path.exists() {
                 if skip_path_keys.contains(&out_path_key) {
                     emit_export_audio_progress(
-                        &state,
+                        state,
                         ExportAudioProgressEvent {
                             active: false,
                             mode: Some(ExportAudioMode::Project),
@@ -976,7 +975,7 @@ pub(super) fn export_audio_advanced(
             }
 
             emit_export_audio_progress(
-                &state,
+                state,
                 ExportAudioProgressEvent {
                     active: true,
                     mode: Some(ExportAudioMode::Project),
@@ -1025,7 +1024,7 @@ pub(super) fn export_audio_advanced(
                         .max(0.0) as u32;
 
                     persist_successful_export_settings(
-                        &state,
+                        state,
                         Some(output_dir_value),
                         Some(file_name_value),
                         None,
@@ -1035,7 +1034,7 @@ pub(super) fn export_audio_advanced(
                     );
 
                     emit_export_audio_progress(
-                        &state,
+                        state,
                         ExportAudioProgressEvent {
                             active: false,
                             mode: Some(ExportAudioMode::Project),
@@ -1067,7 +1066,7 @@ pub(super) fn export_audio_advanced(
                         // Cancel: report NO progress value (`progress: None`). `1.0` would claim
                         // "export done" and jump the frontend bar to 100%.
                         emit_export_audio_progress(
-                            &state,
+                            state,
                             ExportAudioProgressEvent {
                                 active: false,
                                 mode: Some(ExportAudioMode::Project),
@@ -1087,7 +1086,7 @@ pub(super) fn export_audio_advanced(
                     }
 
                     emit_export_audio_progress(
-                        &state,
+                        state,
                         ExportAudioProgressEvent {
                             active: false,
                             mode: Some(ExportAudioMode::Project),
@@ -1107,8 +1106,8 @@ pub(super) fn export_audio_advanced(
             }
         }
         ExportAudioMode::Separated => {
-            let project_name = resolve_project_name(&state);
-            let project_folder = resolve_project_folder(&state).display().to_string();
+            let project_name = resolve_project_name(state);
+            let project_folder = resolve_project_folder(state).display().to_string();
             let export_start_time = Local::now();
 
             let output_dir_template = match request
@@ -1186,7 +1185,7 @@ pub(super) fn export_audio_advanced(
             // `current` = 1-based index of the target being processed (0 = not started); intra
             // and loop-tail events use `target_index + 1`, so the label only increments per target.
             emit_export_audio_progress(
-                &state,
+                state,
                 ExportAudioProgressEvent {
                     active: true,
                     mode: Some(ExportAudioMode::Separated),
@@ -1255,7 +1254,7 @@ pub(super) fn export_audio_advanced(
                             current as f64 / total_targets as f64
                         };
                         emit_export_audio_progress(
-                            &state,
+                            state,
                             ExportAudioProgressEvent {
                                 active: true,
                                 mode: Some(ExportAudioMode::Separated),
@@ -1303,7 +1302,7 @@ pub(super) fn export_audio_advanced(
                             current as f64 / total_targets as f64
                         };
                         emit_export_audio_progress(
-                            &state,
+                            state,
                             ExportAudioProgressEvent {
                                 active: true,
                                 mode: Some(ExportAudioMode::Separated),
@@ -1332,7 +1331,7 @@ pub(super) fn export_audio_advanced(
                             current as f64 / total_targets as f64
                         };
                         emit_export_audio_progress(
-                            &state,
+                            state,
                             ExportAudioProgressEvent {
                                 active: true,
                                 mode: Some(ExportAudioMode::Separated),
@@ -1437,7 +1436,7 @@ pub(super) fn export_audio_advanced(
                     current as f64 / total_targets as f64
                 };
                 emit_export_audio_progress(
-                    &state,
+                    state,
                     ExportAudioProgressEvent {
                         active: true,
                         mode: Some(ExportAudioMode::Separated),
@@ -1455,7 +1454,7 @@ pub(super) fn export_audio_advanced(
 
             if all_ok {
                 persist_successful_export_settings(
-                    &state,
+                    state,
                     None,
                     None,
                     Some(output_dir_template.to_string()),
@@ -1466,7 +1465,7 @@ pub(super) fn export_audio_advanced(
             }
 
             emit_export_audio_progress(
-                &state,
+                state,
                 ExportAudioProgressEvent {
                     active: false,
                     mode: Some(ExportAudioMode::Separated),
@@ -1527,7 +1526,7 @@ pub(crate) fn build_quick_export_timeline_and_range(
 }
 
 pub(super) fn quick_export_selected_clips(
-    state: State<'_, AppState>,
+    state: &AppState,
     request: QuickExportSelectedClipsRequest,
 ) -> serde_json::Value {
     let output_dir_template = request.output_dir.trim();
@@ -1576,8 +1575,8 @@ pub(super) fn quick_export_selected_clips(
         normalize_export_sample_rate(export_settings.sample_rate),
     );
 
-    let project_name = resolve_project_name(&state);
-    let project_folder = resolve_project_folder(&state).display().to_string();
+    let project_name = resolve_project_name(state);
+    let project_folder = resolve_project_folder(state).display().to_string();
     let export_start_time = Local::now();
     let output_dir = match resolve_output_dir_template(
         output_dir_template,
@@ -1642,7 +1641,7 @@ pub(super) fn quick_export_selected_clips(
     ) {
         Ok(result) => {
             persist_successful_export_settings(
-                &state,
+                state,
                 Some(output_dir_template.to_string()),
                 None,
                 None,
