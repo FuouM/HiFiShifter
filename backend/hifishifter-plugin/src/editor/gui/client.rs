@@ -546,6 +546,9 @@ impl EditorClient {
             return;
         }
         self.ready = true;
+        if let Some(port) = self.port.as_ref() {
+            port.set_title("HiFiShifter ARA");
+        }
         if let Ok(owner) = self.link.owner() {
             owner.startup_stage(crate::startup::Stage::Bridge);
         }
@@ -1270,20 +1273,7 @@ fn request_host_playback(
     endpoint: &crate::render::document::PlaybackEndpoint,
     request: crate::editor::host_threads::PlaybackRequest,
 ) -> Result<bool, String> {
-    // The ticket domain follows the endpoint: supersession applies within one ARA document only
-    // (see PlaybackEndpoint::supersession).
-    match crate::editor::host_threads::on_ara_model(
-        endpoint.supersession.clone(),
-        endpoint.thread,
-        endpoint.handle.clone(),
-        request,
-    ) {
-        Ok(Ok(())) => Ok(false),
-        // Host rejected it (lease revoked / invalid position / wrong thread / superseded): report.
-        Ok(Err(reason)) => Err(reason),
-        Err(crate::editor::host_threads::ModelThreadError::Queued) => Ok(true),
-        Err(error) => Err(error.message()),
-    }
+    crate::editor::host_threads::request_host_playback(endpoint, request)
 }
 
 /// Executes the side effects declared by the yield state machine (delivery, bookkeeping, one
@@ -2944,11 +2934,16 @@ pub(crate) fn on_message(state: &Rc<RefCell<EditorClient>>, text: &str) {
                     if let Some(clock) = owner.host_clock() {
                         clock.request_seek(position);
                     }
-                    // seek is delivered too: the same model-thread guard applies.
-                    let playback=owner.host_playback().ok_or("host does not provide ARA playback control")?;
-                    // Queued is accepted: a locate is an eventual intent, not an immediate readout.
-                    let _queued=request_host_playback(&playback,
-                        crate::editor::host_threads::PlaybackRequest::SetPosition(position))?;
+                    // Prefer REAPER's native SetEditCurPos2: ARA requestSetPlaybackPosition
+                    // starts a stopped transport, while seekplay=false only moves the cursor.
+                    let native_seek = owner.seek_edit_cursor_native(position)?;
+                    if !native_seek {
+                        // seek is delivered too: the same model-thread guard applies.
+                        let playback=owner.host_playback().ok_or("host does not provide ARA playback control")?;
+                        // Queued is accepted: a locate is an eventual intent, not an immediate readout.
+                        let _queued=request_host_playback(&playback,
+                            crate::editor::host_threads::PlaybackRequest::SetPosition(position))?;
+                    }
                     // Sync the real host cursor before the seek reply, so the last UI tick's old
                     // position is not published.
                     owner.refresh_host_transport();Ok(())

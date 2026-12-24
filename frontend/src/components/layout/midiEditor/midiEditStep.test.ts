@@ -34,7 +34,10 @@ const RUST = readFileSync(
 );
 // The legacy fallback history key belongs to `HistoryOp::EditMidi`, not to MidiEditStep.
 const HISTORY_OPS = readFileSync(
-    new URL("../../../../../backend/hifishifter-kernel/src/state/model.rs", import.meta.url),
+    new URL(
+        "../../../../../backend/hifishifter-kernel/src/state/model/history.rs",
+        import.meta.url,
+    ),
     "utf8",
 );
 

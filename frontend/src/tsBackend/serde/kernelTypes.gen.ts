@@ -521,6 +521,7 @@ export interface UiSettings {
     dock_plugin: unknown;
     dock_mobile: unknown;
     plugin_musical_context: PluginMusicalContext;
+    mcp: McpSettings;
     pen_input: unknown;
 }
 
@@ -1055,6 +1056,15 @@ export interface PluginMusicalContext {
     scale_points: Array<PluginScalePoint>;
 }
 
+/** `config/settings/mcp.rs` */
+export interface McpSettings {
+    token_enabled: boolean;
+    plugin_token_enabled: boolean;
+    start_on_launch: boolean;
+    preferred_port: number | null;
+    permissions: McpPermissionSettings;
+}
+
 /** `encode/mod.rs` */
 export interface Mp3Tags {
     title: string | null;
@@ -1218,6 +1228,14 @@ export interface PluginScalePoint {
     key: string | null;
     name: string | null;
     notes: Array<number> | null;
+}
+
+/** `config/settings/mcp.rs` */
+export interface McpPermissionSettings {
+    edit_project: boolean;
+    control_ui: boolean;
+    allow_overwrite: boolean;
+    file_roots: Array<string>;
 }
 
 /** `midi_take.rs` */

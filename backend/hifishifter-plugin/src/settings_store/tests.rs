@@ -119,3 +119,14 @@ fn the_locale_is_remembered() {
         Some("ja-JP")
     );
 }
+
+/// 插件令牌偏好走 ui.mcp 的独立字段，并跨宿主重启保留。
+#[test]
+fn plugin_token_preference_survives_a_restart() {
+    let _serial = exclusive();
+    reset();
+    assert!(!settings().mcp.plugin_token_enabled);
+    save_settings_patch(&serde_json::json!({ "mcp": { "pluginTokenEnabled": true } })).unwrap();
+    simulate_restart();
+    assert!(settings().mcp.plugin_token_enabled);
+}

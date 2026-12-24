@@ -35,6 +35,7 @@ export const DEFAULT_FNS = {
     default_grid_min_spacing_px: (): unknown => 8,
     default_grid_size: (): unknown => "1/4",
     default_hifigan_mel_stretch: (): unknown => true,
+    default_mcp_preferred_port: (): unknown => 39393,
     default_metronome_gain: (): unknown => 0.5,
     default_metronome_mode: (): unknown => "grid",
     default_metronome_sound: (): unknown => "click",
@@ -723,6 +724,7 @@ export const KERNEL_SCHEMA: SchemaTable = {
             {"name": "dock_plugin", "key": "dockPlugin", "ty": {"t": "json"}, "default": {"k": "type"}},
             {"name": "dock_mobile", "key": "dockMobile", "ty": {"t": "json"}, "default": {"k": "type"}},
             {"name": "plugin_musical_context", "key": "pluginMusicalContext", "ty": {"t": "ref", "name": "PluginMusicalContext"}, "default": {"k": "type"}},
+            {"name": "mcp", "key": "mcp", "ty": {"t": "ref", "name": "McpSettings"}, "default": {"k": "type"}},
             {"name": "pen_input", "key": "penInput", "ty": {"t": "json"}, "default": {"k": "type"}},
         ],
     },
@@ -1365,6 +1367,18 @@ export const KERNEL_SCHEMA: SchemaTable = {
             {"name": "scale_points", "key": "scalePoints", "ty": {"t": "vec", "of": {"t": "ref", "name": "PluginScalePoint"}}, "skipIf": "isEmptyArray", "default": {"k": "type"}},
         ],
     },
+    McpSettings: {
+        kind: "struct",
+        rust: "config/settings/mcp.rs",
+        manualDefault: true,
+        fields: [
+            {"name": "token_enabled", "key": "tokenEnabled", "ty": {"t": "prim", "p": "bool"}, "default": {"k": "type"}},
+            {"name": "plugin_token_enabled", "key": "pluginTokenEnabled", "ty": {"t": "prim", "p": "bool"}, "default": {"k": "type"}},
+            {"name": "start_on_launch", "key": "startOnLaunch", "ty": {"t": "prim", "p": "bool"}, "default": {"k": "type"}},
+            {"name": "preferred_port", "key": "preferredPort", "ty": {"t": "option", "of": {"t": "prim", "p": "u16"}}, "default": {"k": "fn", "fn": "default_mcp_preferred_port"}},
+            {"name": "permissions", "key": "permissions", "ty": {"t": "ref", "name": "McpPermissionSettings"}, "default": {"k": "type"}},
+        ],
+    },
     Mp3Tags: {
         kind: "struct",
         rust: "encode/mod.rs",
@@ -1585,6 +1599,17 @@ export const KERNEL_SCHEMA: SchemaTable = {
             {"name": "key", "key": "key", "ty": {"t": "option", "of": {"t": "prim", "p": "string"}}, "default": {"k": "type"}},
             {"name": "name", "key": "name", "ty": {"t": "option", "of": {"t": "prim", "p": "string"}}, "default": {"k": "type"}},
             {"name": "notes", "key": "notes", "ty": {"t": "option", "of": {"t": "vec", "of": {"t": "prim", "p": "u8"}}}, "default": {"k": "type"}},
+        ],
+    },
+    McpPermissionSettings: {
+        kind: "struct",
+        rust: "config/settings/mcp.rs",
+        derivedDefault: true,
+        fields: [
+            {"name": "edit_project", "key": "editProject", "ty": {"t": "prim", "p": "bool"}, "default": {"k": "type"}},
+            {"name": "control_ui", "key": "controlUi", "ty": {"t": "prim", "p": "bool"}, "default": {"k": "type"}},
+            {"name": "allow_overwrite", "key": "allowOverwrite", "ty": {"t": "prim", "p": "bool"}, "default": {"k": "type"}},
+            {"name": "file_roots", "key": "fileRoots", "ty": {"t": "vec", "of": {"t": "prim", "p": "string"}}, "default": {"k": "type"}},
         ],
     },
     MidiFlattenModeLegacy: {

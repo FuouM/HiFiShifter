@@ -340,15 +340,11 @@ export function buildOptionsMenu(
             separatorBefore: true,
             onSelect: () => openDialog("keybindings"),
         },
-        ...(isPluginMode()
-            ? []
-            : [
-                  {
-                      key: "agent-mcp",
-                      label: t("mcp_title"),
-                      separatorBefore: true,
-                      onSelect: () => openDialog("mcp"),
-                  },
-              ]),
+        {
+            key: "agent-mcp",
+            label: t("agent_access_title"),
+            separatorBefore: true,
+            onSelect: () => openDialog("mcp"),
+        },
     ];
 }

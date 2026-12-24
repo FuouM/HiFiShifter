@@ -82,6 +82,13 @@ const setGainPreviewArgs: ArgBuilder = (args) => ({
     ...((args[0] ?? {}) as Record<string, unknown>),
 });
 
+/** Copies only the listed fields that are present, so an omitted field stays "unchanged". */
+function definedFields(patch: Record<string, unknown>, keys: readonly string[]): NamedArgs {
+    const named: NamedArgs = {};
+    for (const key of keys) if (patch[key] !== undefined) named[key] = patch[key];
+    return named;
+}
+
 const COMMANDS = {
     set_transport: (args) => {
         const o: Record<string, unknown> = {};
@@ -119,6 +126,23 @@ const COMMANDS = {
     }),
 
     set_mcp_enabled: (args) => ({ enabled: args[0] }),
+    plugin_mcp_set_permissions: (args) => ({ target_id: args[0], permissions: args[1] }),
+    plugin_mcp_set_preferences: (args) => {
+        const patch = (args[0] ?? {}) as Record<string, unknown>;
+        return definedFields(patch, ["token_enabled"]);
+    },
+    set_mcp_permissions: (args) => {
+        const patch = (args[0] ?? {}) as Record<string, unknown>;
+        return definedFields(patch, ["editProject", "controlUi", "allowOverwrite", "fileRoots"]);
+    },
+    set_mcp_preferences: (args) => {
+        const patch = (args[0] ?? {}) as Record<string, unknown>;
+        const named = definedFields(patch, ["tokenEnabled", "startOnLaunch", "preferredPort"]);
+        // 0 is the Tauri command's sentinel for "clear the preference" (a JSON null would be
+        // indistinguishable from an omitted field).
+        if (named.preferredPort === null) named.preferredPort = 0;
+        return named;
+    },
     acknowledge_mcp_view: (args) => ({ revision: args[0] }),
     reply_mcp_view: (args) => ({ requestId: args[0], result: args[1] }),
 
@@ -945,6 +969,15 @@ const COMMANDS = {
     get_about_info: noArgs,
     get_mcp_status: noArgs,
     get_mcp_view: noArgs,
+    test_mcp_connection: noArgs,
+    get_mcp_guide_info: noArgs,
+    plugin_mcp_status: noArgs,
+    plugin_mcp_enable: noArgs,
+    plugin_mcp_disable: noArgs,
+    plugin_mcp_test_connection: noArgs,
+    plugin_mcp_undo_last_agent_step: noArgs,
+    plugin_mcp_guide_info: noArgs,
+    plugin_mcp_open_docs: noArgs,
     get_project_meta: noArgs,
     get_auto_backup_settings: noArgs,
     get_dml_adapters: noArgs,

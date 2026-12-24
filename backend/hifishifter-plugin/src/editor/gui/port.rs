@@ -32,6 +32,9 @@ pub(crate) trait EditorPort {
     /// Returns whether it was really delivered (`false` if not ready or failed).
     fn post_message(&self, text: &str) -> bool;
 
+    /// Update the native window title without moving threads. Default: unsupported.
+    fn set_title(&self, _title: &str) {}
+
     /// Platform-level error display.
     fn show_error(&self, text: &str);
 

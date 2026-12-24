@@ -76,6 +76,18 @@ impl ExtensionOwner {
             .clone()
             .and_then(|backend| backend.native().cloned())
     }
+
+    /// 尝试用宿主原生 `SetEditCurPos2` 定位编辑光标（不启动播放）。
+    ///
+    /// 返回 `Ok(true)` = 已定位；`Ok(false)` = 宿主没提供这个入口，调用方应退回
+    /// ARA 的 `requestSetPlaybackPosition`。后者在 REAPER 上会把停止态的传输层拉起来
+    /// （见 `NativeHost::set_edit_cursor` 的说明）。
+    pub(crate) fn seek_edit_cursor_native(&self, position_sec: f64) -> Result<bool, String> {
+        let Some(host) = self.native_host() else {
+            return Ok(false);
+        };
+        host.set_edit_cursor(position_sec, &|| !self.is_closed())
+    }
     /// The **effective** host capability bits: the single source the frontend reads.
     /// `clip_write` and `undo_stack` are reported separately (see the docs page).
     pub(crate) fn effective_host_capabilities(

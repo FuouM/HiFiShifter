@@ -18,6 +18,11 @@ export interface SlotTextProps {
     selectable?: boolean;
     /** 自定义气泡；空串不写 data-tooltip。 */
     tooltip?: string;
+    /**
+     * Accessible replacement for the slot-rendered glyphs. Defaults to `text`;
+     * pass `null` when a parent already provides the accessible name.
+     */
+    accessibleText?: string | null;
     /** 测试/诊断出口。 */
     "data-testid"?: string;
 }
@@ -129,6 +134,7 @@ export function SlotText({
     style,
     selectable = false,
     tooltip,
+    accessibleText,
     "data-testid": testId,
 }: SlotTextProps) {
     const reserve = reserveText ?? text;
@@ -169,6 +175,7 @@ export function SlotText({
             data-testid={testId}
         >
             <span
+                aria-hidden="true"
                 className="inline-flex min-w-0 items-baseline whitespace-nowrap"
                 style={{ maxWidth: "100%" }}
                 onDoubleClick={onDoubleClick}
@@ -196,6 +203,11 @@ export function SlotText({
                     ),
                 )}
             </span>
+            {accessibleText !== null ? (
+                <span className="sr-only" data-slot-text-a11y="">
+                    {accessibleText ?? text}
+                </span>
+            ) : null}
             <span
                 ref={reserveRef}
                 aria-hidden="true"

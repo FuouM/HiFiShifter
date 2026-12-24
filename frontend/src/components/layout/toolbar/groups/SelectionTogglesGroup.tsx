@@ -20,7 +20,6 @@ export function SelectionTogglesGroup({ model }: { model: ToolbarStripModel }) {
                 // 激活时用主题强调色（旧写法不带 color，Radix 回落强调色）
                 emphasis="accent"
                 tooltip={tf("param_editor_seek_playhead")}
-                tabIndex={-1}
                 onClick={() => {
                     dispatch(toggleParamEditorSeekPlayhead());
                     void dispatch(persistUiSettings());
@@ -57,7 +56,6 @@ export function SelectionTogglesGroup({ model }: { model: ToolbarStripModel }) {
                 // 激活时用主题强调色（旧写法不带 color，Radix 回落强调色）
                 emphasis="accent"
                 tooltip={tf("param_editor_timeline_click_select_track")}
-                tabIndex={-1}
                 onClick={() => {
                     dispatch(toggleParamEditorTimelineClickSelectTrack());
                     void dispatch(persistUiSettings());

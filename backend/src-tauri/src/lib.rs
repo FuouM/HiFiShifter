@@ -58,21 +58,14 @@ mod macos_menu;
 mod mcp;
 mod render_scheduler;
 
-/// CLI entrypoint for `HiFiShifter --mcp-stdio [--mcp-url=<url>] [--mcp-project=<path_or_name>]`.
+/// CLI entrypoint for the App's compatibility `--mcp-stdio` bridge.
+///
+/// The implementation lives in `hifishifter_mcp::bridge` so the small
+/// `hfs-mcp-bridge` binary shipped with the plug-in uses the same resolver.
 pub fn run_mcp_stdio_cli(args: &[String]) -> Result<(), String> {
-    let explicit_url = args
-        .iter()
-        .find_map(|a| a.strip_prefix("--mcp-url="))
-        .map(str::trim);
-    let project_filter = args
-        .iter()
-        .find_map(|a| a.strip_prefix("--mcp-project="))
-        .map(str::trim);
     let dir = hifishifter_kernel::app_paths::local_data_dir()
         .map(|root| root.join("mcp").join("instances"));
-    let endpoint =
-        hifishifter_mcp::discovery::resolve_endpoint(dir.as_deref(), explicit_url, project_filter);
-    hifishifter_mcp::stdio::run_blocking_stdio_bridge(&endpoint)
+    hifishifter_mcp::bridge::run_stdio_cli(args, dir.as_deref())
 }
 /// Platform layer: form / capability / facade. The only place allowed to use
 /// `cfg(target_os)` (see `scripts/checks/check-platform-boundary.py`).
@@ -552,6 +545,7 @@ pub fn run() {
                 }
             });
 
+            mcp::initialize_from_preferences(app.handle());
             mcp::maybe_start_from_args(app.handle(), std::env::args());
 
             Ok(())
@@ -865,6 +859,10 @@ pub fn run() {
     commands::surface_commands::get_surface_insets,
             commands::get_mcp_status,
             commands::set_mcp_enabled,
+            commands::set_mcp_permissions,
+            commands::set_mcp_preferences,
+            commands::test_mcp_connection,
+            commands::get_mcp_guide_info,
             commands::get_mcp_view,
             commands::acknowledge_mcp_view,
             commands::reply_mcp_view,

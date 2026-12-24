@@ -4,8 +4,9 @@
 
 use super::defaults::{default_grid_size, default_true};
 use super::settings::{
-    ChannelImportPolicy, FileBrowserViewSettings, FolderImportSettings, MidiEditorSettings,
-    RenderCacheSettings, SearchSettings, SilenceDetectSettings, TimelineSnapSettings,
+    ChannelImportPolicy, FileBrowserViewSettings, FolderImportSettings, McpSettings,
+    MidiEditorSettings, RenderCacheSettings, SearchSettings, SilenceDetectSettings,
+    TimelineSnapSettings,
 };
 use crate::project::CustomScale;
 use crate::state::PluginMusicalContext;
@@ -295,6 +296,10 @@ pub struct UiSettings {
     /// are NOT stored here (see the docs page).
     #[serde(default)]
     pub plugin_musical_context: PluginMusicalContext,
+    /// Agent MCP preferences. Must be a `UiSettings` field, or the read-modify-write of
+    /// `save_ui_settings` silently drops the whole section.
+    #[serde(default)]
+    pub mcp: McpSettings,
     /// Pointer device input preferences; pass-through like `notebook`. `"penInput"` MUST be in
     /// the deep-merge whitelist of `commands/ui_settings.rs`.
     #[serde(default)]
@@ -516,6 +521,7 @@ impl Default for UiSettings {
             dock_plugin: serde_json::Value::Null,
             dock_mobile: serde_json::Value::Null,
             plugin_musical_context: PluginMusicalContext::default(),
+            mcp: McpSettings::default(),
             pen_input: serde_json::Value::Null,
         }
     }

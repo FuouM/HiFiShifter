@@ -18,7 +18,6 @@ export function GroupingToggleGroup({ model }: { model: ToolbarStripModel }) {
                 // 激活时用主题强调色（旧写法不带 color，Radix 回落强调色）
                 emphasis="accent"
                 tooltip={tf("ignore_grouping")}
-                tabIndex={-1}
                 onClick={() => {
                     dispatch(toggleIgnoreGrouping());
                     void dispatch(persistUiSettings());

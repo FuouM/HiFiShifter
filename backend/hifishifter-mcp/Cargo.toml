@@ -9,15 +9,26 @@ description = "HiFiShifter MCP transport and typed editor contract (no GUI/audio
 workspace = true
 
 [dependencies]
+hifishifter-mcp-contract.workspace = true
 axum = "0.8.9"
+futures = "0.3"
 hound.workspace = true
 rmcp = { version = "3.9.0", features = ["server", "transport-streamable-http-server"] }
 schemars = "1.2"
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "0.10"
+serde_path_to_error = "0.1"
+sha2.workspace = true
 tokio = { version = "1", features = ["net", "rt-multi-thread", "sync", "time", "macros", "io-std", "io-util"] }
 tokio-util.workspace = true
+uuid.workspace = true
+getrandom = "0.4"
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
 
 [dev-dependencies]
 reqwest = { version = "0.13", default-features = false, features = ["json"] }

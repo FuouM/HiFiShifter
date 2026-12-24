@@ -203,6 +203,27 @@ pub fn param_selection_restore_for(
     }
 }
 
+/// Who produced a history step. Agent-originated steps are the only ones MCP may
+/// undo/redo by default; human and imported steps require explicit confirmation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HistorySource {
+    #[default]
+    Human,
+    Agent,
+    Import,
+}
+
+impl HistorySource {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Human => "human",
+            Self::Agent => "agent",
+            Self::Import => "import",
+        }
+    }
+}
+
 /// One state in the history.
 #[derive(Debug, Clone)]
 pub struct HistoryRecord {
@@ -220,6 +241,10 @@ pub struct HistoryRecord {
     /// must not touch the selection). Must be cleared when a position is **reused**: the old
     /// branch's snapshot does not belong to the new step. See docs.
     pub param_selection: Option<ParamSelectionStep>,
+    /// Who created this step. Legacy records deserialize as `Human`.
+    pub source: HistorySource,
+    /// Optional human-readable detail (for example an Agent's edit label).
+    pub detail_label: Option<String>,
 }
 
 /// Undo history: one linear **state chain** plus the current position. It replaces the old

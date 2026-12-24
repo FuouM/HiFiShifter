@@ -17,6 +17,7 @@ import { useSaveProjectAsNotice } from "./features/session/useSaveProjectAsNotic
 import { useSourceFileMonitor } from "./features/session/useSourceFileMonitor";
 import { useTransportPolling } from "./features/session/useTransportPolling";
 import { useI18n } from "./i18n/I18nProvider";
+import { announce, announceError } from "./a11y/announcerStore";
 import { PitchAnalysisProvider } from "./contexts/PitchAnalysisContext";
 import { DockRoot } from "./components/dock/DockRoot";
 import { registerBuiltinPanels } from "./components/dock/registerBuiltinPanels";
@@ -41,7 +42,7 @@ import {
     selectHistoryRedoDepth,
     selectHistoryUndoDepth,
 } from "./features/session/selectors/editPipeline";
-import { selectStatus } from "./features/session/selectors/jobs";
+import { selectError, selectStatus } from "./features/session/selectors/jobs";
 import { selectIsPlaying } from "./features/session/selectors/transport";
 
 // 面板注册必须在首次渲染前完成：布局归一化要按注册表判定"这个面板还在不在"。
@@ -61,7 +62,7 @@ function AppInner() {
      * 落盘，下次启动读出来上报）；两处都装会得到两份 Worker、两份日志本。
      */
     useEffect(() => installUiStallWatchdog(), []);
-    const { t } = useI18n();
+    const { t, tVars } = useI18n();
     const notice = useStatusNotice();
     const { showNotice } = notice;
 
@@ -69,11 +70,34 @@ function AppInner() {
     const projectDirty = useAppSelector((state) => selectProject(state).dirty);
     // 移动外壳的顶栏标题：工程名。空名按 "Untitled" 显示（与窗口标题同一口径）。
     const projectName = useAppSelector((state) => selectProject(state).name || "Untitled");
+    // Window/document names are part of the accessibility contract: screen readers
+    // announce the document title when focus enters a window. Keep it in sync with
+    // both the App and plugin editor (the plugin WebView shares this bundle).
+    useEffect(() => {
+        document.title = `HiFiShifter — ${projectName}${projectDirty ? " *" : ""}`;
+    }, [projectName, projectDirty]);
     // 撤销/重做可用性。移动端没有菜单栏，按钮的置灰状态是**唯一**的可用性提示 ——
     // 桌面还能靠菜单项灰掉来表达，移动端只能靠这两枚按钮。
     const historyUndoDepth = useAppSelector(selectHistoryUndoDepth);
     const historyRedoDepth = useAppSelector(selectHistoryRedoDepth);
     const status = useAppSelector(selectStatus);
+    const error = useAppSelector(selectError);
+    // Discrete status updates are the existing user-visible outcome channel; mirror
+    // them once into the single polite live region. The initial value is not news.
+    const lastAnnouncedStatusRef = useRef<string | null>(null);
+    useEffect(() => {
+        if (lastAnnouncedStatusRef.current === null) {
+            lastAnnouncedStatusRef.current = status;
+            return;
+        }
+        if (status && status !== lastAnnouncedStatusRef.current) {
+            lastAnnouncedStatusRef.current = status;
+            announce(status);
+        }
+    }, [status]);
+    useEffect(() => {
+        if (error) announceError(tVars("a11y_announce_assertive", {}) + ": " + error);
+    }, [error, tVars]);
     // 注意（订阅纪律）：
     // - playbackPositionSec 以 ~30Hz 持续变化，不能订阅 —— 需要它的地方（录音
     //   自动停止）在回调内经 store.getState() 同步读取最新值。

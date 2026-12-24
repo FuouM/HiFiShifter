@@ -28,6 +28,8 @@ mod actor;
 mod analysis;
 mod host;
 mod import;
+pub(crate) mod mcp_edit;
+pub(crate) mod mcp_render;
 mod params;
 mod publish;
 mod render;
@@ -180,6 +182,29 @@ impl UiSink {
         }
     }
 }
+/// Reply handle for an external (non-view) request submitted through
+/// [`EditorSession::submit_external`]. Dropping it marks the sink closed so a
+/// late reply is discarded instead of blocking a disconnected caller.
+pub struct ExternalReply {
+    receiver: mpsc::Receiver<Value>,
+    closed: Arc<AtomicBool>,
+}
+
+impl ExternalReply {
+    pub fn recv_timeout(&self, timeout: Duration) -> Result<Value, mpsc::RecvTimeoutError> {
+        self.receiver.recv_timeout(timeout)
+    }
+    pub fn try_recv(&self) -> Result<Value, mpsc::TryRecvError> {
+        self.receiver.try_recv()
+    }
+}
+
+impl Drop for ExternalReply {
+    fn drop(&mut self) {
+        self.closed.store(true, Ordering::Release);
+    }
+}
+
 pub struct UiRequest {
     pub id: u64,
     pub command: String,
@@ -666,6 +691,11 @@ pub struct EditorSession {
     // Settings are not here: they belong to the user, and live in the process-wide
     // `crate::settings_store` (shared with the standalone app).
     loaded: Mutex<Loaded>,
+    /// Process-local monotonic identity for this editor session.
+    ///
+    /// It is used only for MCP target identity / revisions and is never
+    /// persisted: closing and reopening a session always yields a new serial.
+    pub(super) session_serial: u64,
     pub(crate) namespace: String,
     pub(super) browser_roots: Mutex<Vec<PathBuf>>,
     // Clipboard MIDI payloads (Standard MIDI File), fetched by GUID; see kernel
@@ -760,6 +790,15 @@ pub struct EditorSession {
     /// Full diagnostic of that error: log and tooltip only, never the status-bar main line.
     render_error_detail: Mutex<Option<String>>,
     render_requested: AtomicBool,
+    /// Monotonic sequence for audio render requests. A request can arrive
+    /// while a render is already in flight; the actor compares this counter
+    /// with the request it acknowledged so a completed render cannot clear
+    /// a newer request (or start an unrequested redundant render).
+    render_request_seq: AtomicU64,
+    /// Counts render tasks actually installed by the actor (tests pin that one
+    /// edit produces exactly one automatic render, not a stale follow-up).
+    #[cfg(any(test, feature = "test-support"))]
+    render_starts: AtomicU64,
     /// Cumulative `rearm_render` calls (diagnostic / regression reading; `render_requested`
     /// is cleared too quickly for other threads to observe).
     #[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
@@ -955,7 +994,7 @@ impl ParamHost for EditorSession {
             self.note_authority_step();
             self.refresh_display_from_document();
             self.mark_dirty();
-            self.render_requested.store(true, Ordering::Release);
+            self.request_render();
             self.publish_timeline_derived();
             // Record after the refresh: the fingerprint reads the derived arrays rebuilt above.
             if is_pitch_curve_param(param) {
@@ -997,7 +1036,7 @@ impl ParamHost for EditorSession {
             self.note_authority_step();
             self.refresh_display_from_document();
             self.mark_dirty();
-            self.render_requested.store(true, Ordering::Release);
+            self.request_render();
             self.publish_timeline_derived();
             if is_pitch_curve_param(param) {
                 self.note_pitch_edit(track_id, start_frame, frame_count);
@@ -1047,7 +1086,7 @@ impl ParamHost for EditorSession {
         // Capture: no host to write back to; parameters are the authority on this timeline.
         // Only a re-render needs scheduling.
         if self.is_capture() {
-            self.render_requested.store(true, Ordering::Release);
+            self.request_render();
             return;
         }
         // Rebase + replay: a `Conflict` from the commit gate is rebasable, so replay the user's
@@ -1060,7 +1099,7 @@ impl ParamHost for EditorSession {
                 Ok(()) => {
                     *self.error.lock_or_recover() = None;
                     // A successful commit must re-synthesize, or the sound stays stale.
-                    self.render_requested.store(true, Ordering::Release);
+                    self.request_render();
                     break;
                 }
                 Err(error) => {

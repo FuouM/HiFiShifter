@@ -655,6 +655,7 @@ export const WaveformSurface = React.memo(function WaveformSurface(props: Wavefo
             data-waveform-renderer={rendererKind}
         >
             <canvas
+                aria-hidden="true"
                 ref={webglCanvasRef}
                 style={{
                     position: "absolute",
@@ -663,6 +664,7 @@ export const WaveformSurface = React.memo(function WaveformSurface(props: Wavefo
                 }}
             />
             <canvas
+                aria-hidden="true"
                 ref={fallbackCanvasRef}
                 style={{
                     position: "absolute",

@@ -301,15 +301,17 @@ export function AppIconButton({
             )}
             {...rest}
         >
-            {menuCaret ? (
-                // 图标居中，三角贴在右下角（落在按钮自身的留白里，不改变图标本体的包围盒）。
-                <span className="app-icon-button__caret-host">
-                    {withIconSize(icon, size)}
-                    <MenuCaret />
-                </span>
-            ) : (
-                withIconSize(icon, size)
-            )}
+            <span aria-hidden="true" className="contents">
+                {menuCaret ? (
+                    // 图标居中，三角贴在右下角（落在按钮自身的留白里，不改变图标本体的包围盒）。
+                    <span className="app-icon-button__caret-host">
+                        {withIconSize(icon, size)}
+                        <MenuCaret />
+                    </span>
+                ) : (
+                    withIconSize(icon, size)
+                )}
+            </span>
         </button>
     );
 }

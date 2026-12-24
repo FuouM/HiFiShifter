@@ -114,17 +114,15 @@ fn merge_region_lists(a: Vec<(f64, f64)>, b: Vec<(f64, f64)>) -> Vec<(f64, f64)>
     merged
 }
 
-/// Runs silence analysis on a batch of Clips (lock-free, no state change).
-fn analyze_clips(
-    state: &State<'_, AppState>,
+/// Silence analysis on a timeline snapshot (lock-free, no state change); shared by the MCP draft
+/// and the GUI.
+pub(crate) fn analyze_clips_for_timeline(
+    timeline: &TimelineState,
     clip_ids: &[String],
     options: &SilenceDetectOptionsPayload,
 ) -> Vec<ClipSilenceReportPayload> {
     let opts = detect_options(options);
-    let metas = {
-        let tl = state.timeline.lock_or_recover();
-        snapshot_clips(&tl, clip_ids, options.sync_all_takes)
-    };
+    let metas = snapshot_clips(timeline, clip_ids, options.sync_all_takes);
     let mut reports = Vec::with_capacity(clip_ids.len());
     let mut reported = HashSet::new();
     for meta in &metas {
@@ -228,6 +226,15 @@ fn analyze_clips(
         }
     }
     reports
+}
+
+fn analyze_clips(
+    state: &State<'_, AppState>,
+    clip_ids: &[String],
+    options: &SilenceDetectOptionsPayload,
+) -> Vec<ClipSilenceReportPayload> {
+    let timeline = state.timeline.lock_or_recover().clone();
+    analyze_clips_for_timeline(&timeline, clip_ids, options)
 }
 
 /// Silence detection (dry run): returns a silent-interval report per Clip, changes no state.

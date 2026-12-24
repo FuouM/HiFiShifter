@@ -1823,9 +1823,17 @@ impl DocumentSession {
             return Err(crate::editor::errors::DOCUMENT_CLOSED.error());
         }
         // The document may close during init: later commands return `DOCUMENT_CLOSED`.
-        self.editor
+        let first = self.editor.get().is_none();
+        let session = self
+            .editor
             .get_or_init(|| crate::editor::session::EditorSession::new(self))
-            .clone()
+            .clone();
+        if first {
+            // A new live target exists: refresh the Hub discovery lease now
+            // instead of waiting for the 15 s heartbeat.
+            crate::mcp::hub::notify_targets_changed();
+        }
+        session
     }
     pub(crate) fn editor_initialized(&self) -> bool {
         self.editor
@@ -4781,8 +4789,9 @@ impl DocumentSession {
             self.scope_revision.fetch_add(1, Ordering::AcqRel);
         }
         // Release the interleaved views with the document (whole-source copies, hundreds of MB of
-        // the process budget).
-        self.interleaved.prune(&HashSet::new());
+        // the process budget). Marking the cache closed also prevents a render that already
+        // passed its cancellation check from inserting a fresh window after this clear.
+        self.interleaved.close();
         // Do not join while holding the transaction (the actor may be finishing a short one);
         // stop all editing/analysis first, then clear the host graph.
         self.host_undo.close();

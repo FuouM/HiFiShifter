@@ -39,7 +39,7 @@ impl EditorSession {
                 .timeline
                 .lock_or_recover_ranked(sync::LockRank::Timeline) = candidate;
             self.mark_dirty();
-            self.render_requested.store(true, Ordering::Release);
+            self.request_render();
             self.schedule_analysis();
             self.notify_timeline();
             return Ok(());
@@ -91,7 +91,7 @@ impl EditorSession {
             loaded.view = Some(view);
         }
         self.mark_dirty();
-        self.render_requested.store(true, Ordering::Release);
+        self.request_render();
         self.schedule_analysis();
         self.notify_timeline();
         Ok(())

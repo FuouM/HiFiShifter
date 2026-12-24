@@ -154,6 +154,8 @@ fn run(state: &AppState, tl: &mut TimelineState, _names: &Names, op: &Value) -> 
             path(&op["path"]),
             op["place"].as_bool(),
             op["tempo"].as_bool(),
+            hifishifter_kernel::state::HistorySource::Human,
+            None,
             &|_, _| {},
         )),
         other => panic!("unknown op {other}"),

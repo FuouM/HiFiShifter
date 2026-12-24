@@ -42,6 +42,7 @@ import { KernelUnavailableNotice } from "./timeline/kernel/KernelUnavailableNoti
 import type { TimelineKernelHost } from "./timeline/kernel/host/timelineKernelHost";
 import { TimelineDisplaySettingsDialog } from "./TimelineDisplaySettingsDialog";
 import { resolveTimelineScrollRange } from "./timeline/runtime/timelineScrollRange";
+import { useClipContextMenuEvent } from "./timeline/hooks/useClipContextMenuEvent";
 import { useTimelineState } from "./timeline/hooks/useTimelineState";
 import { useTimelineKernelSeekDrag } from "./timeline/hooks/useTimelineKernelSeekDrag";
 import { useTimelineKernelTrim } from "./timeline/hooks/useTimelineKernelTrim";
@@ -92,8 +93,7 @@ import { useMidiTakeNoteHydration } from "./pianoRoll/panel/useMidiTakeNoteHydra
 
 export const TimelinePanel: React.FC = () => {
     const { t, tf, tVars } = useI18n();
-    // 轨道头宽度是**布局状态**的一部分（用户调过的尺寸必须随布局持久化），
-    // 取代了原先写死的 `w-64`。
+    // The track header width is layout state: a user-resized width persists with the layout.
     const trackHeaderWidthPx = useAppSelector(
         (state) => state.dock.layout.gutters.timelineTrackHeaderPx,
     );
@@ -400,9 +400,9 @@ export const TimelinePanel: React.FC = () => {
         [],
     );
 
-    // 角标行内编辑提交：按字段路由到速率（自动调整时长）/增益提交。
-    // 传给 React.memo 化的 TrackList / TrackLane 的回调必须引用稳定，
-    // 否则每次 TimelinePanel 渲染（播放头提交值、滚动、修饰键）都会击穿 memo。
+    useClipContextMenuEvent(setContextMenu);
+
+    // Callbacks passed to the memoized TrackList / TrackLane must stay referentially stable.
     const handleToggleGroupDisabled = React.useCallback(
         (groupId: string) => {
             toggleGroupDisabled(groupId);

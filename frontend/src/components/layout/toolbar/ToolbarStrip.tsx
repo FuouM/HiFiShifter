@@ -57,6 +57,8 @@ export function ToolbarStrip({ variant }: ToolbarStripProps) {
 
     return (
         <Flex
+            role="toolbar"
+            aria-label={model.t("a11y_toolbar")}
             align="center"
             gap="3"
             // 【为什么是 flex-wrap 而不是横向滚动】滚动条会吃掉横条的高度（26/32px 里

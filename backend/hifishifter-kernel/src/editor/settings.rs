@@ -20,6 +20,8 @@ pub const DEEP_MERGE_KEYS: &[&str] = &[
     "pluginMusicalContext",
     "search",
     "penInput",
+    // Agent MCP 的持久化首选项也是嵌套对象；用户只改其中一个开关时不得抹掉其余字段。
+    "mcp",
 ];
 
 /// Keeps the original app's one-level deep-merge semantics; touches no device, file path or

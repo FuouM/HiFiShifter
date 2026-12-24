@@ -17,7 +17,7 @@
 use base64::Engine as _;
 use hifishifter_kernel::config::{
     AutoBackupSettings, ChannelImportPolicy, ExportSettings, FileBrowserViewSettings,
-    FolderImportSettings, MidiEditorSettings, RecordingSettings, RenderCacheSettings,
+    FolderImportSettings, McpSettings, MidiEditorSettings, RecordingSettings, RenderCacheSettings,
     SearchSettings, SilenceDetectSettings, TimelineSnapSettings, UiSettings,
 };
 use hifishifter_kernel::midi_take::{MidiPreviewSettings, MidiTakeData, PitchSourceOptions};
@@ -274,6 +274,7 @@ fn defaults() -> Value {
         "FileBrowserViewSettings":
             serde_json::to_string(&FileBrowserViewSettings::default()).unwrap(),
         "FolderImportSettings": serde_json::to_string(&FolderImportSettings::default()).unwrap(),
+        "McpSettings": serde_json::to_string(&McpSettings::default()).unwrap(),
         "MidiEditorSettings": serde_json::to_string(&MidiEditorSettings::default()).unwrap(),
         "PluginMusicalContext": serde_json::to_string(&PluginMusicalContext::default()).unwrap(),
         "RecordingSettings": serde_json::to_string(&RecordingSettings::default()).unwrap(),

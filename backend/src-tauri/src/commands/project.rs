@@ -985,7 +985,7 @@ fn switch_safety_invalidate_clip_caches(clip_id: &str) {
     hifishifter_kernel::formant_cache::invalidate_formant_cache_for_clip(clip_id);
 }
 
-pub(super) fn new_project(
+pub(crate) fn new_project(
     state: State<'_, AppState>,
     window: Window,
 ) -> models::TimelineStatePayload {
@@ -1060,7 +1060,7 @@ pub(super) fn open_project_dialog(app: &tauri::AppHandle) -> serde_json::Value {
     }
 }
 
-pub(super) fn open_project(
+pub(crate) fn open_project(
     state: State<'_, AppState>,
     window: Window,
     project_path: String,
@@ -1261,7 +1261,7 @@ pub(super) fn open_project(
     }
 }
 
-pub(super) fn save_project(
+pub(crate) fn save_project(
     app: &tauri::AppHandle,
     state: State<'_, AppState>,
     window: Window,
@@ -1546,7 +1546,7 @@ fn detect_save_target_version_conflict(path: &Path) -> Option<u32> {
 /// Saves to the given path. If the target is an existing HiFiShifter project of a different
 /// version, returns a version-conflict signal instead of overwriting so the frontend can ask
 /// for confirmation (force=true means confirmed).
-pub(super) fn save_project_to_path(
+pub(crate) fn save_project_to_path(
     state: State<'_, AppState>,
     window: Window,
     project_path: String,

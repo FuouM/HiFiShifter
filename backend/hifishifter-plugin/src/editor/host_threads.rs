@@ -102,6 +102,25 @@ pub(crate) fn on_ara_model(
     })
 }
 
+/// Send one playback request to the ARA model thread and report whether it is
+/// merely queued. Shared by the GUI transport controls and the MCP Hub.
+pub(crate) fn request_host_playback(
+    endpoint: &crate::render::document::PlaybackEndpoint,
+    request: PlaybackRequest,
+) -> Result<bool, String> {
+    match on_ara_model(
+        endpoint.supersession.clone(),
+        endpoint.thread,
+        endpoint.handle.clone(),
+        request,
+    ) {
+        Ok(Ok(())) => Ok(false),
+        Ok(Err(reason)) => Err(reason),
+        Err(ModelThreadError::Queued) => Ok(true),
+        Err(error) => Err(error.message()),
+    }
+}
+
 /// Runs `job` on the target thread: inline there, otherwise queued with a bounded wait.
 fn deliver<R: Send + 'static>(
     target: ThreadId,

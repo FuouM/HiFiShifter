@@ -28,6 +28,9 @@ bash scripts/checks/run-frontend-gates.sh
 pwsh scripts/checks/run-rust-gates.ps1
 ```
 
+> **Python on Windows:** the commands above use `python3` (the macOS/Linux name). On Windows
+> use `python` or the `py -3` launcher instead; the gate scripts are stdlib-only Python 3.
+
 ---
 
 ## 2. Backend Workspace Map (`backend/Cargo.toml`)
@@ -45,6 +48,9 @@ pwsh scripts/checks/run-rust-gates.ps1
 | `hifishifter-host-link` | `hifishifter-host-link` | Lock-free two-file workspace handoff (`manifest.hfslink` + `edits.hfsedit` + sample-hashed float WAVs). |
 | `hifishifter-clipboard` | `hifishifter-clipboard` | Native OS + REAPER / VocalShifter / MIDI clipboard codecs. |
 | `hifishifter-mcp` | `hifishifter-mcp` | Streamable HTTP (`rmcp`) + `stdio` proxy, instance discovery, and typed `EditorRequest` schemas (`docs/schemas/`). |
+| `hifishifter-mcp-contract` | `hifishifter-mcp-contract` | Typed MCP contract, guide and normalization helpers; no transport or runtime. |
+| `hifishifter-mcp-edit` | `hifishifter-mcp-edit` | Pure `hfs_edit` planner shared by the App and the plug-in Hub. Kernel with no features, so `vslib` cannot leak into CLAP. |
+| `hfs-mcp-bridge` | `hfs-mcp-bridge` | Tiny stdio-to-HTTP bridge binary shipped with the plug-ins. |
 | `hifishifter-dsp-wasm` | `hifishifter-dsp-wasm` | The kernel's DSP as a `wasm32-wasip1` module with a plain C ABI, for the TypeScript backend (`docs/plans/2026-12-20-ts-port.md`). Kernel with no default features (no ONNX, no SoundTouch DLL). Build: `scripts/wasm/build-dsp-wasm.sh`; check: `node scripts/wasm/smoke-dsp-wasm.mjs`. |
 
 *(Separate out-of-workspace crate: `backend/hfs-gui` — standalone GUI helper process for Linux/Unix plugin embedding; remember to format its `Cargo.toml` when editing it.)*
@@ -84,4 +90,5 @@ pwsh scripts/checks/run-rust-gates.ps1
 - Plugin internals: [`backend/hifishifter-plugin/AGENTS.md`](backend/hifishifter-plugin/AGENTS.md)
 - Frontend & render kernels: [`frontend/AGENTS.md`](frontend/AGENTS.md)
 - App MCP: [`docs/mcp.md`](docs/mcp.md)
+- MCP / Agent 文档治理与语言策略: [`docs/documentation-governance.md`](docs/documentation-governance.md)
 - Domain skills in `.github/skills/`: `hfs-ipc-command-wiring`, `hfs-coordinate-axes`, `hfs-plugin-ffi-safety`.

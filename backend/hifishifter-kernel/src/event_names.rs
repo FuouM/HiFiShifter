@@ -34,9 +34,15 @@ pub const HS_LOG_SETTINGS_CHANGED: &str = "hs:log-settings-changed";
 pub const IMPORT_READY: &str = "import_ready";
 /// Emitted by: plugin.
 pub const IMPORT_STALLED: &str = "import_stalled";
+/// Emitted by: app, plugin.
+pub const MCP_ACTIVITY_CHANGED: &str = "mcp_activity_changed";
+/// Emitted by: app, plugin.
+pub const MCP_AGENT_EDIT_APPLIED: &str = "mcp_agent_edit_applied";
 /// Emitted by: app.
 pub const MCP_PROJECT_CHANGED: &str = "mcp_project_changed";
-/// Emitted by: app.
+/// Emitted by: app, plugin.
+pub const MCP_STATUS_CHANGED: &str = "mcp_status_changed";
+/// Emitted by: app, plugin.
 pub const MCP_VIEW_REQUEST: &str = "mcp_view_request";
 /// Emitted by: plugin (macOS, Linux).
 pub const NATIVE_DROP: &str = "native_drop";
@@ -81,7 +87,10 @@ pub const ALL: &[&str] = &[
     HS_LOG_SETTINGS_CHANGED,
     IMPORT_READY,
     IMPORT_STALLED,
+    MCP_ACTIVITY_CHANGED,
+    MCP_AGENT_EDIT_APPLIED,
     MCP_PROJECT_CHANGED,
+    MCP_STATUS_CHANGED,
     MCP_VIEW_REQUEST,
     NATIVE_DROP,
     PARAM_BLOCK_VIEW_UPDATED,

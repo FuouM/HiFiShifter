@@ -283,6 +283,7 @@ export const DEEP_MERGE_KEYS = [
     "pluginMusicalContext",
     "search",
     "penInput",
+    "mcp",
 ];
 
 type JsonObject = Record<string, unknown>;

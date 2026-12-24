@@ -102,7 +102,7 @@ impl EditorSession {
                 self.refresh_display_from_document();
                 self.mark_dirty();
             }
-            self.render_requested.store(true, Ordering::Release);
+            self.request_render();
             self.notify_timeline();
         }
         self.note_authority_step();
@@ -173,6 +173,21 @@ impl EditorSession {
     /// Undo point with an operation name. Inside a group (`begin_undo_group`) a write only
     /// updates that gesture's snapshot; without a group an autocommit gesture starts here.
     pub(in crate::editor) fn checkpoint_authority_step_as(&self, op: &str) {
+        self.checkpoint_authority_step_with_source(
+            op,
+            hifishifter_kernel::state::HistorySource::Human,
+            None,
+        );
+    }
+
+    /// Like checkpoint_authority_step_as but records who produced the
+    /// local-history step (Agent edits can then be safely undone by MCP).
+    pub(in crate::editor) fn checkpoint_authority_step_with_source(
+        &self,
+        op: &str,
+        source: hifishifter_kernel::state::HistorySource,
+        detail_label: Option<String>,
+    ) {
         if self.gesture_open() {
             return;
         }
@@ -185,7 +200,7 @@ impl EditorSession {
         let local_position = if self.host_history_enabled() {
             None
         } else {
-            self.local_authority_checkpoint(op, &authority)
+            self.local_authority_checkpoint_with_source(op, &authority, source, detail_label)
         };
         document
             .param_history
@@ -200,6 +215,21 @@ impl EditorSession {
         op: &str,
         authority: &Arc<crate::state_channel::EditState>,
     ) -> Option<usize> {
+        self.local_authority_checkpoint_with_source(
+            op,
+            authority,
+            hifishifter_kernel::state::HistorySource::Human,
+            None,
+        )
+    }
+
+    fn local_authority_checkpoint_with_source(
+        &self,
+        op: &str,
+        authority: &Arc<crate::state_channel::EditState>,
+        source: hifishifter_kernel::state::HistorySource,
+        detail_label: Option<String>,
+    ) -> Option<usize> {
         let document = self.document()?;
         let timeline = self
             .timeline
@@ -207,7 +237,14 @@ impl EditorSession {
             .clone();
         let mut history = self.history.lock_or_recover();
         let previous = history.position;
-        let evicted = history::checkpoint(&mut history, &timeline, op.to_string(), || None);
+        let evicted = history::checkpoint_with_source(
+            &mut history,
+            &timeline,
+            op.to_string(),
+            source,
+            detail_label,
+            || None,
+        );
         let next = history.position;
         drop(history);
         let mut steps = document.param_history.lock_or_recover();
@@ -296,7 +333,7 @@ impl EditorSession {
                 );
                 self.refresh_display_from_document();
                 if curve_changed {
-                    self.render_requested.store(true, Ordering::Release);
+                    self.request_render();
                 } else {
                     self.mark_metadata_dirty();
                 }

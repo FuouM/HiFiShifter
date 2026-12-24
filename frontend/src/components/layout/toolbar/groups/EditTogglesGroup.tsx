@@ -34,7 +34,6 @@ export function EditTogglesGroup({ model }: { model: ToolbarStripModel }) {
                 // 激活时用主题强调色（旧写法不带 color，Radix 回落强调色）
                 emphasis="accent"
                 tooltip={tf("auto_crossfade")}
-                tabIndex={-1}
                 onClick={() => {
                     dispatch(toggleAutoCrossfade());
                     void dispatch(persistUiSettings());
@@ -72,7 +71,6 @@ export function EditTogglesGroup({ model }: { model: ToolbarStripModel }) {
                 // 激活时用主题强调色（旧写法不带 color，Radix 回落强调色）
                 emphasis="accent"
                 tooltip={tf("split_transition_tooltip")}
-                tabIndex={-1}
                 onClick={() => {
                     dispatch(toggleSplitTransition());
                     void dispatch(persistUiSettings());
@@ -107,7 +105,6 @@ export function EditTogglesGroup({ model }: { model: ToolbarStripModel }) {
                         ? ` · ${tf("common_snap")}: ${tf("snap_toggle_inverted")}`
                         : ""
                 }`}
-                tabIndex={-1}
                 onClick={() => {
                     dispatch(toggleSnap());
                     void dispatch(persistUiSettings());

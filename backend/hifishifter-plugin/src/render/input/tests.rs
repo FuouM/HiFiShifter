@@ -1104,6 +1104,7 @@ fn exporting_a_range_writes_the_same_audio_the_playback_path_produces() {
             sample_rate: 44_100,
             cancel: &cancel,
             progress: None,
+            apply_pitch_edit: true,
         })
         .unwrap();
     assert!(
@@ -1124,6 +1125,7 @@ fn exporting_a_range_writes_the_same_audio_the_playback_path_produces() {
             sample_rate: 44_100,
             cancel,
             progress: None,
+            apply_pitch_edit: true,
         })
         .unwrap();
     assert!(summary.bytes_written > 0, "必须真的写出数据");

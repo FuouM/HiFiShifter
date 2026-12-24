@@ -703,3 +703,65 @@ fn a_batch_of_52_clips_freezes_one_request_per_clip() {
         "every clip must have its own in-flight record"
     );
 }
+
+/// 一次编辑只应安装一轮自动渲染。旧逻辑在渲染在途时按 `render_requested`
+/// 反复延后 deadline，完成后这个无主 deadline 又会启动一轮没有请求的重复渲染。
+#[test]
+fn one_edit_starts_exactly_one_automatic_render() {
+    let (model, owner, _identity) = fixture();
+    let editor = owner.editor_session().unwrap();
+    wait_for_source_files(&editor);
+    let settle_deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if !editor.state()["pending"].as_bool().unwrap()
+            && editor.render_task.lock_or_recover().is_none()
+        {
+            break;
+        }
+        assert!(Instant::now() < settle_deadline, "{:?}", editor.state());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let track_id = editor
+        .timeline
+        .lock_or_recover_ranked(hifishifter_plugin_core::sync::LockRank::Timeline)
+        .tracks[0]
+        .id
+        .clone();
+    let (reply, rx) = mpsc::channel();
+    let (events, _) = mpsc::sync_channel(128);
+    let sink = UiSink {
+        view_id: "one-render-per-edit".into(),
+        reply,
+        events,
+        closed: Arc::new(AtomicBool::new(false)),
+    };
+    let starts_before = editor.render_starts.load(Ordering::Acquire);
+    call(
+        &editor,
+        &sink,
+        &rx,
+        1,
+        "set_track_state",
+        json!({"trackId": track_id, "volume": 0.5}),
+    );
+    let generation = editor.generation.load(Ordering::Acquire);
+    let applied_deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if editor.applied.load(Ordering::Acquire) == generation
+            && !editor.state()["pending"].as_bool().unwrap()
+        {
+            break;
+        }
+        assert!(Instant::now() < applied_deadline, "{:?}", editor.state());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // 旧 deadline 约 50 ms 后就会点火；等足并直接数任务安装次数，
+    // 免得重复渲染在 `rendering` 可见阈值之前以 `pending=false` 藏身。
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(
+        editor.render_starts.load(Ordering::Acquire) - starts_before,
+        1,
+        "一次编辑必须只安装一轮自动渲染"
+    );
+    model.session().close();
+}

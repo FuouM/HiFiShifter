@@ -4,6 +4,7 @@ mod auto_backup;
 mod channel_import;
 mod export;
 mod file_browser;
+mod mcp;
 mod midi_editor;
 mod recording;
 mod render_cache;
@@ -17,6 +18,7 @@ pub use channel_import::{
 };
 pub use export::ExportSettings;
 pub use file_browser::{FileBrowserViewSettings, FolderImportSettings};
+pub use mcp::{McpPermissionSettings, McpSettings};
 pub use midi_editor::MidiEditorSettings;
 pub use recording::RecordingSettings;
 pub use render_cache::{RenderCacheSettings, RENDER_CACHE_POLICY_VERSION};

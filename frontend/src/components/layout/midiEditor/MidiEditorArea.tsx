@@ -18,9 +18,7 @@
  * 因此网格注册在 `viewportApi.bus` 上：内核每帧 `notify` 一次，总线同步提交投影，
  * 网格与标尺在同一帧、按同一份偏移重画 —— 与参数编辑器同一条命令式路径。
  *
- * # 播放头为什么是独立的一层
- *
- * 见 MidiPlayheadOverlay 的头注：时间驱动的重绘不应带着整块音符画布一起跑。
+ * # 播放头为什么是独立的一层：见 MidiPlayheadOverlay 的头注：时间驱动的重绘不应带着整块音符画布一起跑。
  */
 import React from "react";
 import { Flex, Box } from "@radix-ui/themes";
@@ -47,6 +45,7 @@ import { MidiTakeLengthHandle } from "./MidiTakeLengthHandle";
 import { MidiPlayWindowBand } from "./MidiPlayWindowBand";
 import { MidiPlayheadDriver } from "./MidiPlayheadDriver";
 import type { MidiLanesModel, MidiRollModel } from "./midiModelTypes";
+import { MidiA11yLayer } from "./a11y/MidiA11yLayer";
 
 export function MidiEditorArea({
     roll,
@@ -280,6 +279,7 @@ export function MidiEditorArea({
              */
             data-hs-midi-lane-budget={laneBudgetOk ? "ok" : "over"}
         >
+            <MidiA11yLayer roll={roll} />
             {/*
              * 上半：两列。
              *

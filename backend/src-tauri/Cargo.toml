@@ -61,7 +61,9 @@ hifishifter-kernel = { workspace = true, features = ["soundtouch"] }
 hifishifter-host-link.workspace = true
 hifishifter-clipboard.workspace = true
 hifishifter-mcp.workspace = true
+hifishifter-mcp-edit.workspace = true
 tokio-util.workspace = true
+tokio = { version = "1", features = ["time", "sync", "macros", "rt-multi-thread"] }
 tempfile = "3"
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
@@ -79,6 +81,7 @@ symphonia.workspace = true
 symphonia-adapter-fdk-aac.workspace = true
 symphonia-adapter-libopus.workspace = true
 blake3.workspace = true
+sha2.workspace = true
 encoding_rs.workspace = true
 # 搜索的 CJK 转写（见 src/search/）。三个都是纯数据/纯算法库，无 C 依赖、不参与启动路径：
 #   pinyin               汉字→拼音（含多音字）；关掉 with_tone 系列只保留无声调形态
