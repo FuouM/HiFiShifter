@@ -10,7 +10,7 @@ import type { Transport } from "./ipc/transport";
 import { mockTransport } from "./ipc/transport.mock";
 import { pluginTransport } from "./ipc/transport.plugin";
 import { tauriTransport } from "./ipc/transport.tauri";
-import { tsBackendTransport } from "./ipc/transport.tsBackend";
+import { installedTsBackend, tsBackendTransport } from "./ipc/transport.tsBackend";
 
 export {
     BackendInvokeError,
@@ -28,6 +28,15 @@ export { buildTauriArgs, type BuildArgsResult, type CommandName } from "./ipc/re
  */
 export function activeTransport(): Transport | null {
     return pluginTransport() ?? tsBackendTransport() ?? tauriTransport() ?? mockTransport();
+}
+
+/**
+ * Whether the active backend answers `method` at all. Only the TS backend leaves commands out
+ * (not ported yet, or out of its scope like MCP); UI whose commands are missing can hide itself.
+ */
+export function backendHandles(method: CommandName): boolean {
+    const transport = activeTransport();
+    return transport?.mode !== "ts" || installedTsBackend()!.handles(method);
 }
 
 /**
