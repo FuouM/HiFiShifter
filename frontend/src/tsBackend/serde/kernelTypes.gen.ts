@@ -245,6 +245,16 @@ export interface CustomScale {
     notes: Array<number>;
 }
 
+/** `encode/mod.rs` */
+export interface OutputSpec {
+    format: OutputFormat;
+    channel_mode: ChannelMode;
+    dither: DitherMode;
+    wav: WavEncodeOptions;
+    mp3: Mp3EncodeOptions;
+    flac: FlacEncodeOptions;
+}
+
 /** `notebook_assets.rs` */
 export interface NotebookAsset {
     kind: NotebookAssetKind;
@@ -705,6 +715,39 @@ export interface TempoScalePayload {
     notes: Array<number> | null;
 }
 
+/** `encode/mod.rs` */
+export type OutputFormat =
+    | "Wav"
+    | "Mp3"
+    | "Flac";
+
+/** `encode/mod.rs` */
+export type ChannelMode =
+    | "Stereo"
+    | "Mono";
+
+/** `encode/mod.rs` */
+export type DitherMode =
+    | "None"
+    | "Tpdf";
+
+/** `encode/mod.rs` */
+export interface WavEncodeOptions {
+    bit_depth: WavBitDepth;
+}
+
+/** `encode/mod.rs` */
+export interface Mp3EncodeOptions {
+    mode: Mp3BitrateMode;
+    tags: Mp3Tags;
+}
+
+/** `encode/mod.rs` */
+export interface FlacEncodeOptions {
+    bit_depth: FlacBitDepth;
+    compression_level: number;
+}
+
 /** `notebook_assets.rs` */
 export type NotebookAssetKind =
     | "Image"
@@ -1139,6 +1182,22 @@ export type MidiExpressionKind =
 export type MidiFlattenMode =
     | "Highest"
     | "Lowest";
+
+/** `encode/mod.rs` */
+export type WavBitDepth =
+    | "I16"
+    | "I24"
+    | "F32";
+
+/** `encode/mod.rs` */
+export type Mp3BitrateMode =
+    | { variant: "Cbr"; bitrate_kbps: number }
+    | { variant: "Vbr"; quality_index: number };
+
+/** `encode/mod.rs` */
+export type FlacBitDepth =
+    | "I16"
+    | "I24";
 
 /** `state/model/kinds.rs` */
 export type PitchAnalysisAlgo =

@@ -2,23 +2,44 @@
 
 use super::options::{mixdown_cancelled, MixdownOptions, MixdownResult, ProgressCallback};
 use super::progress::{report_shared, ProgressThrottle, MIX_PHASE_END};
-use super::render_mixdown_interleaved;
+use super::{render_mixdown_internal, MixdownPcm};
 use crate::encode::{create_encoder, ChannelMode, EncodeError};
 use crate::error_code::ErrorCode;
 use crate::state::TimelineState;
 use crate::util::numeric::clamp11;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 /// Renders the timeline and writes it in the format of `opts.output` (WAV / MP3 / FLAC).
 ///
-/// After `render_mixdown_interleaved` yields interleaved f32, an optional Mono downmix runs and
+/// After the mix yields interleaved f32, an optional Mono downmix runs and
 /// the matching `crate::encode` encoder quantizes, encodes and writes. On cancel the partial
 /// file is deleted and `export_cancelled` is returned.
 pub fn render_mixdown_to_file(
     timeline: &TimelineState,
     output_path: &Path,
     opts: MixdownOptions,
+) -> Result<MixdownResult, String> {
+    render_to_file(timeline, output_path, opts, None)
+}
+
+/// [`render_mixdown_to_file`] over host PCM, with the source rules of
+/// [`super::render_mixdown_with_pcm`].
+pub fn render_mixdown_to_file_with_pcm(
+    timeline: &TimelineState,
+    output_path: &Path,
+    opts: MixdownOptions,
+    sources: &HashMap<String, MixdownPcm>,
+) -> Result<MixdownResult, String> {
+    render_to_file(timeline, output_path, opts, Some(sources))
+}
+
+fn render_to_file(
+    timeline: &TimelineState,
+    output_path: &Path,
+    opts: MixdownOptions,
+    sources: Option<&HashMap<String, MixdownPcm>>,
 ) -> Result<MixdownResult, String> {
     if mixdown_cancelled(&opts) {
         return Err(ErrorCode::ExportCancelled.code().to_string());
@@ -43,7 +64,7 @@ pub fn render_mixdown_to_file(
     }));
 
     let (out_rate, out_channels, duration_sec, mix) =
-        render_mixdown_interleaved(timeline, mix_opts)?;
+        render_mixdown_internal(timeline, mix_opts, sources)?;
 
     if mixdown_cancelled(&opts) {
         return Err(ErrorCode::ExportCancelled.code().to_string());

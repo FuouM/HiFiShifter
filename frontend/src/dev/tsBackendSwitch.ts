@@ -2,9 +2,9 @@
  * Dev switch for the TypeScript backend port (`src/tsBackend`): with `?tsbackend=1` in the
  * URL the app talks to the port instead of Tauri, so the port can be tried in a plain browser.
  * Files live in memory for the page's lifetime (`/config` for settings, `/docs` for
- * documents, `/tmp` for baked audio). Glue renders on the DSP Worker. Commands not ported yet
- * (playback, export and analysis: stage F) fail with "not ported yet", as the transport
- * reports them.
+ * documents, `/data` for imported media, `/tmp` for baked audio). Glue and audio export render on
+ * the DSP Worker. Commands not ported yet (playback and analysis: stage F) fail with "not ported
+ * yet", as the transport reports them.
  */
 
 import { installTsBackend } from "../services/ipc/transport.tsBackend";
@@ -27,6 +27,8 @@ export function installDevTsBackend(): TsBackendHandle {
         fs,
         configDir: "/config",
         documentsDir: "/docs",
+        localDataDir: "/data",
+        tempDir: "/tmp",
         nowMs: () => Date.now(),
         ...createDspHost({
             fs,

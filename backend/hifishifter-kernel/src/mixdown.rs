@@ -17,7 +17,7 @@ mod segment;
 mod source;
 
 use crate::error_code::ErrorCode;
-pub use file_output::render_mixdown_to_file;
+pub use file_output::{render_mixdown_to_file, render_mixdown_to_file_with_pcm};
 pub use options::{MixdownCacheStats, MixdownOptions, MixdownResult, ProgressCallback};
 pub use resample::{
     build_loop_tiled_segment, linear_resample_interleaved, reverse_interleaved_frames,

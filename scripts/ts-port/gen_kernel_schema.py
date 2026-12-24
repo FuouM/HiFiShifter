@@ -66,6 +66,8 @@ ROOTS = [
     "AttachPitchSourceOutcome",
     "TempoPointPayload",
     "CustomScale",
+    # Export (stage F3).
+    "OutputSpec",
 ]
 
 # Types with a hand-written `impl Deserialize`; the TS side hand-writes the decoder too
@@ -101,6 +103,8 @@ MANUAL_DEFAULTS = {
     "MidiPreviewSettings",
     "PitchSourceOptions",
     "ParamBlockEditSet",
+    "FlacEncodeOptions",
+    "Mp3BitrateMode",
 }
 
 # u64 / i64 fields that need all 64 bits (hashes, fingerprints): `bigint` in TS. Every other

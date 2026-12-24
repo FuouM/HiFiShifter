@@ -15,14 +15,23 @@ export interface MixdownCall {
     call: number;
     /** `MixdownRequest` of the wasm crate as JSON. */
     request: string;
+    /** Set for an export: the format of the file (`OutputSpec` as JSON). */
+    output?: string;
     /** Sources the Worker does not hold yet, or holds in another version. */
     sources: DspSource[];
     /** Stored sources to drop first. */
     drop: string[];
 }
 
+/** Sent any number of times before the reply of an export. */
+export interface DspProgress {
+    call: number;
+    progress: number;
+}
+
 export type DspReply =
-    | { call: number; ok: true; result: Mixdown }
+    | { call: number; ok: true; mix: Mixdown }
+    | { call: number; ok: true; file: Uint8Array }
     /** `reset`: the module broke and was replaced, so it holds no sources any more. */
     | { call: number; ok: false; error: string; reset: boolean };
 
@@ -30,6 +39,8 @@ export type DspReply =
 export interface DspPort {
     postMessage(message: unknown, transfer: Transferable[]): void;
     addEventListener(type: "message", listener: (event: MessageEvent) => void): void;
+    /** Stops a Worker in the middle of a call. */
+    terminate?(): void;
 }
 
 /** Answers `MixdownCall`s on `port` with a module from `load`, one after the other. */
@@ -46,9 +57,17 @@ export function serveDsp(port: DspPort, load: () => Promise<DspModule>): void {
                 if (file !== undefined) dsp.setSourceFile(id, file.bytes, file.extension);
                 else if (pcm !== undefined) dsp.setSource(id, pcm);
             }
-            const result = dsp.mixdownJson(message.request);
-            const reply: DspReply = { call, ok: true, result };
-            port.postMessage(reply, [result.samples.buffer]);
+            if (message.output === undefined) {
+                const mix = dsp.mixdownJson(message.request);
+                const reply: DspReply = { call, ok: true, mix };
+                port.postMessage(reply, [mix.samples.buffer]);
+                return;
+            }
+            const file = dsp.exportJson(message.request, message.output, (progress) =>
+                port.postMessage({ call, progress } satisfies DspProgress, []),
+            );
+            const reply: DspReply = { call, ok: true, file };
+            port.postMessage(reply, [file.buffer]);
         } catch (e) {
             // A DSP error leaves the module usable. After a trap or an exit its memory can't be
             // trusted, and a failed load must be tried again.

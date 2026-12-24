@@ -7,6 +7,7 @@
 
 import type { AutoBackupSettings } from "../serde/kernelSchema.gen.ts";
 import { typeDefault } from "../serde/codec.ts";
+import { fillTokens } from "../kernel/exportPlan.ts";
 import { PathOps } from "../kernel/host.ts";
 import { rustTrim } from "../kernel/interchange/rustText.ts";
 import { serializeProjectFileForPath } from "../kernel/project/format.ts";
@@ -57,9 +58,10 @@ export function resolveTimedBackupOutputPath(
             ? (typeDefault("AutoBackupSettings") as AutoBackupSettings).timed_backup_path_template
             : rustTrim(template);
     const folder = resolveProjectFolder(session);
-    const replaced = normalized
-        .replaceAll("<ProjectFolder>", folder)
-        .replaceAll("<ProjectName>", resolveProjectName(session));
+    const replaced = fillTokens(normalized, {
+        ProjectFolder: folder,
+        ProjectName: resolveProjectName(session),
+    });
     const [formatted, fallback] = applyTimeFormat(replaced, now);
     // Rust panics in chrono's `Display` here (`%#z`); the task's join error is the reply.
     if (formatted === null)

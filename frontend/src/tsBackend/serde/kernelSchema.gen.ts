@@ -420,6 +420,20 @@ export const KERNEL_SCHEMA: SchemaTable = {
             {"name": "notes", "key": "notes", "ty": {"t": "vec", "of": {"t": "prim", "p": "u8"}}},
         ],
     },
+    OutputSpec: {
+        kind: "struct",
+        rust: "encode/mod.rs",
+        containerDefault: true,
+        derivedDefault: true,
+        fields: [
+            {"name": "format", "key": "format", "ty": {"t": "ref", "name": "OutputFormat"}},
+            {"name": "channel_mode", "key": "channelMode", "ty": {"t": "ref", "name": "ChannelMode"}},
+            {"name": "dither", "key": "dither", "ty": {"t": "ref", "name": "DitherMode"}},
+            {"name": "wav", "key": "wav", "ty": {"t": "ref", "name": "WavEncodeOptions"}},
+            {"name": "mp3", "key": "mp3", "ty": {"t": "ref", "name": "Mp3EncodeOptions"}},
+            {"name": "flac", "key": "flac", "ty": {"t": "ref", "name": "FlacEncodeOptions"}},
+        ],
+    },
     NotebookAsset: {
         kind: "struct",
         rust: "notebook_assets.rs",
@@ -959,6 +973,63 @@ export const KERNEL_SCHEMA: SchemaTable = {
             {"name": "notes", "key": "notes", "ty": {"t": "option", "of": {"t": "vec", "of": {"t": "prim", "p": "u8"}}}},
         ],
     },
+    OutputFormat: {
+        kind: "enum",
+        rust: "encode/mod.rs",
+        derivedDefault: true,
+        variants: [
+            {"name": "Wav", "key": "wav", "shape": "unit", "isDefault": true},
+            {"name": "Mp3", "key": "mp3", "shape": "unit"},
+            {"name": "Flac", "key": "flac", "shape": "unit"},
+        ],
+    },
+    ChannelMode: {
+        kind: "enum",
+        rust: "encode/mod.rs",
+        derivedDefault: true,
+        variants: [
+            {"name": "Stereo", "key": "stereo", "shape": "unit", "isDefault": true},
+            {"name": "Mono", "key": "mono", "shape": "unit"},
+        ],
+    },
+    DitherMode: {
+        kind: "enum",
+        rust: "encode/mod.rs",
+        derivedDefault: true,
+        variants: [
+            {"name": "None", "key": "none", "shape": "unit", "isDefault": true},
+            {"name": "Tpdf", "key": "tpdf", "shape": "unit"},
+        ],
+    },
+    WavEncodeOptions: {
+        kind: "struct",
+        rust: "encode/mod.rs",
+        containerDefault: true,
+        derivedDefault: true,
+        fields: [
+            {"name": "bit_depth", "key": "bitDepth", "ty": {"t": "ref", "name": "WavBitDepth"}},
+        ],
+    },
+    Mp3EncodeOptions: {
+        kind: "struct",
+        rust: "encode/mod.rs",
+        containerDefault: true,
+        derivedDefault: true,
+        fields: [
+            {"name": "mode", "key": "mode", "ty": {"t": "ref", "name": "Mp3BitrateMode"}},
+            {"name": "tags", "key": "tags", "ty": {"t": "ref", "name": "Mp3Tags"}},
+        ],
+    },
+    FlacEncodeOptions: {
+        kind: "struct",
+        rust: "encode/mod.rs",
+        containerDefault: true,
+        manualDefault: true,
+        fields: [
+            {"name": "bit_depth", "key": "bitDepth", "ty": {"t": "ref", "name": "FlacBitDepth"}},
+            {"name": "compression_level", "key": "compressionLevel", "ty": {"t": "prim", "p": "u8"}},
+        ],
+    },
     NotebookAssetKind: {
         kind: "enum",
         rust: "notebook_assets.rs",
@@ -1486,6 +1557,35 @@ export const KERNEL_SCHEMA: SchemaTable = {
         variants: [
             {"name": "Highest", "key": "highest", "shape": "unit", "isDefault": true},
             {"name": "Lowest", "key": "lowest", "shape": "unit"},
+        ],
+    },
+    WavBitDepth: {
+        kind: "enum",
+        rust: "encode/mod.rs",
+        derivedDefault: true,
+        variants: [
+            {"name": "I16", "key": "i16", "shape": "unit"},
+            {"name": "I24", "key": "i24", "shape": "unit"},
+            {"name": "F32", "key": "f32", "shape": "unit", "isDefault": true},
+        ],
+    },
+    Mp3BitrateMode: {
+        kind: "enum",
+        rust: "encode/mod.rs",
+        manualDefault: true,
+        tag: "mode",
+        variants: [
+            {"name": "Cbr", "key": "cbr", "shape": "struct", "fields": [{"name": "bitrate_kbps", "key": "bitrateKbps", "ty": {"t": "prim", "p": "u32"}}]},
+            {"name": "Vbr", "key": "vbr", "shape": "struct", "fields": [{"name": "quality_index", "key": "qualityIndex", "ty": {"t": "prim", "p": "u8"}}]},
+        ],
+    },
+    FlacBitDepth: {
+        kind: "enum",
+        rust: "encode/mod.rs",
+        derivedDefault: true,
+        variants: [
+            {"name": "I16", "key": "i16", "shape": "unit"},
+            {"name": "I24", "key": "i24", "shape": "unit", "isDefault": true},
         ],
     },
     PitchAnalysisAlgo: {

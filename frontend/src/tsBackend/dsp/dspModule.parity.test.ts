@@ -1,12 +1,13 @@
 /**
  * The committed DSP module, loaded through the browser WASI shim, against the native
- * references of `backend/hifishifter-dsp-wasm/tests/{reference,mixdown,decode}.rs`.
+ * references of `backend/hifishifter-dsp-wasm/tests/{reference,mixdown,decode,export}.rs`.
  */
 
 import { beforeAll, describe, expect, it } from "vitest";
 
 import decodeText from "../../../../backend/hifishifter-dsp-wasm/tests/fixtures/decode-reference.json?raw";
 import dspText from "../../../../backend/hifishifter-dsp-wasm/tests/fixtures/dsp-reference.json?raw";
+import exportText from "../../../../backend/hifishifter-dsp-wasm/tests/fixtures/export-reference.json?raw";
 import mixText from "../../../../backend/hifishifter-dsp-wasm/tests/fixtures/mixdown-reference.json?raw";
 import type { TimelineState } from "../serde/kernelSchema.gen.ts";
 import { decode } from "../serde/codec.ts";
@@ -183,6 +184,59 @@ describe("mixdown", () => {
         expect(roots()).toEqual([]);
         tl.params_by_root_track.a.has_pitch_adjustment_active = true;
         expect(roots()).toEqual(["a"]);
+    });
+});
+
+interface ExportReference extends Omit<DecodeReference, "file"> {
+    output: object;
+    extension: string;
+    bytes: number;
+    byteTolerance: number;
+}
+
+describe("exporting", () => {
+    const { request } = reference.scenes.arrange;
+    const start = JSON.stringify({ ...request, endSec: 0.9 });
+    const cases = (JSON.parse(exportText) as ExportReference[]).map(
+        (c) => [JSON.stringify(c.output), c] as const,
+    );
+
+    it.each(cases)("writes %s as the native kernel", (output, expected) => {
+        const progress: number[] = [];
+        const bytes = dsp.exportJson(start, output, (f) => progress.push(f));
+        expect(Math.abs(bytes.length - expected.bytes)).toBeLessThanOrEqual(expected.byteTolerance);
+        expect(progress[0]).toBe(0);
+        expect(progress.at(-1)).toBe(1);
+        expect(progress).toEqual([...progress].sort((a, b) => a - b));
+
+        dsp.setSourceFile("mem://out", bytes, expected.extension);
+        const sec = expected.frames / expected.sampleRate;
+        const { samples } = dsp.mixdown(oneClip("mem://out", sec), {
+            sampleRate: expected.sampleRate,
+        });
+        expect(samples.length).toBe(2 * expected.frames);
+        const worst = expected.left.map((v, i) => Math.abs(v - samples[2 * i * expected.step]));
+        expect(Math.max(...worst)).toBeLessThanOrEqual(expected.tolerance);
+    });
+
+    it("refuses what it can't write, and stays usable", () => {
+        expect(() => dsp.exportJson(start, '{"format":"ogg"}')).toThrow(/invalid output format/);
+        const rate = JSON.stringify({ ...request, sampleRate: 96_000 });
+        expect(() => dsp.exportJson(rate, '{"format":"mp3"}')).toThrow(
+            /^mp3_unsupported_sample_rate$/,
+        );
+        const pitch = structuredClone(reference.scenes.pitch.request) as {
+            timeline: { params_by_root_track: { a: { pitch_orig: number[] } } };
+        };
+        pitch.timeline.params_by_root_track.a.pitch_orig = [];
+        expect(() => dsp.exportJson(JSON.stringify(pitch), "{}")).toThrow(/not analysed/);
+        // An analysed edit, but on a neural vocoder that the module doesn't have.
+        const neural = JSON.stringify(reference.scenes.pitch.request).replaceAll(
+            "world_dll",
+            "nsf_hifigan_onnx",
+        );
+        expect(() => dsp.exportJson(neural, "{}")).toThrow(/unavailable/);
+        expect(dsp.exportJson(start, "{}").length).toBe(cases[0][1].bytes);
     });
 });
 

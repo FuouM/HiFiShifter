@@ -1,8 +1,8 @@
 /**
  * The WASI calls of the DSP module (`backend/hifishifter-dsp-wasm`), for a browser or webview.
- * The module gets a clock, random bytes, its log output and one read-only folder in memory
- * (`MEDIA_DIR`), from which its decoders read. It has no environment and no arguments, and it
- * can't write: those calls fail as on a system without the file.
+ * The module gets a clock, random bytes, its log output and one folder in memory (`MEDIA_DIR`),
+ * from which its decoders read and to which its encoders write. It has no environment, no
+ * arguments and no other folder.
  */
 
 /** The folder of `WasiShim.files`, as the module sees it. */
@@ -26,6 +26,15 @@ const CLOCK_REALTIME = 0;
 /** `crypto.getRandomValues` refuses more at once. */
 const RANDOM_CHUNK = 65536;
 
+interface OpenFile {
+    bytes: Uint8Array;
+    /** How much of `bytes` is the file: the rest is room for more writes. */
+    size: number;
+    at: number;
+    /** The name to store a written file under when it is closed. */
+    writes: string | null;
+}
+
 /** `proc_exit`: the module stopped itself (a Rust panic or a C++ throw). It is unusable after. */
 export class WasiExit extends Error {
     readonly code: number;
@@ -38,7 +47,10 @@ export class WasiExit extends Error {
 
 export interface WasiShim {
     imports: WebAssembly.Imports;
-    /** The files in `MEDIA_DIR` by name. Add one before the call that reads it. */
+    /**
+     * The files in `MEDIA_DIR` by name. Add one before the call that reads it. A file that the
+     * module writes is here once the module has closed it.
+     */
     files: Map<string, Uint8Array>;
     /** Call once after instantiation: the memory to write to, then the module's initializers. */
     start(instance: WebAssembly.Instance): void;
@@ -55,10 +67,21 @@ export function createWasiShim(log: (line: string) => void = () => {}): WasiShim
         return new DataView(memory.buffer);
     };
     const files = new Map<string, Uint8Array>();
-    const open = new Map<number, { bytes: Uint8Array; at: number }>();
+    const open = new Map<number, OpenFile>();
     let nextFd = DIR_FD + 1;
-    const fileAt = (ptr: number, len: number): Uint8Array | undefined =>
-        files.get(new TextDecoder().decode(new Uint8Array(view().buffer, ptr, len)));
+    const nameAt = (ptr: number, len: number): string =>
+        new TextDecoder().decode(new Uint8Array(view().buffer, ptr, len));
+    const write = (file: OpenFile, part: Uint8Array): void => {
+        const end = file.at + part.length;
+        if (end > file.bytes.length) {
+            const grown = new Uint8Array(Math.max(end, 2 * file.bytes.length, 1 << 16));
+            grown.set(file.bytes.subarray(0, file.size));
+            file.bytes = grown;
+        }
+        file.bytes.set(part, file.at);
+        file.at = end;
+        file.size = Math.max(file.size, end);
+    };
     /** `filestat`: only the type and the size mean something here. */
     const writeStat = (out: number, type: number, size: number): number => {
         const v = view();
@@ -92,19 +115,24 @@ export function createWasiShim(log: (line: string) => void = () => {}): WasiShim
         },
         environ_get: () => ERRNO_SUCCESS,
         fd_write(fd: number, iovs: number, count: number, written: number) {
-            if (fd !== 1 && fd !== 2) return ERRNO_BADF;
+            const file = open.get(fd);
+            if (fd !== 1 && fd !== 2 && (file === undefined || file.writes === null))
+                return ERRNO_BADF;
             const v = view();
             let total = 0;
             for (let i = 0; i < count; i++) {
                 const ptr = v.getUint32(iovs + 8 * i, true);
                 const len = v.getUint32(iovs + 8 * i + 4, true);
-                pending += decoder.decode(new Uint8Array(v.buffer, ptr, len), { stream: true });
+                const part = new Uint8Array(v.buffer, ptr, len);
+                if (file === undefined) pending += decoder.decode(part, { stream: true });
+                else write(file, part);
                 total += len;
             }
+            v.setUint32(written, total, true);
+            if (file !== undefined) return ERRNO_SUCCESS;
             const lines = pending.split("\n");
             pending = lines.pop() ?? "";
             for (const line of lines) log(line);
-            v.setUint32(written, total, true);
             return ERRNO_SUCCESS;
         },
         proc_exit(code: number): number {
@@ -137,24 +165,32 @@ export function createWasiShim(log: (line: string) => void = () => {}): WasiShim
             out: number,
         ) {
             if (fd !== DIR_FD) return ERRNO_BADF;
-            if ((oflags & (OFLAGS_CREAT | OFLAGS_TRUNC)) !== 0) return ERRNO_NOTSUP;
-            const bytes = fileAt(ptr, len);
+            const name = nameAt(ptr, len);
+            // The encoders only write whole new files (`File::create`).
+            const create = (oflags & (OFLAGS_CREAT | OFLAGS_TRUNC)) !== 0;
+            const bytes = create ? new Uint8Array() : files.get(name);
             if (bytes === undefined) return ERRNO_NOENT;
-            open.set(nextFd, { bytes, at: 0 });
+            open.set(nextFd, { bytes, size: bytes.length, at: 0, writes: create ? name : null });
             view().setUint32(out, nextFd++, true);
             return ERRNO_SUCCESS;
         },
         path_filestat_get(fd: number, _lookup: number, ptr: number, len: number, out: number) {
             if (fd !== DIR_FD) return ERRNO_BADF;
-            const bytes = fileAt(ptr, len);
+            const bytes = files.get(nameAt(ptr, len));
             if (bytes === undefined) return ERRNO_NOENT;
             return writeStat(out, FILETYPE_REGULAR_FILE, bytes.length);
         },
-        fd_close: (fd: number) => (open.delete(fd) ? ERRNO_SUCCESS : ERRNO_BADF),
+        fd_close(fd: number) {
+            const file = open.get(fd);
+            if (file === undefined) return ERRNO_BADF;
+            open.delete(fd);
+            if (file.writes !== null) files.set(file.writes, file.bytes.slice(0, file.size));
+            return ERRNO_SUCCESS;
+        },
         fd_seek(fd: number, offset: bigint, whence: number, out: number) {
             const file = open.get(fd);
             if (file === undefined) return ERRNO_BADF;
-            const base = [0, file.at, file.bytes.length][whence];
+            const base = [0, file.at, file.size][whence];
             if (base === undefined) return ERRNO_INVAL;
             const at = base + Number(offset);
             if (at < 0) return ERRNO_INVAL;
@@ -170,7 +206,7 @@ export function createWasiShim(log: (line: string) => void = () => {}): WasiShim
             for (let i = 0; i < count; i++) {
                 const ptr = v.getUint32(iovs + 8 * i, true);
                 const len = v.getUint32(iovs + 8 * i + 4, true);
-                const part = file.bytes.subarray(file.at, file.at + len);
+                const part = file.bytes.subarray(file.at, Math.min(file.size, file.at + len));
                 new Uint8Array(v.buffer, ptr, len).set(part);
                 file.at += part.length;
                 total += part.length;
@@ -181,7 +217,7 @@ export function createWasiShim(log: (line: string) => void = () => {}): WasiShim
         },
         fd_filestat_get(fd: number, out: number) {
             const file = open.get(fd);
-            if (file !== undefined) return writeStat(out, FILETYPE_REGULAR_FILE, file.bytes.length);
+            if (file !== undefined) return writeStat(out, FILETYPE_REGULAR_FILE, file.size);
             return fd === DIR_FD ? writeStat(out, FILETYPE_DIRECTORY, 0) : ERRNO_BADF;
         },
         fd_fdstat_get(fd: number, out: number) {
@@ -194,10 +230,11 @@ export function createWasiShim(log: (line: string) => void = () => {}): WasiShim
             return ERRNO_SUCCESS;
         },
         fd_readdir: () => ERRNO_NOTSUP,
-        // Writing: the folder is read-only.
+        // Folders and renames: nothing in the module needs them.
         path_create_directory: () => ERRNO_NOENT,
         path_rename: () => ERRNO_NOENT,
-        path_unlink_file: () => ERRNO_NOENT,
+        path_unlink_file: (fd: number, ptr: number, len: number) =>
+            fd === DIR_FD && files.delete(nameAt(ptr, len)) ? ERRNO_SUCCESS : ERRNO_NOENT,
     };
 
     return {
