@@ -26,8 +26,18 @@
 @layer theme, tokens, themes, density, reset, base, radix, layout, components, pro, app, utilities, mobile;
 @import "tailwindcss";
 @import "@radix-ui/themes/styles.css" layer(radix);
-@import "soulwindow/css";
-@import "./theme/soulwindow-daw.pruned.css"; /* regenerate: scripts/prune-soulwindow-daw-css.mjs */
+/* soulwindow/css/index.css, with components.css and mobile.css pruned to what this app uses */
+@import "soulwindow/css/layers.css";
+@import "soulwindow/css/tokens.css";
+@import "soulwindow/css/themes/dark.css";
+@import "soulwindow/css/themes/high-contrast.css";
+@import "soulwindow/css/density.css";
+@import "soulwindow/css/reset.css";
+@import "soulwindow/css/base.css";
+@import "soulwindow/css/layout.css";
+@import "soulwindow/css/utilities.css";
+@import "./theme/soulwindow-core.pruned.css"; /* regenerate both: scripts/prune-soulwindow-daw-css.mjs */
+@import "./theme/soulwindow-daw.pruned.css";
 
 @import "./styles/theme.css";
 @import "./styles/tokens.css";

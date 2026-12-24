@@ -20,6 +20,48 @@
   /* A menu at the right end of the bar opens leftwards, so its pop-up stays in the window. */
 
   /* ── Transport ──────────────────────────────────────────── */
+  .daw-tbtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: max(28px, var(--sw-tbtn-size));
+    height: var(--sw-tbtn-size);
+    padding: 0 6px;
+    border: 1px solid var(--sys-button-border);
+    border-radius: 0;
+    background: var(--sys-button-bg);
+    color: var(--sys-control-text);
+    font-size: var(--font-lg);
+    cursor: pointer;
+  }
+  .daw-tbtn:hover:not(:disabled) {
+    background: var(--sys-button-hover);
+    border-color: var(--sys-border-focus);
+  }
+  .daw-tbtn:active:not(:disabled) {
+    background: var(--sys-button-active);
+    border-color: var(--sys-primary-border);
+  }
+  .daw-tbtn:disabled {
+    background: var(--sys-button-disabled-bg);
+    color: var(--sys-button-disabled-text);
+    border-color: var(--sys-button-disabled-border);
+    cursor: not-allowed;
+  }
+
+  /* ── Media player: picture, seek bar and transport in one frame ──
+     .daw-player > .daw-player-view + .daw-player-controls > .daw-seek + .daw-transport
+     In fullscreen the picture fills the screen and the controls float over its foot, hidden until the pointer is on them,
+     one has the focus, the seek bar is dragged (.is-active) or the app shows them after a tap (.is-shown). Where the
+     browser has no element fullscreen (Safari on iPhone) the app puts .is-full on the frame, which covers the window.
+     --overlay: only the floating controls, for a frame that has its own layout, and its own transport outside
+     fullscreen. */
+  /* Size, frame rate and the like: shown in fullscreen, where the title that has them is off the screen. */
+  /* A strip above the bar catches the pointer, so the bar shows a little before the pointer reaches it. */
+  /* On a touch screen hidden controls take no taps: the tap goes to the picture, whose handler shows them. */
+
+  /* Mobile layout: every control of the bar is a thumb's target. */
 
   /* ── Tone modifiers for .win-button and .daw-tbtn (Render = err, Encode = ok …) ──
    * `:not(:disabled)` leaves the disabled look to the button's own :disabled rule. */
@@ -83,62 +125,12 @@
   /* ── Docks and panels ───────────────────────────────────── */
 
   /* ── Splitter ───────────────────────────────────────────── */
+  /* A thin bar takes a thumb that lands beside it. */
 
   /* ── Timeline frame (the lanes themselves are a canvas painted with --tl-* tokens) ── */
 
   /* ── Seek bar (pve-next's player bar): fill to the playhead, marks, a hover tip ── */
-  .daw-seek {
-    position: relative;
-    height: 14px;
-    background: var(--sys-window-bg);
-    border: 1px solid var(--sys-border-dark);
-    cursor: pointer;
-    touch-action: none;
-    outline: none;
-  }
-  .daw-seek:hover {
-    border-color: var(--sys-border-focus);
-  }
-  .daw-seek:focus-visible {
-    outline: 1px solid var(--sw-focus-ring);
-    outline-offset: 1px;
-  }
-  .daw-seek[aria-disabled="true"] {
-    opacity: var(--sw-disabled-opacity);
-    cursor: default;
-  }
-  .daw-seek-fill {
-    height: 100%;
-    background: var(--sys-highlight-bg);
-    pointer-events: none;
-  }
-  .daw-seek-mark {
-    position: absolute;
-    top: -3px;
-    bottom: -3px;
-    width: 2px;
-    margin-left: -1px;
-    background: var(--tl-clip-selected);
-    pointer-events: none;
-  }
-  .daw-seek-tip {
-    position: absolute;
-    bottom: 18px;
-    transform: translateX(-50%);
-    padding: 2px 6px;
-    background: var(--sys-menu-bg);
-    border: 1px solid var(--sys-menu-border);
-    color: var(--sys-control-text);
-    font: var(--font-sm) var(--sw-font-mono);
-    white-space: nowrap;
-    pointer-events: none;
-    opacity: 0;
-    z-index: var(--z-tooltip);
-  }
-  .daw-seek:hover .daw-seek-tip,
-  .daw-seek.is-dragging .daw-seek-tip {
-    opacity: 1;
-  }
+  /* Mobile layout: the thin bar takes a thumb that lands a little above or below it. */
 
   /* ── Status bar ─────────────────────────────────────────── */
   .daw-statusbar {
@@ -270,14 +262,6 @@
     cursor: default;
   }
   /* Mobile layout: drawn at --sw-knob-size, takes taps over 44px, like the buttons in mobile.css. */
-  [data-layout="mobile"] .daw-knob::after {
-    content: "";
-    position: absolute;
-    top: min(0px, calc((100% - 44px) / 2));
-    bottom: min(0px, calc((100% - 44px) / 2));
-    left: min(0px, calc((100% - 44px) / 2));
-    right: min(0px, calc((100% - 44px) / 2));
-  }
 
   /* ── Level meter: a sunken rail filled to --daw-meter-level (0..1), a peak-hold line at --daw-meter-peak,
    * a clip LED and an optional readout.
@@ -374,4 +358,33 @@
 
   /* Autocomplete popup (inside the editor, or wherever tooltips({ parent }) puts it). */
   /* Opt-in numbering (for Alt+1…9 style pickers): put .daw-cm-numbered on the host or the tooltip parent. */
+
+  /* ── Fader: linear channel fader, vertical (default) or --horizontal ──
+   *   <div class="daw-fader" role="slider" tabindex="0" style="--daw-fader-pos: 0.72">
+   *     <span class="daw-fader-track"><span class="daw-fader-fill"></span></span>
+   *     <span class="daw-fader-cap"><span class="daw-fader-notch"></span></span>
+   *   </div>
+   * --daw-fader-pos is 0..1 (0 bottom/left, 1 top/right). Wrap with .daw-fader-wrap to place
+   * .daw-fader-marks ticks beside it (--daw-fader-mark: 0..1, .daw-fader-mark--unity highlights 0 dB). */
+
+  /* ── Channel strip (.daw-channel) ───────────────────────── */
+
+  /* ── Closeable document tabs (.daw-doc-tabs) ────────────── */
+
+  /* ── Piano keyboard (.daw-piano): PianoKeys in soulwindow/solid/pro, pianoKeys() in soulwindow/vanilla ──
+   *   <div class="daw-piano" role="group">
+   *     <button class="daw-key" style="--daw-key-x: 0; --daw-key-w: 0.142857" aria-pressed="false"></button>
+   *     <button class="daw-key daw-key--black" …></button>
+   *   </div>
+   * --daw-key-x and --daw-key-w are fractions of the width (pianoLayout() in soulwindow/runtime). Pressed keys take
+   * the accent, .daw-key--root has a ring. Keys are ivory and black in every theme, like the instrument. */
+  .daw-piano {
+    position: relative;
+    height: var(--sw-piano-h);
+    min-width: 0;
+    touch-action: manipulation;
+    user-select: none;
+  }
+
+  /* ── Menu bar in the mobile layout: it scrolls sideways, and a menu is a bottom sheet like .sw-menu ── */
 }
