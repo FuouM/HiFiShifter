@@ -1,17 +1,12 @@
 /** The stage F hooks of `SessionHost` that run on the DSP Worker. */
 
-import { trackLineage } from "../kernel/exportPlan.ts";
 import type { GlueBakePlan, BakedGlueSource } from "../kernel/glue.ts";
 import { PathOps, readWholeFile, type HostFs, type HostFsWrite } from "../kernel/host.ts";
 import { newId } from "../kernel/ids.ts";
 import { ensureProjectEndSec } from "../kernel/takes.ts";
+import { trackOutputs } from "../kernel/trackOutput.ts";
 import { readWavInfo } from "../kernel/wavHeader.ts";
-import type {
-    Clip,
-    TimelineState,
-    Track,
-    UserStretchAlgorithm,
-} from "../serde/kernelSchema.gen.ts";
+import type { Clip, TimelineState, UserStretchAlgorithm } from "../serde/kernelSchema.gen.ts";
 import type { ExportedMix, ExportMixOptions, SessionHost } from "../session/session.ts";
 import { EXPORT_CANCELLED, type DspClient, type SourceRef } from "./dspClient.ts";
 import { DspError, type MixdownOptions } from "./dspModule.ts";
@@ -118,10 +113,14 @@ async function audibleScene(
     startSec: number,
     endSec: number,
 ): Promise<TimelineState> {
-    const audible = audibleTracks(tl.tracks);
+    const outputs = trackOutputs(tl.tracks);
     const heard = (c: Clip): boolean => {
         const from = Math.max(c.start_sec, 0);
-        return audible.has(c.track_id) && from < endSec && from + c.length_sec > startSec;
+        return (
+            outputs.get(c.track_id)?.audible === true &&
+            from < endSec &&
+            from + c.length_sec > startSec
+        );
     };
     const missing = new Set<string>();
     for (const path of new Set(tl.clips.map((c) => c.source_path)))
@@ -132,16 +131,6 @@ async function audibleScene(
             : c,
     );
     return { ...tl, clips };
-}
-
-/** `compute_track_output_gains`, without the gains: a solo track is heard even when muted. */
-function audibleTracks(tracks: readonly Track[]): Set<string> {
-    const anySolo = tracks.some((t) => t.solo);
-    const audible = tracks.filter((track) => {
-        const line = trackLineage(tracks, track);
-        return anySolo ? line.some((t) => t.solo) : !line.some((t) => t.muted);
-    });
-    return new Set(audible.map((t) => t.id));
 }
 
 /** The timeline `bake_glue` renders: only the plan's clips, on an audible track at unity. */
@@ -168,7 +157,8 @@ function mixStretch(
     return algorithm === "Soundtouch" && stretched ? "soundtouch" : "signalsmith";
 }
 
-async function sourceRefs(
+/** The media of these clips, for the DSP Worker. */
+export async function sourceRefs(
     fs: HostFs,
     paths: PathOps,
     clips: readonly Clip[],

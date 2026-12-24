@@ -4,6 +4,7 @@
 
 use hifishifter_kernel::encode::OutputSpec;
 use hifishifter_kernel::gain::GainScope;
+use hifishifter_kernel::midi_preview::{mix_into_interleaved, MidiPreviewSchedule};
 use hifishifter_kernel::mixdown::{
     render_mixdown_to_file_with_pcm, render_mixdown_with_pcm, MixdownOptions, MixdownPcm,
     MixdownResult, ProgressCallback, SourceIdentity,
@@ -34,6 +35,9 @@ pub struct MixdownRequest {
     /// Root tracks with `has_pitch_adjustment_active`: runtime state that serde skips.
     #[serde(default)]
     pub pitch_adjusted_roots: Vec<String>,
+    /// Adds the audition of MIDI takes, as playback does. An export never has it.
+    #[serde(default)]
+    pub midi_preview: bool,
 }
 
 fn enabled() -> bool {
@@ -96,8 +100,16 @@ pub struct Mixed {
 
 /// Safe core of `hfs_mixdown`.
 pub fn mixdown(request: MixdownRequest, store: &SourceStore) -> Result<Mixed, String> {
+    let midi_preview = request.midi_preview;
     let (timeline, options, unpitched_clips) = prepare(request, OutputSpec::wav_32f())?;
-    let (_, _, _, samples) = render_mixdown_with_pcm(&timeline, options, &store.sources)?;
+    let start_sec = options.start_sec.max(0.0);
+    let (rate, _, _, mut samples) = render_mixdown_with_pcm(&timeline, options, &store.sources)?;
+    if midi_preview {
+        let from = (start_sec * f64::from(rate)).round() as u64;
+        let to = from + samples.len() as u64 / 2;
+        let schedule = MidiPreviewSchedule::from_timeline(&timeline);
+        mix_into_interleaved(&mut samples, &schedule, from, to, rate);
+    }
     Ok(Mixed {
         samples,
         unpitched_clips,

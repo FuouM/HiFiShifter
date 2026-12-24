@@ -104,6 +104,7 @@ export function getTimelineState(session: Session): TimelineStatePayload {
 export function newProject(session: Session): TimelineStatePayload {
     session.timeline = defaultTimelineState();
     session.host.onTimelinePublished?.(session.timeline);
+    session.host.player?.seek(0);
     session.clearHistory();
     const p = session.project;
     p.name = "Untitled";
@@ -184,6 +185,8 @@ export async function openProject(
     tl.project_scale_notes = effectiveScaleNotes(baseScale, useCustomScale, customScale);
     session.timeline = tl;
     session.host.onTimelinePublished?.(tl);
+    // "Open, then play" starts at the cursor that was saved.
+    session.host.player?.seek(tl.playhead_sec);
     const initialSignature = first ? [first.numerator, first.denominator] : null;
     session.clearHistory();
 
