@@ -16,6 +16,14 @@
 //!
 //! The module is single-threaded: results and errors live in one slot each, overwritten
 //! by the next call.
+//!
+//! The mixdown ([`hfs_mixdown`]) reads decoded audio that the host stored before, as samples
+//! with [`hfs_source_set`] or as a media file with [`hfs_source_decode`]. The latter is the only
+//! call that opens a file: the TS host has a read-only folder in memory for it.
+
+mod mixdown;
+
+pub use mixdown::{mixdown, MixdownRequest, SourceStore};
 
 use hifishifter_kernel::renderer::world::WorldRenderer;
 use hifishifter_kernel::renderer::{RenderContext, Renderer};
@@ -25,6 +33,8 @@ use std::collections::HashMap;
 thread_local! {
     static LAST_LEN: RefCell<usize> = const { RefCell::new(0) };
     static LAST_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
+    static LAST_UNPITCHED: RefCell<u32> = const { RefCell::new(0) };
+    static SOURCES: RefCell<SourceStore> = RefCell::new(SourceStore::default());
 }
 
 /// ABI version. Bump when an exported signature changes; the TS loader checks it.
@@ -51,6 +61,25 @@ pub unsafe extern "C" fn hfs_free_f32(ptr: *mut f32, len: usize) {
         return;
     }
     // SAFETY: `into_raw` leaked a boxed slice of exactly `len` elements at `ptr`.
+    drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) });
+}
+
+/// Allocates `len` zeroed bytes (UTF-8 arguments) and returns the pointer.
+#[no_mangle]
+pub extern "C" fn hfs_alloc_u8(len: usize) -> *mut u8 {
+    Box::into_raw(vec![0u8; len].into_boxed_slice()) as *mut u8
+}
+
+/// Frees a buffer from [`hfs_alloc_u8`].
+///
+/// # Safety
+/// `ptr` must come from [`hfs_alloc_u8`] with exactly `len` bytes, and be freed once.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_free_u8(ptr: *mut u8, len: usize) {
+    if ptr.is_null() {
+        return;
+    }
+    // SAFETY: `hfs_alloc_u8` leaked a boxed slice of exactly `len` bytes at `ptr`.
     drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) });
 }
 
@@ -147,6 +176,98 @@ pub unsafe extern "C" fn hfs_world_shift(
     ))
 }
 
+/// Stores the decoded audio of one source under `id` (a clip's `source_path`), replacing an
+/// earlier one. Returns 1, or 0 with an error message.
+///
+/// # Safety
+/// `id` must point to `id_len` readable bytes and `samples` to `len` readable `f32` values.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_source_set(
+    id: *const u8,
+    id_len: usize,
+    sample_rate: u32,
+    channels: u32,
+    samples: *const f32,
+    len: usize,
+) -> u32 {
+    // SAFETY: the caller guarantees both lengths.
+    let (id, input) = unsafe { (input_text(id, id_len), input_slice(samples, len)) };
+    let stored = id.and_then(|id| {
+        SOURCES.with(|store| {
+            store
+                .borrow_mut()
+                .set(id, sample_rate, channels, input.to_vec())
+        })
+    });
+    status(stored)
+}
+
+/// Decodes the media file at `path` with the kernel's decoder and stores its first audio track
+/// under `id`, as [`hfs_source_set`] does. Returns 1, or 0 with an error message.
+///
+/// AAC and Opus need C libraries that are not in the wasm module.
+///
+/// # Safety
+/// `id` and `path` must point to `id_len` and `path_len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_source_decode(
+    id: *const u8,
+    id_len: usize,
+    path: *const u8,
+    path_len: usize,
+) -> u32 {
+    // SAFETY: the caller guarantees both lengths.
+    let (id, path) = unsafe { (input_text(id, id_len), input_text(path, path_len)) };
+    let stored = id.and_then(|id| {
+        let (rate, channels, samples) =
+            hifishifter_kernel::audio_utils::decode_audio_f32_interleaved(path?.as_ref())?;
+        SOURCES.with(|store| {
+            store
+                .borrow_mut()
+                .set(id, rate, u32::from(channels), samples)
+        })
+    });
+    status(stored)
+}
+
+/// Drops the audio stored under `id`. Returns 1 when there was one.
+///
+/// # Safety
+/// `id` must point to `id_len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_source_remove(id: *const u8, id_len: usize) -> u32 {
+    // SAFETY: the caller guarantees `id_len` readable bytes at `id`.
+    let id = unsafe { input_text(id, id_len) };
+    id.map_or(0, |id| {
+        SOURCES.with(|store| u32::from(store.borrow_mut().remove(id)))
+    })
+}
+
+/// Offline mix of a timeline: interleaved stereo. `request` is a [`MixdownRequest`] as JSON;
+/// every audible clip's source must be stored ([`hfs_source_set`]).
+///
+/// # Safety
+/// `request` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_mixdown(request: *const u8, len: usize) -> *mut f32 {
+    // SAFETY: the caller guarantees `len` readable bytes at `request`.
+    let text = unsafe { input_text(request, len) };
+    let mixed = text.and_then(|text| {
+        let request = MixdownRequest::from_json(text)?;
+        SOURCES.with(|store| mixdown(request, &store.borrow()))
+    });
+    let unpitched = mixed.as_ref().map_or(0, |m| m.unpitched_clips);
+    LAST_UNPITCHED.with(|count| *count.borrow_mut() = unpitched);
+    finish(mixed.map(|m| m.samples))
+}
+
+/// How many clips of the last [`hfs_mixdown`] have a pitch edit that could not sound, because
+/// their source pitch is not analysed yet. They are in the mix without the edit.
+#[no_mangle]
+pub extern "C" fn hfs_mixdown_unpitched_clips() -> u32 {
+    LAST_UNPITCHED.with(|count| *count.borrow())
+}
+
 /// Safe core of [`hfs_world_f0`] (shared with the native reference tests).
 pub fn world_f0(samples: &[f32], sample_rate: u32, frame_period_ms: f64) -> Vec<f32> {
     hifishifter_kernel::world_vocoder::estimate_f0_hz(samples, sample_rate, frame_period_ms)
@@ -204,6 +325,26 @@ unsafe fn input_slice<'a>(ptr: *const f32, len: usize) -> &'a [f32] {
     }
     // SAFETY: forwarded from the entry point's contract.
     unsafe { std::slice::from_raw_parts(ptr, len) }
+}
+
+unsafe fn input_text<'a>(ptr: *const u8, len: usize) -> Result<&'a str, String> {
+    if ptr.is_null() || len == 0 {
+        return Ok("");
+    }
+    // SAFETY: forwarded from the entry point's contract.
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    std::str::from_utf8(bytes).map_err(|e| format!("argument is not UTF-8: {e}"))
+}
+
+/// 1 for `Ok`; 0 for an error, which becomes the last error message.
+fn status(result: Result<(), String>) -> u32 {
+    match result {
+        Ok(()) => 1,
+        Err(message) => {
+            LAST_ERROR.with(|e| *e.borrow_mut() = message);
+            0
+        }
+    }
 }
 
 fn finish(result: Result<Vec<f32>, String>) -> *mut f32 {

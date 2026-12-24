@@ -26,6 +26,5 @@ workspace = true
 # No default features: no ONNX Runtime (inference runs in onnxruntime-web on the TS side),
 # no SoundTouch DLL loading and no vslib.
 hifishifter-kernel.workspace = true
-
-[dev-dependencies]
+serde.workspace = true
 serde_json.workspace = true
