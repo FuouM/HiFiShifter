@@ -26,3 +26,8 @@ silent material. Writing it to the disk cache would make every later render hit 
 result, even after the analysis is later completed (so the field symptom was stubborn and
 independent of whether the analysis was filled in). The cost of skipping is only recomputing
 once next time.
+
+## Not on wasm
+
+The wasm module has no writable directory (WASI has no temp dir, and asking for it panics), so
+loads miss and stores do nothing there.

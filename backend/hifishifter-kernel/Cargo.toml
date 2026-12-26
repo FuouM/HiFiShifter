@@ -38,7 +38,7 @@ id3.workspace = true
 rustfft = "6"
 num-complex = "0.4"
 aberth = "0.4"
-ndarray = { workspace = true, optional = true }
+ndarray.workspace = true
 # 原GUI文字索引的纯转写/匹配，共享命令不引入Tauri或文件浏览器。
 pinyin.workspace = true
 wana_kana.workspace = true
@@ -61,7 +61,7 @@ hifishifter-build-support.workspace = true
 # 与 app 同名同义，默认值也一致：默认带 ONNX 声码器与 vslib。
 # app 侧通过 `hifishifter-kernel/onnx` 转发，见 backend/src-tauri/Cargo.toml。
 default = ["onnx", "vslib", "soundtouch"]
-onnx = ["dep:ort", "dep:ndarray", "dep:ort-tract"]
+onnx = ["dep:ort", "dep:ort-tract"]
 vslib = []
 # 【为什么保留这个 feature】它现在是**可选的运行期依赖**：模块用 `libloading` 按
 # 绝对路径加载 SoundTouchDLL.dll，找不到就 `is_available() = false`、由 time_stretch

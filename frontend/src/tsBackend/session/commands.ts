@@ -55,6 +55,7 @@ import { glueClipsCommand } from "./glueCommands.ts";
 import * as diagnostics from "./diagnosticsCommands.ts";
 import * as playback from "./playbackCommands.ts";
 import * as audioExport from "./exportCommands.ts";
+import { getClipPitchData, getPitchAnalysisProgress } from "./pitchAnalysisCommands.ts";
 import { exportPitchToMidi } from "./pitchMidiExportCommands.ts";
 import { scanAndConvertFakeStereo } from "./channelScanCommands.ts";
 import * as paramBlocks from "./paramBlockCommands.ts";
@@ -466,6 +467,8 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     import_vocalshifter_project: (s, args) =>
         interchange.importVocalShifterProject(s, requireString(args, "vspPath")),
 
+    get_clip_pitch_data: (s, args) => getClipPitchData(s, requireStrings(args, "clipIds")),
+    get_pitch_analysis_progress: (s) => getPitchAnalysisProgress(s),
     // Stage E5c: the timeline clipboard (timelineClipboardCommands.ts).
     get_param_frames: (s, args) =>
         params.getParamFrames(s, {

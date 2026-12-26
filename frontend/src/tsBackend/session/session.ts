@@ -159,6 +159,13 @@ export interface HostPlayer {
     cancelPrerender(): boolean;
 }
 
+/** `RuntimeStretchSettings`: the project's choices, or else the app's. */
+export interface StretchSettings {
+    algorithm: UserStretchAlgorithm;
+    /** NSF-HiFiGAN stretches the clips it sings itself. */
+    hifiganMelStretch: boolean;
+}
+
 /** `MixdownOptions` as the export commands fill them. */
 export interface ExportMixOptions {
     path: string;
@@ -166,7 +173,7 @@ export interface ExportMixOptions {
     startSec: number;
     /** `null`: the end of the project. */
     endSec: number | null;
-    stretch: UserStretchAlgorithm;
+    stretch: StretchSettings;
     output: OutputSpec;
     signal?: AbortSignal;
     /** The done fraction, 0 to 1. */
@@ -178,6 +185,13 @@ export interface ExportedMix {
     sampleRate: number;
     durationSec: number;
     bytesWritten: number;
+}
+
+/** `ClipPitchBatchProgress`. */
+export interface PitchAnalysisProgress {
+    currentClipName: string | null;
+    completedClips: number;
+    totalClips: number;
 }
 
 export interface SessionHost {
@@ -210,6 +224,12 @@ export interface SessionHost {
      * analysis here; without it no clip converts to a pitch reference.
      */
     clipPitchMidi?(clip: Clip, framePeriodMs: number): Promise<readonly number[] | null>;
+    /** The analysed pitch of a clip's whole source at 5 ms per frame, if it is known by now. */
+    clipSourcePitch?(clip: Clip): ArrayLike<number> | null;
+    /** `get_clip_pitch_batch_progress`; `null` while nothing is analysed. */
+    pitchAnalysisProgress?(): PitchAnalysisProgress | null;
+    /** `clear_pitch_analysis_state`: another project replaces this one. */
+    clearPitchAnalysis?(): void;
     /**
      * `pitch_ledger::assemble` + `apply_assembled_pitch` for a root: its original pitch line
      * re-assembled from the analysis cache after its pitch-reference notes changed (stage F).
@@ -223,13 +243,13 @@ export interface SessionHost {
     clipExportPitch?(clip: Clip, framePeriodMs: number): Promise<number[] | null>;
     /**
      * `editor::glue::bake_glue`: the plan's clips rendered into a temp WAV (stage F), or `null`
-     * when the render failed. Without it a glue keeps the first clip's source. `stretch` is the
-     * project's algorithm. A rejection cancels the glue (`dsp/dspHost.ts`).
+     * when the render failed. Without it a glue keeps the first clip's source. `stretch` is what
+     * the project uses. A rejection cancels the glue (`dsp/dspHost.ts`).
      */
     bakeGlue?(
         tl: TimelineState,
         plan: GlueBakePlan,
-        stretch: UserStretchAlgorithm,
+        stretch: StretchSettings,
     ): Promise<BakedGlueSource | null>;
     /**
      * `render_mixdown_to_file`: the offline mix of `tl` written to `options.path` (stage F3).
@@ -406,6 +426,15 @@ export class Session {
     }
 
     // ── events ────────────────────────────────────────────────────────────────────────
+
+    stretchSettings(): StretchSettings {
+        const { project, settings } = this;
+        return {
+            algorithm: project.stretchAlgorithmOverride ?? settings.defaultStretchAlgorithm,
+            hifiganMelStretch:
+                project.hifiganMelStretchOverride ?? settings.defaultHifiganMelStretch,
+        };
+    }
 
     /** Subscribe to a backend event; returns the unsubscribe function. */
     listen(event: string, handler: SessionEventHandler): () => void {

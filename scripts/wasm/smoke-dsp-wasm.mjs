@@ -34,7 +34,7 @@ const instance = await WebAssembly.instantiate(module, {
 wasi.initialize(instance);
 const dsp = instance.exports;
 
-const EXPECTED_ABI = 2;
+const EXPECTED_ABI = 3;
 if (dsp.hfs_abi_version() !== EXPECTED_ABI) {
     throw new Error(`ABI ${dsp.hfs_abi_version()}, expected ${EXPECTED_ABI}`);
 }

@@ -84,16 +84,20 @@ function hashCurve(values: readonly number[], from: number, to: number): string 
 
 const isCurve = (v: unknown): v is number[] => Array.isArray(v) && typeof v[0] === "number";
 
-/** Whether a root's parameters can change how its clips sound. */
-export function paramsMatter(params: TrackParamsState | undefined): params is TrackParamsState {
-    return (
-        params !== undefined &&
-        (params.pitch_edit_user_modified ||
-            params.has_pitch_adjustment_active ||
-            Object.values(params.extra_curves).some((c) => c.length > 0) ||
-            Object.keys(params.extra_params).length > 0 ||
-            params.extra_params_removed.size > 0)
-    );
+/** The root's parameters if they can change how the clip sounds. */
+function soundingParams(tl: TimelineState, clip: Clip, root: string): TrackParamsState | null {
+    const params = tl.params_by_root_track[root];
+    if (params === undefined) return null;
+    const matter =
+        params.pitch_edit_user_modified ||
+        params.has_pitch_adjustment_active ||
+        // The vocoder may sing a stretched clip, which takes its original pitch.
+        (clip.playback_rate !== 1 &&
+            tl.tracks.find((t) => t.id === root)?.compose_enabled === true) ||
+        Object.values(params.extra_curves).some((c) => c.length > 0) ||
+        Object.keys(params.extra_params).length > 0 ||
+        params.extra_params_removed.size > 0;
+    return matter ? params : null;
 }
 
 /** The part of the root's parameters that the clip's stem is made from. */
@@ -116,7 +120,7 @@ function paramsKey(tl: TimelineState, params: TrackParamsState, clip: Clip): unk
 function stemKey(
     tl: TimelineState,
     clip: Clip,
-    params: TrackParamsState | undefined,
+    params: TrackParamsState | null,
     engine: unknown,
 ): string {
     const fields = (of: object) => Object.entries(of).filter(([key]) => !NOT_IN_KEY.has(key));
@@ -125,7 +129,7 @@ function stemKey(
         // Fingerprints.
         typeof value === "bigint" ? String(value) : value,
     );
-    const curves = paramsMatter(params) && paramsKey(tl, params, clip);
+    const curves = params && paramsKey(tl, params, clip);
     return hashText(JSON.stringify([own, curves, engine]));
 }
 
@@ -133,7 +137,7 @@ function stemKey(
 const sounds = (clip: Clip): boolean =>
     clip.source_path !== null || clip.midi_take?.preview.enabled === true;
 
-/** `stretch` is in every key: a change of the project's algorithm renders again. */
+/** `stretch` is in every key: a change of the project's stretch settings renders again. */
 export function planStems(tl: TimelineState, sampleRate: number, stretch: string): StemPlan {
     const outputs = trackOutputs(tl.tracks);
     const tracks = new Map(tl.tracks.map((t) => [t.id, t]));
@@ -151,7 +155,7 @@ export function planStems(tl: TimelineState, sampleRate: number, stretch: string
             return [track?.pitch_analysis_algo, track?.compose_enabled];
         });
         clips.push({
-            stem: stemKey(tl, clip, tl.params_by_root_track[root], [sampleRate, stretch, engine]),
+            stem: stemKey(tl, clip, soundingParams(tl, clip, root), [sampleRate, stretch, engine]),
             clipId: clip.id,
             trackId: clip.track_id,
             startSec,
@@ -175,13 +179,13 @@ export function stemScene(tl: TimelineState, clipId: string): { scene: TimelineS
     for (const part of [clip, ...clip.takes]) part.gain = 1;
     clip.clip_gain = 1;
     const root = resolveRootTrackId(tl, clip.track_id) ?? clip.track_id;
-    const params = tl.params_by_root_track[root];
+    const params = soundingParams(tl, clip, root);
     const open = { muted: false, solo: false, volume: 1 };
     const scene: TimelineState = {
         ...tl,
         tracks: tl.tracks.map((t) => ({ ...t, ...open })),
         clips: [clip],
-        params_by_root_track: paramsMatter(params) ? { [root]: structuredClone(params) } : {},
+        params_by_root_track: params ? { [root]: structuredClone(params) } : {},
     };
     return { scene, clip };
 }

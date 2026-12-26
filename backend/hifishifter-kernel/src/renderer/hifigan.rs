@@ -381,6 +381,9 @@ impl HiFiGanRenderer {
                 }
             },
             &|mel_start: usize, mel_end: usize, c0: f64, c1: f64, wf: Arc<Vec<f32>>| {
+                if !crate::host_inference::complete() {
+                    return;
+                }
                 let hash = chunk_hash(c0, c1);
                 let cache_key = (clip_id.clone(), ctx.channel_index, mel_start);
 

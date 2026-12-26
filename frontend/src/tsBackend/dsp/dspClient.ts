@@ -8,10 +8,12 @@ import {
     DspError,
     mixdownRequest,
     outputJson,
+    type Analysis,
     type Mixdown,
     type MixdownOptions,
 } from "./dspModule.ts";
-import type { DspPort, DspProgress, DspReply, DspSource, MixdownCall } from "./dspProtocol.ts";
+import type { DspCall, DspPort, DspProgress, DspReply, DspSource, DspWork } from "./dspProtocol.ts";
+import type { ModelOutput, ModelRequest, ModelRunner } from "./models.ts";
 
 /** A source to mix with: `read` runs only when the Worker needs the audio. */
 export interface SourceRef {
@@ -30,15 +32,23 @@ export interface CallControl {
 export interface ExportControl extends CallControl {
     onProgress?(fraction: number): void;
 }
+/** `models`: the work may need model runs, so its progress must leave room for them. */
+interface RunControl extends ExportControl {
+    models?: boolean;
+}
 
 /** `ErrorCode::ExportCancelled`. */
 export const EXPORT_CANCELLED = "export_cancelled";
+
+/** Work that is done over before the result counts, and the share of the time it takes. */
+const FIRST_PASS_SHARE = 0.1;
+const MODEL_SHARE = 0.8;
 
 type Success = Extract<DspReply, { ok: true }>;
 interface Waiting {
     resolve(reply: Success): void;
     reject(error: Error): void;
-    onProgress?(fraction: number): void;
+    onProgress(fraction: number): void;
 }
 
 /** A Worker that answers `serveDsp` (`dspWorker.ts`). */
@@ -48,6 +58,9 @@ export function startDspWorker(): DspPort {
 
 export class DspClient {
     private readonly start: () => DspPort;
+    private readonly models: ModelRunner | null;
+    /** Whether the module knows the models. */
+    private enabled = false;
     private port: DspPort | null = null;
     private readonly waiting = new Map<number, Waiting>();
     /** What the Worker holds: source id -> version. */
@@ -55,9 +68,13 @@ export class DspClient {
     private nextCall = 1;
     private last: Promise<unknown> = Promise.resolve();
 
-    /** `start` runs at the first mix, and again after a cancelled export. */
-    constructor(start: () => DspPort = startDspWorker) {
+    /**
+     * `start` runs at the first call, and again after a cancelled one. Without `models` there is
+     * no pitch analysis, and no NSF-HiFiGAN in a mix.
+     */
+    constructor(start: () => DspPort = startDspWorker, models: ModelRunner | null = null) {
         this.start = start;
+        this.models = models;
     }
 
     /**
@@ -76,6 +93,17 @@ export class DspClient {
         return (reply as Extract<Success, { mix: Mixdown }>).mix;
     }
 
+    /** The pitch and level of the whole of `source`, one value per `framePeriodMs`. */
+    async analyze(
+        source: SourceRef,
+        framePeriodMs: number,
+        control: CallControl = {},
+    ): Promise<Analysis> {
+        const work = { analyze: { id: source.id, framePeriodMs } };
+        const reply = await this.enqueue(work, [source], control);
+        return (reply as Extract<Success, { analysis: Analysis }>).analysis;
+    }
+
     /** As `mixdown`, but the mix as an audio file in the format of `output`. */
     async exportFile(
         tl: TimelineState,
@@ -85,15 +113,16 @@ export class DspClient {
         control: ExportControl = {},
     ): Promise<Uint8Array> {
         const work = { request: mixdownRequest(tl, options), output: outputJson(output) };
-        const reply = await this.enqueue(work, sources, control);
+        const models = this.models !== null && maySing(tl);
+        const reply = await this.enqueue(work, sources, { ...control, models });
         return (reply as Extract<Success, { file: Uint8Array }>).file;
     }
 
     /** `work` is text by now: the caller may edit the timeline while the call waits. */
     private enqueue(
-        work: Pick<MixdownCall, "request" | "output">,
+        work: DspWork,
         sources: readonly SourceRef[],
-        control: ExportControl = {},
+        control: RunControl = {},
     ): Promise<Success> {
         // One at a time, so `held` is what the Worker holds when the next call is made.
         const result = this.last.then(() => this.run(work, sources, control));
@@ -102,14 +131,11 @@ export class DspClient {
     }
 
     private async run(
-        work: Pick<MixdownCall, "request" | "output">,
+        work: DspWork,
         sources: readonly SourceRef[],
-        control: ExportControl,
+        control: RunControl,
     ): Promise<Success> {
-        const throwIfCancelled = () => {
-            if (control.signal?.aborted) throw new DspError(EXPORT_CANCELLED);
-        };
-        throwIfCancelled();
+        throwIfCancelled(control);
         const wanted = new Map(sources.map((s) => [s.id, s]));
         const drop = [...this.held.keys()].filter(
             (id) => !wanted.has(id) && !control.keep?.has(id),
@@ -118,25 +144,63 @@ export class DspClient {
         const sent = await Promise.all(
             missing.map(async ({ id, version, read }) => ({ id, version, ...(await read()) })),
         );
-        throwIfCancelled();
-        const call: MixdownCall = { call: this.nextCall++, ...work, sources: sent, drop };
-        const cancel = () => this.stop(call.call);
-        control.signal?.addEventListener("abort", cancel);
+        const models = this.models !== null && !this.enabled ? await this.models.available() : [];
+        throwIfCancelled(control);
+
+        const progress = progressOverPasses(control.models ?? false, control.onProgress);
+        let reply: Success;
         try {
-            const reply = await this.send(call, control);
+            reply = await this.pass({ work, sources: sent, drop, models }, control, progress.pass);
             for (const id of drop) this.held.delete(id);
             for (const { id, version } of sent) this.held.set(id, version);
-            return reply;
+            this.enabled = true;
         } catch (e) {
             // Which of the new sources arrived is unknown: send them again next time.
             for (const id of [...drop, ...missing.map((s) => s.id)]) this.held.delete(id);
             throw e;
+        }
+        while ("requests" in reply) {
+            const outputs = await this.runModels(reply.requests, control, progress.models);
+            reply = await this.pass(
+                { work, sources: [], drop: [], outputs },
+                control,
+                progress.pass,
+            );
+        }
+        return reply;
+    }
+
+    private async runModels(
+        requests: readonly ModelRequest[],
+        control: CallControl,
+        onProgress: (fraction: number) => void,
+    ): Promise<ModelOutput[]> {
+        const outputs: ModelOutput[] = [];
+        for (const request of requests) {
+            throwIfCancelled(control);
+            outputs.push(await this.models!.run(request));
+            onProgress(outputs.length / requests.length);
+        }
+        throwIfCancelled(control);
+        return outputs;
+    }
+
+    private async pass(
+        body: Omit<DspCall, "call">,
+        { signal }: CallControl,
+        onProgress: (fraction: number) => void,
+    ): Promise<Success> {
+        const call: DspCall = { call: this.nextCall++, ...body };
+        const cancel = () => this.stop(call.call);
+        signal?.addEventListener("abort", cancel);
+        try {
+            return await this.send(call, onProgress);
         } finally {
-            control.signal?.removeEventListener("abort", cancel);
+            signal?.removeEventListener("abort", cancel);
         }
     }
 
-    private send(call: MixdownCall, { onProgress }: ExportControl): Promise<Success> {
+    private send(call: DspCall, onProgress: (fraction: number) => void): Promise<Success> {
         if (this.port === null) {
             this.port = this.start();
             this.port.addEventListener("message", (event) => this.receive(event.data));
@@ -144,8 +208,8 @@ export class DspClient {
         const port = this.port;
         return new Promise((resolve, reject) => {
             this.waiting.set(call.call, { resolve, reject, onProgress });
-            // The bytes are copied, not moved: the file system may own them.
-            port.postMessage(call, []);
+            // The bytes of a source are copied, not moved: the file system may own them.
+            port.postMessage(call, call.outputs?.map((o) => o.data.buffer as ArrayBuffer) ?? []);
         });
     }
 
@@ -156,15 +220,21 @@ export class DspClient {
         this.waiting.delete(call);
         this.port?.terminate?.();
         this.port = null;
-        this.held.clear();
+        this.forget();
         waiting.reject(new DspError(EXPORT_CANCELLED));
+    }
+
+    /** The module is a new one: it holds nothing. */
+    private forget(): void {
+        this.held.clear();
+        this.enabled = false;
     }
 
     private receive(message: DspReply | DspProgress): void {
         const waiting = this.waiting.get(message.call);
         if (waiting === undefined) return;
         if ("progress" in message) {
-            waiting.onProgress?.(message.progress);
+            waiting.onProgress(message.progress);
             return;
         }
         this.waiting.delete(message.call);
@@ -172,7 +242,45 @@ export class DspClient {
             waiting.resolve(message);
             return;
         }
-        if (message.reset) this.held.clear();
+        if (message.reset) this.forget();
         waiting.reject(new DspError(message.error));
     }
+}
+
+function throwIfCancelled({ signal }: CallControl): void {
+    if (signal?.aborted) throw new DspError(EXPORT_CANCELLED);
+}
+
+/** Whether NSF-HiFiGAN may be part of the mix. */
+const maySing = (tl: TimelineState): boolean =>
+    tl.tracks.some(
+        (t) =>
+            t.compose_enabled &&
+            (t.pitch_analysis_algo === "NsfHifiganOnnx" || t.pitch_analysis_algo === "Unknown"),
+    );
+
+/**
+ * One rising progress for work that may need several passes. Whether it does shows only after
+ * the first: that one gets a small share then, since the model runs take most of the time.
+ */
+function progressOverPasses(
+    withModels: boolean,
+    report: (fraction: number) => void = () => {},
+): { pass(fraction: number): void; models(fraction: number): void } {
+    let from = 0;
+    let share = withModels ? FIRST_PASS_SHARE : 1;
+    let highest = 0;
+    const raise = (fraction: number) => {
+        if (fraction <= highest) return;
+        highest = fraction;
+        report(fraction);
+    };
+    return {
+        pass: (fraction) => raise(from + share * fraction),
+        models: (fraction) => {
+            raise(FIRST_PASS_SHARE + MODEL_SHARE * fraction);
+            from = FIRST_PASS_SHARE + MODEL_SHARE;
+            share = 1 - from;
+        },
+    };
 }

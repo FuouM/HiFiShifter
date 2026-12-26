@@ -132,7 +132,7 @@ export function encodeParamFramesBinary(
 // ── Layout key ───────────────────────────────────────────────────────────────────────────
 
 /** `pitch_analysis::clip_layout_identity`: the id after an ARA tag. */
-function clipLayoutIdentity(id: string): string {
+export function clipLayoutIdentity(id: string): string {
     for (const tag of ["ara-item-", "ara-region-", "ara-clip-"]) {
         const at = id.lastIndexOf(tag);
         if (at >= 0) return id.slice(at + tag.length);
@@ -140,13 +140,52 @@ function clipLayoutIdentity(id: string): string {
     return id;
 }
 
-const quantizeU32 = (x: number, scale: number) => {
+export const quantizeU32 = (x: number, scale: number) => {
     if (!Number.isFinite(x)) return 0;
     const v = Math.sign(x * scale) * Math.round(Math.abs(x * scale));
     return v <= 0 ? 0 : Math.min(v, 0xffffffff);
 };
-const quantizeI64 = (x: number, scale: number) =>
+export const quantizeI64 = (x: number, scale: number) =>
     Number.isFinite(x) ? BigInt(Math.sign(x * scale) * Math.round(Math.abs(x * scale))) : 0n;
+
+/** What a Rust hasher is fed, value by value (integers little-endian). */
+export class HashInput {
+    private readonly parts: Uint8Array[] = [];
+
+    bytes(values: ArrayLike<number>): void {
+        this.parts.push(Uint8Array.from(values));
+    }
+    text(value: string): void {
+        this.parts.push(new TextEncoder().encode(value));
+    }
+    flag(value: boolean): void {
+        this.bytes([value ? 1 : 0]);
+    }
+    u32(value: number): void {
+        this.fixed(4, (view) => view.setUint32(0, value, true));
+    }
+    i64(value: bigint): void {
+        this.fixed(8, (view) => view.setBigInt64(0, value, true));
+    }
+    u64(value: bigint): void {
+        this.fixed(8, (view) => view.setBigUint64(0, value, true));
+    }
+    private fixed(size: number, write: (view: DataView) => void): void {
+        const buffer = new ArrayBuffer(size);
+        write(new DataView(buffer));
+        this.parts.push(new Uint8Array(buffer));
+    }
+
+    done(): Uint8Array {
+        const all = new Uint8Array(this.parts.reduce((n, p) => n + p.length, 0));
+        let at = 0;
+        for (const part of this.parts) {
+            all.set(part, at);
+            at += part.length;
+        }
+        return all;
+    }
+}
 
 /** `pitch_source_projection`: unmuted clips of the root with a source or a pitch reference. */
 export function pitchSourceProjection(tl: TimelineState, root: string) {
@@ -160,20 +199,9 @@ export function pitchSourceProjection(tl: TimelineState, root: string) {
 
 /** `build_root_pitch_layout_key`: blake3 of the frame period and the members' geometry. */
 export function rootPitchLayoutKey(tl: TimelineState, root: string): string {
-    const parts: number[] = [];
-    const push = (bytes: Uint8Array) => parts.push(...bytes);
-    const u32 = (v: number) => {
-        const b = new Uint8Array(4);
-        new DataView(b.buffer).setUint32(0, v, true);
-        push(b);
-    };
-    const i64 = (v: bigint) => {
-        const b = new Uint8Array(8);
-        new DataView(b.buffer).setBigInt64(0, v, true);
-        push(b);
-    };
-    push(new TextEncoder().encode("pitch_root_layout_v1"));
-    u32(quantizeU32(DEFAULT_FRAME_PERIOD_MS, 1000));
+    const hash = new HashInput();
+    hash.text("pitch_root_layout_v1");
+    hash.u32(quantizeU32(DEFAULT_FRAME_PERIOD_MS, 1000));
     const clips = pitchSourceProjection(tl, root).sort((a, b) => {
         const byStart = a.start_sec < b.start_sec ? -1 : a.start_sec > b.start_sec ? 1 : 0;
         if (byStart !== 0) return byStart;
@@ -182,15 +210,17 @@ export function rootPitchLayoutKey(tl: TimelineState, root: string): string {
         return ia < ib ? -1 : ia > ib ? 1 : 0;
     });
     for (const clip of clips) {
-        push(new TextEncoder().encode(clipLayoutIdentity(clip.id)));
-        u32(quantizeU32(clip.start_sec, 1000));
-        u32(quantizeU32(clip.length_sec, 1000));
-        u32(quantizeU32(clip.playback_rate, 10000));
-        i64(quantizeI64(clip.source_start_sec, 1000));
-        u32(quantizeU32(clip.source_end_sec, 1000));
-        parts.push(clip.muted ? 1 : 0, clip.loop_enabled ? 1 : 0, clip.reversed ? 1 : 0);
+        hash.text(clipLayoutIdentity(clip.id));
+        hash.u32(quantizeU32(clip.start_sec, 1000));
+        hash.u32(quantizeU32(clip.length_sec, 1000));
+        hash.u32(quantizeU32(clip.playback_rate, 10000));
+        hash.i64(quantizeI64(clip.source_start_sec, 1000));
+        hash.u32(quantizeU32(clip.source_end_sec, 1000));
+        hash.flag(clip.muted);
+        hash.flag(clip.loop_enabled);
+        hash.flag(clip.reversed);
     }
-    return blake3Hex(Uint8Array.from(parts));
+    return blake3Hex(hash.done());
 }
 
 /** `pitch_ledger::state_of` (`Stale` without its timestamp, as the payload carries it). */

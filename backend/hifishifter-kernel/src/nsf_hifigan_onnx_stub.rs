@@ -1,17 +1,43 @@
-//! HiFiGAN interface without ONNX: no fake model, inference or cache identity.
+//! HiFiGAN without ONNX Runtime. The model is unavailable unless the host of the process runs it
+//! ([`crate::host_inference`], for the wasm module); mel analysis and chunking are then the code
+//! of the real build.
 //!
 //! Signatures must match the real implementation exactly: `lib.rs` swaps this file in via
 //! `#[path]` when the `onnx` feature is off, and callers have one closure type annotation. Change
 //! both together, or the no-ONNX build goes red first (lesson of 35e9f1fc).
 
-use std::sync::Arc;
+#[path = "nsf_hifigan_onnx/chunking.rs"]
+mod chunking;
+#[path = "nsf_hifigan_onnx/config.rs"]
+mod config;
+#[path = "nsf_hifigan_onnx/dsp.rs"]
+mod dsp;
+#[path = "nsf_hifigan_onnx/mel.rs"]
+mod mel;
+#[path = "nsf_hifigan_onnx/mel_stretch.rs"]
+mod mel_stretch;
+#[path = "nsf_hifigan_onnx/model.rs"]
+mod model;
+#[path = "nsf_hifigan_onnx/host_runtime.rs"]
+mod runtime;
+
+/// What `prewarm.rs` and `session.rs` give the shared files in the real build.
+mod prewarm {
+    pub(super) use super::is_available;
+}
+mod session {
+    pub(super) use crate::host_inference::EPOCH as SESSION_EPOCH;
+}
+
+pub use chunking::{env_chunk_sec, env_overlap_sec, infer_pitch_edit_chunked_optimized};
+pub use mel_stretch::infer_pitch_edit_chunked_mel_stretch;
 
 pub fn probe_load() {
     // ONNX feature disabled.
 }
 
 pub fn is_available() -> bool {
-    false
+    crate::host_inference::model(crate::host_inference::HIFIGAN).is_some()
 }
 
 // Stub for ONNX diagnostic info
@@ -100,52 +126,19 @@ pub fn run_benchmark_smoke(_frames: usize, _runs: usize) -> Result<u128, String>
     Err("ONNX feature not compiled".to_string())
 }
 
-// -- chunked-inference stubs (same interface as nsf_hifigan_onnx.rs) --
-// NOTE: the callerless `infer_pitch_edit_chunked` was removed from the real implementation
-// (replaced by infer_pitch_edit_chunked_optimized / _mel_stretch), so it is gone here too.
-// NOTE: render progress reporting moved to the feature-independent `renderer::progress`.
-
-pub fn env_chunk_sec() -> f64 {
-    10.0
-}
-
-pub fn env_overlap_sec() -> f64 {
-    0.1
-}
-
-/// Mel-stretch variant used when caller performs time-stretch in mel-domain
-/// before invoking the vocoder. Stubbed to match real interface when ONNX
-/// feature is disabled so `cargo check` / builds that compile without the
-/// `onnx` feature still succeed.
-pub fn infer_pitch_edit_chunked_mel_stretch(
-    mono: &[f32],
-    _sample_rate: u32,
-    _playback_rate: f64,
-    _start_sec: f64,
-    _midi_at_time: impl Fn(f64) -> f64 + Clone,
-    _formant_shift_fn: impl Fn(f64) -> f32 + Clone,
-    _chunk_sec: f64,
-    _overlap_sec: f64,
-) -> Result<Vec<f32>, String> {
-    // ONNX feature disabled: bypass. We ignore playback_rate and formant
-    // adjustments in the stub and return input PCM unchanged.
-    Ok(mono.to_vec())
-}
-
-pub fn infer_pitch_edit_chunked_optimized(
-    mono_pcm: &[f32],
-    _sample_rate: u32,
-    _start_sec: f64,
-    _midi_at_time: impl Fn(f64) -> f64 + Clone,
-    _formant_shift_at_time: impl Fn(f64) -> f32 + Clone,
-    _chunk_cache_get: &dyn Fn(usize, usize, f64, f64) -> Option<Arc<Vec<f32>>>,
-    _chunk_cache_put: &dyn Fn(usize, usize, f64, f64, Arc<Vec<f32>>),
-) -> Result<Vec<f32>, String> {
-    Ok(mono_pcm.to_vec())
-}
-/// Without ONNX no model cache identity is provided.
+/// Which model the host runs, and how its input is cut.
 pub fn cache_identity() -> Result<String, String> {
-    Err("onnx feature disabled".into())
+    let model = crate::host_inference::model(crate::host_inference::HIFIGAN)
+        .ok_or("onnx feature disabled")?;
+    let mut hash = blake3::Hasher::new();
+    for part in [&model.identity, &model.config] {
+        hash.update(&(part.len() as u64).to_le_bytes());
+        hash.update(part.as_bytes());
+    }
+    hash.update(&crate::synth_clip_cache::RENDER_PIPELINE_VERSION.to_le_bytes());
+    hash.update(&chunking::chunk_max_frames().to_le_bytes());
+    hash.update(&chunking::chunk_overlap_frames().to_le_bytes());
+    Ok(hash.finalize().to_hex().to_string())
 }
 /// Without ONNX there is no model file to digest; same name as the real implementation.
 pub fn model_digest_cached() -> Option<&'static str> {

@@ -4,6 +4,10 @@ Source: `backend/hifishifter-kernel/src/fcpe_onnx.rs`
 
 FCPE pitch analysis through ONNX Runtime.
 
+What does not need ONNX Runtime (mel input, decoding the output, fitting it to the analysis frames)
+is in `fcpe_dsp.rs`, which `fcpe_onnx_stub.rs` uses as well when the host runs the model
+([host_inference.md](host_inference.md)).
+
 ## Session pool (`fcpe_onnx/session_pool.rs`)
 
 - The capacity is 1 by default: the App and the plug-in share one session, and a second caller

@@ -221,6 +221,9 @@ pub fn content_generation(token: &str) -> u64 {
         .unwrap_or(0)
 }
 
+/// Sample rate the analysis works at.
+pub(super) const ANALYSIS_RATE: u32 = 44_100;
+
 /// Identity to key: the only key construction point; to change the key composition, change
 /// only this. The key is a readable string, not a hash (so content generations can evict by
 /// token prefix, and key mismatches are diagnosable): see the design notes page.
@@ -239,7 +242,7 @@ fn content_pitch_key(
             quantize_u32(fp, 1000.0)
         ),
         frame_period_ms: fp,
-        sample_rate: 44100,
+        sample_rate: ANALYSIS_RATE,
     }
 }
 

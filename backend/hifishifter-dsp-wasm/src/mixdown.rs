@@ -12,7 +12,7 @@ use hifishifter_kernel::mixdown::{
 use hifishifter_kernel::pitch_editing::does_clip_need_processor_render;
 use hifishifter_kernel::renderer::pitch_curve_is_renderable;
 use hifishifter_kernel::state::TimelineState;
-use hifishifter_kernel::time_stretch::UserStretchAlgorithm;
+use hifishifter_kernel::time_stretch::{update_project_stretch_overrides, UserStretchAlgorithm};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::Path;
@@ -32,6 +32,9 @@ pub struct MixdownRequest {
     pub apply_pitch_edit: bool,
     #[serde(default)]
     pub stretch: UserStretchAlgorithm,
+    /// NSF-HiFiGAN stretches the clips it sings itself, instead of `stretch`.
+    #[serde(default = "enabled")]
+    pub hifigan_mel_stretch: bool,
     /// Root tracks with `has_pitch_adjustment_active`: runtime state that serde skips.
     #[serde(default)]
     pub pitch_adjusted_roots: Vec<String>,
@@ -83,6 +86,10 @@ impl SourceStore {
             MixdownPcm::whole(sample_rate, channels, samples, identity),
         );
         Ok(())
+    }
+
+    pub(crate) fn get(&self, id: &str) -> Option<&MixdownPcm> {
+        self.sources.get(id)
     }
 
     pub fn remove(&mut self, id: &str) -> bool {
@@ -144,6 +151,7 @@ fn prepare(
         // mix with another stretch than the project asks for.
         return Err("SoundTouch is not in the wasm module".to_string());
     }
+    update_project_stretch_overrides(Some(request.stretch), Some(request.hifigan_mel_stretch));
     let mut timeline = request.timeline;
     // The active take's fields live in the take; loading projects them onto the clip.
     timeline.normalize_clip_takes();

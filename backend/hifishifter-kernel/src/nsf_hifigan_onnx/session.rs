@@ -3,7 +3,8 @@
 //! Design notes: docs/backend/hifishifter-kernel/nsf_hifigan_onnx/session.md
 
 use super::chunking::{chunk_max_frames, chunk_overlap_frames};
-use super::config::{read_config, resolve_model_paths, NsfHifiganConfig};
+use super::config::NsfHifiganConfig;
+use super::model_paths::{read_config, resolve_model_paths};
 use super::run::NEURAL_RUNS;
 use crate::ort::init::ensure_ort_init_logged;
 use crate::ort::shared_session::{PoisonPolicy, SharedSession};

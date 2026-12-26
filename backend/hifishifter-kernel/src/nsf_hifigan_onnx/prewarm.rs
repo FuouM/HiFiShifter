@@ -2,7 +2,7 @@
 //!
 //! Design notes: docs/backend/hifishifter-kernel/nsf_hifigan_onnx/prewarm.md
 
-use super::config::resolve_model_paths;
+use super::model_paths::resolve_model_paths;
 use super::session::{active_ep, get_or_init_shared_session};
 use crate::ort::init::ensure_ort_init_logged;
 use crate::ort::prewarm::PrewarmState;

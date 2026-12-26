@@ -38,12 +38,10 @@ export async function glueClipsCommand(
     // Before the checkpoint: a bake that rejects leaves the project and its history alone.
     const plan = glueBakePlan(tl, clipIds);
     const bake = session.host.bakeGlue;
-    const stretch =
-        session.project.stretchAlgorithmOverride ?? session.settings.defaultStretchAlgorithm;
     let baked = null;
     if (plan !== null && bake !== undefined) {
         const before = clipsText(tl, clipIds);
-        baked = await bake(tl, plan, stretch);
+        baked = await bake(tl, plan, session.stretchSettings());
         // The bake takes seconds, and the project stays editable meanwhile.
         if (clipsText(session.timeline, clipIds) !== before)
             throw new Error("the clips changed while they were rendered; glue them again");

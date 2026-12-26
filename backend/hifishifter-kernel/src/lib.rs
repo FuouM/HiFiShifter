@@ -148,7 +148,6 @@ pub mod host_pcm_cache;
 pub mod rd_tension;
 pub mod world_vocoder;
 
-#[cfg(feature = "onnx")]
 pub mod mel_utils;
 
 // `nsf_hifigan_onnx` / `hnsep_onnx` / `fcpe_onnx` use their stubs when the `onnx` feature is
@@ -165,6 +164,9 @@ pub mod hnsep_onnx;
 #[path = "hnsep_onnx_stub.rs"]
 pub mod hnsep_onnx;
 
+pub mod host_inference;
+
+pub mod fcpe_dsp;
 #[cfg(feature = "onnx")]
 pub mod fcpe_onnx;
 #[cfg(not(feature = "onnx"))]

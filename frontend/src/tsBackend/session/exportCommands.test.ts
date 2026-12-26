@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import fixtureText from "../../../../backend/hifishifter-kernel/tests/fixtures/ts-port/export-trace.json?raw";
 import { DspClient } from "../dsp/dspClient.ts";
 import { createDspHost } from "../dsp/dspHost.ts";
-import type { MixdownCall } from "../dsp/dspProtocol.ts";
+import type { DspCall } from "../dsp/dspProtocol.ts";
 import { memoryFs, type MemoryFs } from "../kernel/memoryFs.ts";
 import { normalizeClipTakes } from "../kernel/timeline.ts";
 import { decode } from "../serde/codec.ts";
@@ -19,11 +19,11 @@ import { Session } from "./session.ts";
 const TONE = "/a/tone.wav";
 let fs: MemoryFs;
 let session: Session;
-let calls: MixdownCall[];
+let calls: DspCall[];
 let terminated: number;
 let events: unknown[];
 /** Answers a call; by default with progress 0.5 and a four-byte file. */
-let answer: (call: MixdownCall, send: (message: object) => void) => void;
+let answer: (call: DspCall, send: (message: object) => void) => void;
 
 const invoke = (command: string, args?: Record<string, unknown>) =>
     backendForSession(session).invoke(command, args) as Promise<Record<string, unknown>>;
@@ -56,8 +56,8 @@ beforeEach(() => {
         const listeners: ((event: MessageEvent) => void)[] = [];
         return {
             postMessage: (message) => {
-                calls.push(message as MixdownCall);
-                answer(message as MixdownCall, (data) =>
+                calls.push(message as DspCall);
+                answer(message as DspCall, (data) =>
                     listeners.forEach((l) => l({ data } as MessageEvent)),
                 );
             },
@@ -137,10 +137,12 @@ describe("cancelling", () => {
 });
 
 describe("what is rendered", () => {
-    const heard = () =>
-        (JSON.parse(calls.at(-1)!.request).timeline.clips as { id: string; muted: boolean }[])
+    const heard = () => {
+        const { request } = calls.at(-1)!.work as { request: string };
+        return (JSON.parse(request).timeline.clips as { id: string; muted: boolean }[])
             .filter((c) => !c.muted)
             .map((c) => c.id);
+    };
 
     it("leaves out clips without their file, on muted tracks and outside the range", async () => {
         await invoke("export_audio_advanced", request());

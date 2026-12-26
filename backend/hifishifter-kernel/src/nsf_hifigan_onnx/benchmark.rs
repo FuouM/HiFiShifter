@@ -2,7 +2,7 @@
 //!
 //! Design notes: docs/backend/hifishifter-kernel/nsf_hifigan_onnx/benchmark.md
 
-use super::config::{read_config, resolve_model_paths};
+use super::model_paths::{read_config, resolve_model_paths};
 use crate::ort::init::ensure_ort_init_logged;
 use ort::session::Session;
 use ort::value::Tensor;

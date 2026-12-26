@@ -104,11 +104,20 @@ export default defineConfig(({ mode }) => ({
         // vendor 已按库拆分（react/redux/radix-ui/icons/tauri）；主 chunk 为应用代码本身。
         chunkSizeWarningLimit: 1000,
     },
+    // Only the ONNX Worker of the TS backend imports it. Found that late, it would reload the page,
+    // and with it goes the project in memory.
+    optimizeDeps: { include: ["onnxruntime-web/webgpu"] },
     server: {
         port: 5173,
         strictPort: true,
-        // The DSP module of the TS backend lies in `../backend` (`src/tsBackend/dsp`).
-        fs: { allow: [projectRoot, resolve(projectRoot, "../backend/hifishifter-dsp-wasm")] },
+        // The DSP module of the TS backend and the models lie in `../backend` (`src/tsBackend/dsp`).
+        fs: {
+            allow: [
+                projectRoot,
+                resolve(projectRoot, "../backend/hifishifter-dsp-wasm"),
+                resolve(projectRoot, "../backend/src-tauri/resources/models"),
+            ],
+        },
         watch: {
             // 避免监听过多文件
             ignored: ["**/node_modules/**", "**/dist/**"],
