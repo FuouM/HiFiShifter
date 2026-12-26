@@ -548,7 +548,7 @@
         ],
         "take_id": "clip_ref_take_1"
       },
-      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "state_blake3": "c16af51c38679397d4d22cfbccedd49e3996790a02652d60fcb97b28477bb612",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:2n/0e len=2.5 src=true*]",
@@ -580,28 +580,28 @@
         "pitch_source_notes": [],
         "take_id": "take_pure"
       },
-      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "state_blake3": "c16af51c38679397d4d22cfbccedd49e3996790a02652d60fcb97b28477bb612",
       "summary": null
     },
     {
       "result": {
         "error": "take_not_found: missing"
       },
-      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "state_blake3": "c16af51c38679397d4d22cfbccedd49e3996790a02652d60fcb97b28477bb612",
       "summary": null
     },
     {
       "result": {
         "error": "not_a_midi_take"
       },
-      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "state_blake3": "c16af51c38679397d4d22cfbccedd49e3996790a02652d60fcb97b28477bb612",
       "summary": null
     },
     {
       "result": {
         "error": "clip_not_found: missing"
       },
-      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "state_blake3": "c16af51c38679397d4d22cfbccedd49e3996790a02652d60fcb97b28477bb612",
       "summary": null
     },
     {
@@ -621,7 +621,7 @@
         ],
         "take_id": "take_follow"
       },
-      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "state_blake3": "c16af51c38679397d4d22cfbccedd49e3996790a02652d60fcb97b28477bb612",
       "summary": null
     },
     {
@@ -663,7 +663,7 @@
           "velocity": 70
         }
       ],
-      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "state_blake3": "c16af51c38679397d4d22cfbccedd49e3996790a02652d60fcb97b28477bb612",
       "summary": null
     },
     {
@@ -678,7 +678,7 @@
           "velocity": 90
         }
       ],
-      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "state_blake3": "c16af51c38679397d4d22cfbccedd49e3996790a02652d60fcb97b28477bb612",
       "summary": null
     },
     {
@@ -702,7 +702,7 @@
           "velocity": 90
         }
       ],
-      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "state_blake3": "c16af51c38679397d4d22cfbccedd49e3996790a02652d60fcb97b28477bb612",
       "summary": null
     },
     {
@@ -710,7 +710,7 @@
         "hash": "fea77e7741e7e2749f7e54d07ba971d7e4273f0b04043326620b9dfff5c2ab13",
         "notes": 4
       },
-      "state_blake3": "f1a0ea121dd3cda8f5d7b0ea31fee15bfd51a61ef11b14b3908aca39a39793d2",
+      "state_blake3": "d457c509d2411738fccc89d59e1c7de77aa0140dd5a86b303d1f442557c88d89",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:4n/0e len=3.5 src=true*]",
@@ -739,42 +739,42 @@
       "result": {
         "error": "midi_take_conflict"
       },
-      "state_blake3": "f1a0ea121dd3cda8f5d7b0ea31fee15bfd51a61ef11b14b3908aca39a39793d2",
+      "state_blake3": "d457c509d2411738fccc89d59e1c7de77aa0140dd5a86b303d1f442557c88d89",
       "summary": null
     },
     {
       "result": {
         "error": "invalid_patch: note index 99 out of range"
       },
-      "state_blake3": "f1a0ea121dd3cda8f5d7b0ea31fee15bfd51a61ef11b14b3908aca39a39793d2",
+      "state_blake3": "d457c509d2411738fccc89d59e1c7de77aa0140dd5a86b303d1f442557c88d89",
       "summary": null
     },
     {
       "result": {
         "error": "invalid_patch: replace_notes is exclusive"
       },
-      "state_blake3": "f1a0ea121dd3cda8f5d7b0ea31fee15bfd51a61ef11b14b3908aca39a39793d2",
+      "state_blake3": "d457c509d2411738fccc89d59e1c7de77aa0140dd5a86b303d1f442557c88d89",
       "summary": null
     },
     {
       "result": {
         "error": "invalid_patch: replace_notes appears more than once"
       },
-      "state_blake3": "f1a0ea121dd3cda8f5d7b0ea31fee15bfd51a61ef11b14b3908aca39a39793d2",
+      "state_blake3": "d457c509d2411738fccc89d59e1c7de77aa0140dd5a86b303d1f442557c88d89",
       "summary": null
     },
     {
       "result": {
         "error": "invalid_patch: note time"
       },
-      "state_blake3": "f1a0ea121dd3cda8f5d7b0ea31fee15bfd51a61ef11b14b3908aca39a39793d2",
+      "state_blake3": "d457c509d2411738fccc89d59e1c7de77aa0140dd5a86b303d1f442557c88d89",
       "summary": null
     },
     {
       "result": {
         "error": "invalid_patch: note pitch"
       },
-      "state_blake3": "f1a0ea121dd3cda8f5d7b0ea31fee15bfd51a61ef11b14b3908aca39a39793d2",
+      "state_blake3": "d457c509d2411738fccc89d59e1c7de77aa0140dd5a86b303d1f442557c88d89",
       "summary": null
     },
     {
@@ -782,7 +782,7 @@
         "hash": "c425ca3092d43176e084920ded1662c622a1d25f9ec15e631b0962cae490b424",
         "notes": 3
       },
-      "state_blake3": "0a7fa6ca498e9878d7b3bae8a1756b47a4a332545514fc03492ac8f4c7a391e2",
+      "state_blake3": "a22f018cea57c26aea983e5eb9f47e1ba82f6b5048da38525091a92b1134edc4",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
@@ -812,7 +812,7 @@
         "hash": "7cf7921024c6f9cbb215de14706a697f4e8a27b3fbe04a353da204c7c8268035",
         "notes": 2
       },
-      "state_blake3": "9dd31104db40cf00f2b55d7858a302f1222b30fac42e489a2e92b2ca2417c5f3",
+      "state_blake3": "0ad21920da336fea0ef7ff376950c2a80749ef64da3bcde63a70cf0a4ebb9f29",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
@@ -842,7 +842,7 @@
         "hash": "8baf25501e68998983f6f9776888f06ebec2715f711ca177967e7f6c442f03da",
         "notes": 2
       },
-      "state_blake3": "3bdf609ff08091bbcd0d0073d793b939c81b1e5dbaf3a0d47a343e1ffbfaa527",
+      "state_blake3": "8db37482d8e18f3c878fe5bdcfb00ced16ed070684b3177d8bd29e787aa2e9a7",
       "summary": null
     },
     {
@@ -871,7 +871,7 @@
         ],
         "take_id": "take_bend"
       },
-      "state_blake3": "3bdf609ff08091bbcd0d0073d793b939c81b1e5dbaf3a0d47a343e1ffbfaa527",
+      "state_blake3": "8db37482d8e18f3c878fe5bdcfb00ced16ed070684b3177d8bd29e787aa2e9a7",
       "summary": null
     },
     {
@@ -879,7 +879,7 @@
         "hash": "bb7eb4f2faa8610afc300ff0eaed4e1ac558a0449c97dbdf81bb17cdafb8267d",
         "notes": 2
       },
-      "state_blake3": "8b1a687a27aff596bb5a41bf9a572ae09ec4028be2dcc2af2551e7dd2d7adba6",
+      "state_blake3": "cccd35a86fc191ef15f8cf887adc0db86201d18cb53971ce8c950746f5cea48d",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
@@ -908,19 +908,19 @@
       "result": {
         "error": "not_a_midi_take"
       },
-      "state_blake3": "8b1a687a27aff596bb5a41bf9a572ae09ec4028be2dcc2af2551e7dd2d7adba6",
+      "state_blake3": "cccd35a86fc191ef15f8cf887adc0db86201d18cb53971ce8c950746f5cea48d",
       "summary": null
     },
     {
       "result": {
         "error": "take_not_found: take_none"
       },
-      "state_blake3": "8b1a687a27aff596bb5a41bf9a572ae09ec4028be2dcc2af2551e7dd2d7adba6",
+      "state_blake3": "cccd35a86fc191ef15f8cf887adc0db86201d18cb53971ce8c950746f5cea48d",
       "summary": null
     },
     {
       "result": "clip#1",
-      "state_blake3": "618340b9f91768497980d09239505eba56cba9cbe99438b28f7fde7595d3c301",
+      "state_blake3": "4fcfab16741b7ca8f428566f076c06cf3f000a815d54cf1510dd9bc900a640e5",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
@@ -948,7 +948,7 @@
     },
     {
       "result": "clip#2",
-      "state_blake3": "cf15650ca05a648d918559b3aea15e920f2c82be5c21b71fb102d72868e04092",
+      "state_blake3": "baee98be6ec749901307352ca2f769c7a8864b99e4eca94cf8c8432fab98ce25",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
@@ -977,7 +977,7 @@
     },
     {
       "result": "clip#3",
-      "state_blake3": "c78e127b777e9915529d16da12835711a7b0305ba2f264ae4669e0e3375a9a89",
+      "state_blake3": "14161c0ce9daecccefa068f1ef13a22361f4edfcee2b97b85f2799d7034a85f3",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
@@ -1010,14 +1010,14 @@
       "result": {
         "error": "invalid_start_sec"
       },
-      "state_blake3": "c78e127b777e9915529d16da12835711a7b0305ba2f264ae4669e0e3375a9a89",
+      "state_blake3": "14161c0ce9daecccefa068f1ef13a22361f4edfcee2b97b85f2799d7034a85f3",
       "summary": null
     },
     {
       "result": {
         "error": "invalid_length_sec"
       },
-      "state_blake3": "c78e127b777e9915529d16da12835711a7b0305ba2f264ae4669e0e3375a9a89",
+      "state_blake3": "14161c0ce9daecccefa068f1ef13a22361f4edfcee2b97b85f2799d7034a85f3",
       "summary": null
     },
     {
@@ -1046,7 +1046,7 @@
         ],
         "take_id": "clip#2_take_1"
       },
-      "state_blake3": "c78e127b777e9915529d16da12835711a7b0305ba2f264ae4669e0e3375a9a89",
+      "state_blake3": "14161c0ce9daecccefa068f1ef13a22361f4edfcee2b97b85f2799d7034a85f3",
       "summary": null
     },
     {
@@ -1054,7 +1054,7 @@
         "hash": "1a61de9713ff96750175316a888b4feec60786b0e5ab3696ef4c64d28b52996a",
         "notes": 0
       },
-      "state_blake3": "9a1e1c32b922d2174066af49a64881e88d8d6b7e185d53b3db3673e65d25e4e8",
+      "state_blake3": "fd3f105b3fbee23e399675320f46673526d6b215c0d7bf0e79a1a0860e85b6ae",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
@@ -1093,7 +1093,7 @@
           "track#1"
         ]
       },
-      "state_blake3": "854b9c5f7d2951393741bd67ce0afd71929b1eb1be5c2121024d225895d4f7a4",
+      "state_blake3": "a0d1e6888eef12ceaa700de40f4e3dc6028b8040e8f59d220854067f6ec3e112",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
@@ -1132,7 +1132,7 @@
         "notes": 2,
         "tracks": []
       },
-      "state_blake3": "5b96972d52f839e40040e3e5a53a1d3200f7b2224c7faabe0955e89b3e77a213",
+      "state_blake3": "d7d84fd73e0f1b3683ce0921081da3fd34cc090d82db10719318d0c88eda536d",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
@@ -1169,7 +1169,7 @@
         "error": "midi_pitch_source_missing",
         "validate": "midi_pitch_source_missing"
       },
-      "state_blake3": "5b96972d52f839e40040e3e5a53a1d3200f7b2224c7faabe0955e89b3e77a213",
+      "state_blake3": "d7d84fd73e0f1b3683ce0921081da3fd34cc090d82db10719318d0c88eda536d",
       "summary": null
     },
     {
@@ -1177,7 +1177,7 @@
         "error": "midi_pitch_source_stale",
         "validate": "midi_pitch_source_stale"
       },
-      "state_blake3": "5b96972d52f839e40040e3e5a53a1d3200f7b2224c7faabe0955e89b3e77a213",
+      "state_blake3": "d7d84fd73e0f1b3683ce0921081da3fd34cc090d82db10719318d0c88eda536d",
       "summary": null
     },
     {
@@ -1190,7 +1190,7 @@
           "track#2"
         ]
       },
-      "state_blake3": "99d798c618e7548093aa2b058f7c071a4c6cfdc9538b98c66669fb2596e0039c",
+      "state_blake3": "bfa4ff1d122ac9efc55c6fde94f60532e861d26b969997fc2736c691bd86b981",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
@@ -1229,7 +1229,7 @@
         "error": "not_a_midi_take",
         "validate": "not_a_midi_take"
       },
-      "state_blake3": "99d798c618e7548093aa2b058f7c071a4c6cfdc9538b98c66669fb2596e0039c",
+      "state_blake3": "bfa4ff1d122ac9efc55c6fde94f60532e861d26b969997fc2736c691bd86b981",
       "summary": null
     },
     {
@@ -1237,7 +1237,7 @@
         "notes": 2,
         "source": "bend"
       },
-      "state_blake3": "1a0b23219dde8785925c6019926469807c5a28ca0a1d13bdaad16e426a8e4b2f",
+      "state_blake3": "4e0dd44e2e1f59ff1d72c3a6f37022752e1007170d08e365c56788ecb5ad6a61",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
@@ -1276,7 +1276,7 @@
         "error": "midi_pitch_reference_self",
         "validate": "midi_pitch_reference_self"
       },
-      "state_blake3": "1a0b23219dde8785925c6019926469807c5a28ca0a1d13bdaad16e426a8e4b2f",
+      "state_blake3": "4e0dd44e2e1f59ff1d72c3a6f37022752e1007170d08e365c56788ecb5ad6a61",
       "summary": null
     },
     {
@@ -1284,7 +1284,7 @@
         "error": "not_a_midi_take",
         "validate": "not_a_midi_take"
       },
-      "state_blake3": "1a0b23219dde8785925c6019926469807c5a28ca0a1d13bdaad16e426a8e4b2f",
+      "state_blake3": "4e0dd44e2e1f59ff1d72c3a6f37022752e1007170d08e365c56788ecb5ad6a61",
       "summary": null
     },
     {
@@ -1292,7 +1292,7 @@
         "error": "clip_not_found: missing",
         "validate": "clip_not_found: missing"
       },
-      "state_blake3": "1a0b23219dde8785925c6019926469807c5a28ca0a1d13bdaad16e426a8e4b2f",
+      "state_blake3": "4e0dd44e2e1f59ff1d72c3a6f37022752e1007170d08e365c56788ecb5ad6a61",
       "summary": null
     },
     {
@@ -1300,7 +1300,7 @@
         "notes": 3,
         "source": "melody.mid"
       },
-      "state_blake3": "b9d38bd3889eca441efacd55163208b040821e553d96ba412ba5b3b4b092fbdc",
+      "state_blake3": "e353a0e46e8ad39a3c42b82b57e4c9066409c0b515fd9313d82a90a7d302990f",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 color=emerald [clip_ref_take_1:3n/0e len=3.5 src=true*]",
@@ -1360,7 +1360,7 @@
         ],
         "take_id": "take_a"
       },
-      "state_blake3": "b9d38bd3889eca441efacd55163208b040821e553d96ba412ba5b3b4b092fbdc",
+      "state_blake3": "e353a0e46e8ad39a3c42b82b57e4c9066409c0b515fd9313d82a90a7d302990f",
       "summary": null
     },
     {
@@ -1380,7 +1380,7 @@
         ],
         "take_id": "take_loop"
       },
-      "state_blake3": "b9d38bd3889eca441efacd55163208b040821e553d96ba412ba5b3b4b092fbdc",
+      "state_blake3": "e353a0e46e8ad39a3c42b82b57e4c9066409c0b515fd9313d82a90a7d302990f",
       "summary": null
     }
   ]

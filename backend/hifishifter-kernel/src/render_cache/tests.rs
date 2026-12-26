@@ -134,3 +134,42 @@ fn admission_counters_diff_and_summarise() {
     // No skips -> no noise output.
     assert_eq!(AdmissionCounters::default().reason_summary(), "");
 }
+
+/// A one-shot CLI must be able to flush `manual` / `onExit` buffered entries
+/// at the process boundary: otherwise the next process never sees the cache
+/// (R2-01: a successful wait-ready followed by RENDER_NOT_READY).
+#[test]
+fn flush_pending_blocking_drains_the_buffered_queue() {
+    use super::format::EntryKind;
+    use std::sync::Arc;
+    let rt = RuntimeSettingsSnapshot {
+        write_mode: WriteMode::Manual,
+        ..snapshot()
+    };
+    let hash = 0x5eed_1234_abcd_0001u64;
+    dispatch(
+        writer::PendingEntry {
+            kind: EntryKind::Rendered,
+            hash,
+            sample_rate: 44_100,
+            project_id: 0,
+            take_id: None,
+            primary: Arc::new(vec![0.25f32; 1024]),
+            secondary: None,
+            bytes: 4096,
+        },
+        &rt,
+    );
+    assert!(
+        pending_queue().lock_or_recover().entries.len() >= 1,
+        "manual write mode must buffer the entry in-process"
+    );
+    let stats = flush_pending_blocking(Duration::from_secs(10)).expect("writer flush");
+    assert!(stats.flushed_entries >= 1);
+    assert!(stats.flushed_bytes >= 4096);
+    assert_eq!(
+        pending_queue().lock_or_recover().entries.len(),
+        0,
+        "the buffered queue must be drained by the process-boundary flush"
+    );
+}

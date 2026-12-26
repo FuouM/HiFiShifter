@@ -1423,6 +1423,31 @@ fn any_effective_pitch_change_in_range(
     false
 }
 
+/// The truthful result of attempting to apply pitch processing to one clip.
+///
+/// A bare boolean cannot distinguish "this clip intentionally needs no pitch
+/// processing" from "processing was required but the analysis/model was not
+/// ready". Render paths treat the latter as a hard failure instead of keeping
+/// the raw PCM and claiming success.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum PitchEditApplication {
+    /// The clip intentionally does not need pitch processing.
+    NotNeeded,
+    /// Pitch processing was applied (or satisfied by the render cache).
+    Applied,
+    /// Processing is required but its analysis input is not ready yet.
+    Pending { reason: String },
+    /// Processing is required but the configured backend/curve cannot run.
+    Unavailable { reason: String },
+}
+
+impl PitchEditApplication {
+    pub fn is_applied(&self) -> bool {
+        matches!(self, Self::Applied)
+    }
+}
+
 /// v2: Apply pitch edit to a single clip's stereo segment in-place.
 ///
 /// Semantics:
@@ -1437,13 +1462,13 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
     seg_start_sec: f64,
     sample_rate: u32,
     pcm_stereo: &mut Vec<f32>,
-) -> Result<bool, String> {
+) -> Result<PitchEditApplication, String> {
     if pcm_stereo.len() < 2 {
-        return Ok(false);
+        return Ok(PitchEditApplication::NotNeeded);
     }
 
     let Some((track, entry)) = clip_pitch_edit_state(timeline, clip) else {
-        return Ok(false);
+        return Ok(PitchEditApplication::NotNeeded);
     };
     let child_offset_cfg = active_child_pitch_offset_config(timeline, &clip.track_id);
     let has_child_pitch_offset = child_offset_cfg.is_some();
@@ -1452,7 +1477,7 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
 
     let algo = PitchEditAlgorithm::from_track_algo(&track.pitch_analysis_algo);
     if matches!(algo, PitchEditAlgorithm::Bypass) {
-        return Ok(false);
+        return Ok(PitchEditApplication::NotNeeded);
     }
 
     // The three decisions share [`hifigan_effect_flags`] (Compose gate applied).
@@ -1498,7 +1523,7 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
     // processor; the caller pre-stretches externally per [`processor_should_handle_stretch`].
     if !track.compose_enabled && !entry.has_pitch_adjustment_active && !processor_effect_processing
     {
-        return Ok(false);
+        return Ok(PitchEditApplication::NotNeeded);
     }
 
     // A processor declaring handles_time_stretch with playback_rate != 1.0 must render for its
@@ -1528,7 +1553,7 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
         && !has_child_formant_offset
         && !needs_processor_stretch
     {
-        return Ok(false);
+        return Ok(PitchEditApplication::NotNeeded);
     }
 
     let frame_period_ms = entry.frame_period_ms.max(0.1);
@@ -1566,7 +1591,7 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
         && !has_child_formant_offset
         && !needs_processor_stretch
     {
-        return Ok(false);
+        return Ok(PitchEditApplication::NotNeeded);
     }
 
     // Backend unavailable (e.g. the ONNX session failed to load): the processor returns its input
@@ -1581,7 +1606,19 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
                 crate::time_stretch::resolved_external_stretch_algorithm(),
             );
         }
-        return Ok(false);
+        let needs_processing = has_pitch_user_edit
+            || extra_processing
+            || tension_processing
+            || formant_processing
+            || growl_processing
+            || has_child_pitch_offset
+            || has_child_formant_offset;
+        if needs_processing {
+            return Ok(PitchEditApplication::Unavailable {
+                reason: "pitch_backend_unavailable".to_string(),
+            });
+        }
+        return Ok(PitchEditApplication::NotNeeded);
     }
 
     log::trace!(
@@ -1627,7 +1664,9 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
                         crate::time_stretch::resolved_external_stretch_algorithm(),
                     );
                 }
-                return Ok(false);
+                return Ok(PitchEditApplication::Pending {
+                    reason: "pitch_analysis_pending".to_string(),
+                });
             }
             // Pure effect/stretch processing: pass an empty curve; the processor falls back to an
             // external time-stretch algorithm.
@@ -1651,7 +1690,7 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
                 || formant_processing
                 || needs_processor_stretch)
         {
-            return Ok(false);
+            return Ok(PitchEditApplication::NotNeeded);
         }
     }
 
@@ -1823,7 +1862,9 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
         })?;
 
     let Some(processed_channels) = processed_channels else {
-        return Ok(false);
+        return Ok(PitchEditApplication::Unavailable {
+            reason: "processor_unavailable".to_string(),
+        });
     };
 
     // If the output size differs from the input, resize the Vec and write (per-channel frame count
@@ -1881,7 +1922,7 @@ pub fn maybe_apply_pitch_edit_to_clip_segment(
     // realtime mix path does; a NaN would reach the caches and export.
     crate::seam::sanitize_finite_in_place(pcm_stereo);
 
-    Ok(true)
+    Ok(PitchEditApplication::Applied)
 }
 
 pub fn is_pitch_edit_active(timeline: &TimelineState) -> bool {

@@ -9,7 +9,8 @@ pub const EXTRA_DYN: &str = "extra:dyn";
 pub const EXTRA_VOLUME: &str = "extra:volume";
 pub const EXTRA_BREATH_GAIN: &str = "extra:breath_gain";
 
-pub(super) const DEFAULT_FRAME_PERIOD_MS: f64 = 5.0;
+/// The default parameter-frame grid period shared by every curve surface.
+pub const DEFAULT_FRAME_PERIOD_MS: f64 = 5.0;
 pub(super) const MAX_RUN_VALUES: usize = 1_000_000;
 pub(super) const MAX_RUNS_PER_PARAM: usize = 65_536;
 

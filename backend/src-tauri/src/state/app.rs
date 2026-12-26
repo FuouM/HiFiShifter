@@ -600,9 +600,16 @@ impl AppState {
         let p = self.project.lock_or_recover().clone();
         ProjectMetaPayload {
             name: p.name,
-            path: p.path,
+            path: p
+                .path
+                .as_deref()
+                .map(crate::mcp::path_safety::display_path_str),
             dirty: p.dirty,
-            recent: p.recent,
+            recent: p
+                .recent
+                .iter()
+                .map(|path| crate::mcp::path_safety::display_path_str(path))
+                .collect(),
             notes_markdown: p.notes_markdown,
             base_scale: p.base_scale,
             use_custom_scale: p.use_custom_scale,
@@ -856,6 +863,14 @@ impl AppState {
     pub fn history_state_json(&self) -> serde_json::Value {
         let h = self.timeline_history.lock_or_recover();
         let (undo_depth, redo_depth) = history_depths_of(&h);
+        let can_undo_agent = h.position > 0
+            && h.records.get(h.position - 1).is_some_and(|record| {
+                record.source == hifishifter_kernel::state::HistorySource::Agent
+            });
+        let can_redo_agent = h
+            .records
+            .get(h.position + 1)
+            .is_some_and(|record| record.source == hifishifter_kernel::state::HistorySource::Agent);
         // With started_at_ms == 0 (history never cleared nor checkpointed since start) use the
         // current time, so the initial row does not show 1970.
         let started_at_ms = if h.started_at_ms == 0 {
@@ -885,6 +900,9 @@ impl AppState {
             "position": h.position,
             "undoDepth": undo_depth,
             "redoDepth": redo_depth,
+            "canUndoAgent": can_undo_agent,
+            "canRedoAgent": can_redo_agent,
+            "scope": "session",
             "records": records,
         })
     }
@@ -1057,7 +1075,7 @@ impl AppState {
         target: usize,
         intent: HistoryJumpIntent,
     ) -> TimelineStatePayload {
-        self.set_history_position_guarded(target, intent, None)
+        self.set_history_position_guarded(target, intent, None).0
     }
 
     /// MCP validates its revision while holding the same timeline lock used by GUI edits.
@@ -1066,25 +1084,42 @@ impl AppState {
         target: usize,
         intent: HistoryJumpIntent,
         expected: Option<(&str, &str)>,
-    ) -> TimelineStatePayload {
+    ) -> (
+        TimelineStatePayload,
+        hifishifter_editor_service::host::HistoryJumpOutcome,
+    ) {
         let mut tl = self.timeline.lock_or_recover();
         if expected.is_some_and(|(revision, instance)| {
             crate::mcp::revision_for_history(self, &tl, instance) != revision
         }) {
+            let (revision, instance) = expected.expect("expected revision checked above");
+            let current = crate::mcp::revision_for_history(self, &tl, instance);
             let mut payload = tl.to_payload();
             payload.ok = false;
-            return payload;
+            return (
+                payload,
+                hifishifter_editor_service::host::HistoryJumpOutcome::RevisionConflict {
+                    expected: revision.to_string(),
+                    current,
+                },
+            );
         }
         let mut h = self.timeline_history.lock_or_recover();
         if target >= h.records.len() || target == h.position {
             let (undo_depth, redo_depth) = history_depths_of(&h);
+            let history_empty = h.records.is_empty();
             drop(h);
             let mut payload = self.timeline_payload(&tl);
             payload.project = Some(self.project_meta_payload());
             payload.ok = false;
             payload.undo_depth = Some(undo_depth);
             payload.redo_depth = Some(redo_depth);
-            return payload;
+            let outcome = if history_empty {
+                hifishifter_editor_service::host::HistoryJumpOutcome::Empty
+            } else {
+                hifishifter_editor_service::host::HistoryJumpOutcome::InvalidPosition
+            };
+            return (payload, outcome);
         }
         // Leaving the current position: fill its snapshot from the live timeline (for jump-back).
         let current_position = h.position;
@@ -1106,7 +1141,10 @@ impl AppState {
             payload.ok = false;
             payload.undo_depth = Some(undo_depth);
             payload.redo_depth = Some(redo_depth);
-            return payload;
+            return (
+                payload,
+                hifishifter_editor_service::host::HistoryJumpOutcome::SnapshotMissing,
+            );
         };
         /*
          * 【撤销不得删除分析结果】音节分析是素材派生物，不是用户意图 —— 它按
@@ -1211,7 +1249,12 @@ impl AppState {
         // Back to the frontend: that step's notes if a notes edit was crossed, else None.
         payload.notes_markdown = target_notes;
         payload.param_selection_restore = param_selection_restore;
-        payload
+        (
+            payload,
+            hifishifter_editor_service::host::HistoryJumpOutcome::Applied {
+                revision: String::new(),
+            },
+        )
     }
 
     /// When the effective scale changes, invalidates all render caches and triggers a background

@@ -1,6 +1,7 @@
 use super::*;
 use crate::state::ClipTake;
 use hifishifter_kernel::channel_decision::ChannelDecisionRecord;
+use hifishifter_kernel::channel_policy::ChannelScanOutcome;
 use hifishifter_kernel::config::ChannelImportPolicy;
 
 /// Write a temporary WAV; `identical = true` gives L == R (fake stereo).

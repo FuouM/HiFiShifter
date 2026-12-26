@@ -61,6 +61,7 @@ hifishifter-kernel = { workspace = true, features = ["soundtouch"] }
 hifishifter-host-link.workspace = true
 hifishifter-clipboard.workspace = true
 hifishifter-mcp.workspace = true
+hifishifter-editor-service.workspace = true
 hifishifter-mcp-edit.workspace = true
 tokio-util.workspace = true
 tokio = { version = "1", features = ["time", "sync", "macros", "rt-multi-thread"] }

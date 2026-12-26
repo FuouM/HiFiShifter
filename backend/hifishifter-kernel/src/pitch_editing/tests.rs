@@ -430,7 +430,7 @@ fn compose_off_leaves_pcm_untouched() {
             .expect("maybe_apply must not error");
 
     assert!(
-        !applied,
+        !applied.is_applied(),
         "Compose 关闭 ⇒ 处理器不得被应用（applied 应为 false）"
     );
     assert_eq!(
@@ -493,7 +493,7 @@ fn mel_stretch_with_pending_analysis_keeps_timeline_length() {
     assert_eq!(
         pcm.len(),
         expected_frames * 2,
-        "mel-stretch clip with pending analysis must keep timeline length (applied={applied})"
+        "mel-stretch clip with pending analysis must keep timeline length (applied={applied:?})"
     );
     assert!(pcm.iter().any(|&v| v.abs() > 1e-4));
 }

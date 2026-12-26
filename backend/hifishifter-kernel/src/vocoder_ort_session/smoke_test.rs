@@ -111,7 +111,7 @@ pub(super) fn smoke_test_gpu_session(
     // Step logs: if the smoke test hangs (historically it held the global build lock forever),
     // these marks show which step.
     let smoke_started = std::time::Instant::now();
-    log::warn!("ort_session[{role:?}]: smoke stage=begin ep={ep_name}");
+    log::info!("ort_session[{role:?}]: smoke stage=begin ep={ep_name}");
 
     // Collect f32 tensor input metadata first so the `session` borrow ends
     // before the session is moved into the helper thread below.
@@ -179,7 +179,7 @@ pub(super) fn smoke_test_gpu_session(
             .collect();
         plans.push((input_name, test_shape, *tensor_ty));
     }
-    log::warn!(
+    log::info!(
         "ort_session[{role:?}]: smoke stage=inputs_planned count={} elapsed_ms={}",
         plans.len(),
         smoke_started.elapsed().as_millis()
@@ -210,7 +210,7 @@ pub(super) fn smoke_test_gpu_session(
     }
 
     if input_pairs.is_empty() {
-        log::warn!("ort_session[{role:?}]: GPU smoke test skipped (no f32 tensor inputs)");
+        log::info!("ort_session[{role:?}]: GPU smoke test skipped (no f32 tensor inputs)");
         return Ok(session);
     }
 
@@ -218,7 +218,7 @@ pub(super) fn smoke_test_gpu_session(
     // run), and a fresh DML session may hang after a device switch: run the smoke test on a
     // helper thread with a timeout and return an error so the caller falls back. A DirectML
     // timeout also marks DirectML unusable for the process (see disable_directml).
-    log::warn!(
+    log::info!(
         "ort_session[{role:?}]: smoke stage=tensors_ready elapsed_ms={} — spawning inference thread",
         smoke_started.elapsed().as_millis()
     );
@@ -239,7 +239,7 @@ pub(super) fn smoke_test_gpu_session(
 
     match rx.recv_timeout(timeout) {
         Ok((result, session)) => {
-            log::warn!(
+            log::info!(
                 "ort_session[{role:?}]: smoke stage=inference_returned elapsed_ms={}",
                 smoke_started.elapsed().as_millis()
             );

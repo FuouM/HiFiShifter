@@ -11,6 +11,7 @@ import {
 } from "../clip.ts";
 import { populateClipFileMetadata } from "../fileMeta.ts";
 import type { HostFs } from "../host.ts";
+import { normalizeCurveStorageWindows } from "../linkedParams.ts";
 import {
     clearUntrustedChannelSeals,
     migrateLegacyBreathSeparation,
@@ -112,6 +113,7 @@ export async function finalizeTimelineForSession(
     run(normalizeTakes);
     run(migrateCommonParamCurves);
     run(separateLegacyBreath);
+    run(normalizeCurveStorageWindows);
     run(normalizeTrackOrderAndTempoMap);
     for (const clip of tl.clips) await populateClipFileMetadata(fs, clip);
     run(syncTakesFromFlat);

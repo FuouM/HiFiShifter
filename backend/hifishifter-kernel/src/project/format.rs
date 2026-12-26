@@ -1,6 +1,6 @@
 //! Project file model, version constant and wire-format (de)serialization.
 
-use super::migrate::apply_load_migrations;
+use super::migrate::{apply_load_migrations, LoadMigrationReport};
 use super::scale::{default_base_scale, CustomScale};
 use crate::state::{SynthPipelineKind, TimelineState};
 use crate::time_stretch::UserStretchAlgorithm;
@@ -161,6 +161,14 @@ pub fn read_project_file_version(bytes: &[u8]) -> Option<u32> {
 /// Load a project file from bytes with automatic format detection: MessagePack first (v3), then
 /// JSON as fallback (v1/v2 compatibility).
 pub fn load_project_file(bytes: &[u8]) -> Result<ProjectFile, String> {
+    load_project_file_with_report(bytes).map(|(pf, _)| pf)
+}
+
+/// Like [`load_project_file`] but also returns the load-boundary migration
+/// report (see [`LoadMigrationReport`]).
+pub fn load_project_file_with_report(
+    bytes: &[u8],
+) -> Result<(ProjectFile, LoadMigrationReport), String> {
     // Try MessagePack first (new format).
     if let Ok(pf) = rmp_serde::from_slice::<ProjectFile>(bytes) {
         return Ok(apply_load_migrations(pf));

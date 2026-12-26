@@ -39,9 +39,12 @@ pub(crate) enum Fidelity {
     #[allow(dead_code)]
     PassThrough,
     /// The page swallowed the key and we repost it; must first prove the host did not handle it.
+    // Both variants are built by the Windows primitive only; they stay platform-neutral names.
+    #[cfg_attr(not(windows), allow(dead_code))]
     Synthetic,
     /// Repost with real input (`SendInput`); costs a temporary focus loan, so only used after
     /// the synthetic path failed for this key (see `Arbiter::escalate`).
+    #[cfg_attr(not(windows), allow(dead_code))]
     Injected,
     /// No path on this platform: take the key but neither deliver nor speak.
     #[allow(dead_code)]
@@ -72,10 +75,13 @@ pub(crate) enum EscapeError {
     /// Host window not found (bridge process, destroyed or invisible window).
     NoHostWindow,
     /// Host not in the foreground; posting now could hit another application.
+    #[cfg_attr(not(windows), allow(dead_code))]
     NotForeground,
     /// The key is not in this platform's key table.
+    #[cfg_attr(not(windows), allow(dead_code))]
     UnsupportedKey,
     /// The post itself failed (window destroyed meanwhile, etc.).
+    #[cfg_attr(not(windows), allow(dead_code))]
     PostFailed,
 }
 
@@ -94,10 +100,13 @@ impl EscapeError {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum TargetKind {
     /// The host thread's focus window (most likely to handle the key).
+    #[cfg_attr(not(windows), allow(dead_code))]
     Focus,
     /// The last host window that had focus before the plugin took it.
+    #[cfg_attr(not(windows), allow(dead_code))]
     PreviousFocus,
     /// Top of the owner chain (old behaviour).
+    #[cfg_attr(not(windows), allow(dead_code))]
     RootOwner,
 }
 
@@ -299,6 +308,7 @@ impl Arbiter {
     }
 
     /// The view regained focus: restart the bookkeeping.
+    #[cfg(windows)]
     pub(crate) fn note_focus_regained(&mut self) {
         self.host_native.clear();
         // Probe/observation are void too (their baseline belongs to the previous focus).

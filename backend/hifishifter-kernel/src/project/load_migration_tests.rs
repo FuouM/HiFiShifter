@@ -1,4 +1,7 @@
+use super::migrate::apply_load_migrations;
+use super::tests::project;
 use super::*;
+use std::path::Path;
 
 /// A v7 project stores media fields only inside takes; the Clip-level
 /// fields are an in-memory projection and are not serialized. Loading must
@@ -250,4 +253,50 @@ fn legacy_dense_pitch_edit_is_cleared_once_at_load() {
     let entry = &loaded.timeline.params_by_root_track["track"];
     assert_eq!(entry.pitch_edit, edit);
     assert!(entry.pitch_edit_user_modified);
+}
+
+/// R2-05: the load-boundary migration report must count the dense
+/// `pitch_edit` cleanup that used to vanish before the receipt was built.
+#[test]
+fn load_migration_report_counts_dense_pitch_edit_cleanup() {
+    let mut pf = project("legacy");
+    pf.version = 2;
+    for index in 0..14 {
+        let mut entry = crate::state::TrackParamsState::default();
+        entry.pitch_orig = vec![1.0; 8];
+        entry.pitch_edit = vec![1.0; 8];
+        pf.timeline
+            .params_by_root_track
+            .insert(format!("root-{index}"), entry);
+    }
+    let (pf, report) = apply_load_migrations(pf);
+    assert_eq!(report.cleared_legacy_dense_pitch_edit_curves, 14);
+    assert!(report.changed_anything());
+    let receipt = load_boundary_migration_receipt(
+        &report,
+        &serde_json::json!({
+            "removed_legacy_curve_aliases": 0,
+            "retained_legacy_curve_aliases": 0,
+            "removed_orphan_param_blocks": 0,
+            "retained_param_blocks": 0,
+        }),
+    );
+    assert_eq!(receipt["kind"], "load_boundary_migration");
+    assert_eq!(receipt["reason"], "load_boundary_cleanup");
+    assert_eq!(receipt["cleared_legacy_dense_pitch_edit_curves"], 14);
+
+    // Re-loading the normalized timeline must be an idempotent no-op.
+    let bytes = serialize_project_file_for_path(&pf, Path::new("song.hshp")).unwrap();
+    let (_, second) = load_project_file_with_report(&bytes).unwrap();
+    assert_eq!(second, LoadMigrationReport::default());
+    let receipt = load_boundary_migration_receipt(
+        &second,
+        &serde_json::json!({
+            "removed_legacy_curve_aliases": 0,
+            "retained_legacy_curve_aliases": 0,
+            "removed_orphan_param_blocks": 0,
+            "retained_param_blocks": 0,
+        }),
+    );
+    assert_eq!(receipt["reason"], "already_normalized");
 }

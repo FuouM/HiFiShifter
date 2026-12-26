@@ -5,7 +5,6 @@
 use crate::ort::init::ensure_ort_init;
 use crate::ort::model_resolve;
 use crate::ort::prewarm::PrewarmState;
-use crate::ort::shared_session::{PoisonPolicy, SharedSession};
 use crate::sync::MutexExt;
 use num_complex::Complex32;
 use ort::session::Session;
@@ -14,6 +13,18 @@ use ort::value::TensorElementType;
 use rustfft::FftPlanner;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+mod session_pool;
+
+pub use session_pool::{scope_session_pool, FcpeSessionPoolScope};
+use session_pool::{SessionLease, POOL};
+
+/// Bounded wait for the global build lease, so a hung build cannot block the analysis forever.
+const BUILD_LOCK_WAIT: Duration = Duration::from_secs(20);
+
+/// An EP change during a build discards the stale result; give up after this many rebuilds.
+const BUILD_ATTEMPTS: usize = 3;
 
 /// FCPE model frequency range — must match the model's training parameters.
 /// Source: HachiTune FCPEPitchDetector.h (open-ai-tuning/HachiTune)
@@ -42,7 +53,6 @@ fn cent_to_hz(cent: f64) -> f64 {
     10.0 * (2.0f64).powf(cent / 1200.0)
 }
 
-static SESSION: SharedSession<Mutex<Session>> = SharedSession::new("fcpe", PoisonPolicy::Error);
 static PREWARM: PrewarmState = PrewarmState::new();
 
 fn debug_enabled() -> bool {
@@ -96,18 +106,35 @@ fn build_session_with_ep(onnx_path: &Path) -> Result<Session, String> {
     Ok(session)
 }
 
-fn get_or_init_shared_session(
-) -> Result<Arc<Mutex<Session>>, crate::vocoder_ort_session::SessionBuildError> {
-    SESSION.get_or_build(|| {
+/// Builds one session under the global single-flight build lease (DirectML forbids concurrent
+/// builds, and a build beside another session's first inference), with the EP generation it was
+/// built for.
+fn build_new_session(
+) -> Result<(Arc<Mutex<Session>>, u64), crate::vocoder_ort_session::SessionBuildError> {
+    let _build_flight = crate::vocoder_ort_session::acquire_session_build_lock(BUILD_LOCK_WAIT)?;
+    for _ in 0..BUILD_ATTEMPTS {
+        let generation = crate::vocoder_ort_session::ep_settings_generation();
         ensure_ort_init()?;
-        let onnx_path = resolve_model_path()?;
-        Ok(Mutex::new(build_session_with_ep(&onnx_path)?))
-    })
+        let session = build_session_with_ep(&resolve_model_path()?)?;
+        if crate::vocoder_ort_session::ep_settings_generation() == generation {
+            return Ok((Arc::new(Mutex::new(session)), generation));
+        }
+        log::warn!(
+            "[fcpe] inference device changed during session build — rebuilding with the new EP"
+        );
+    }
+    Err("inference device kept changing during session build".into())
+}
+
+/// Ensures at least one session exists (prewarm).
+fn ensure_session() -> Result<(), crate::vocoder_ort_session::SessionBuildError> {
+    SessionLease::acquire(build_new_session).map(drop)
 }
 
 /// Drop the shared session to release GPU/CPU memory. Called on app exit.
 pub fn drop_shared_session() {
-    SESSION.drop_at_shutdown(log::Level::Error);
+    POOL.clear();
+    log::info!("[fcpe] shared session dropped");
 }
 
 /// Reset the shared session so the next inference rebuilds it with the
@@ -115,7 +142,7 @@ pub fn drop_shared_session() {
 pub fn update_ort_ep(_choice: &str, _device_id: Option<i32>) {
     crate::vocoder_ort_session::set_runtime_ep_override(Some(_choice.to_string()));
     crate::vocoder_ort_session::set_runtime_dml_device_id(_device_id);
-    SESSION.reset();
+    POOL.clear();
     // Async prewarm: rebuild the session in the background with the new EP right away, moving the
     // seconds-long build off the pitch-analysis hot path. A test process must not leave stray
     // build threads (see `async_session_prewarm_enabled`).
@@ -125,7 +152,7 @@ pub fn update_ort_ep(_choice: &str, _device_id: Option<i32>) {
     std::thread::Builder::new()
         .name("ort-session-prewarm-fcpe".into())
         .spawn(|| {
-            if let Err(e) = get_or_init_shared_session() {
+            if let Err(e) = ensure_session() {
                 log::warn!("[fcpe] session pre-warm failed: {e}");
             }
         })
@@ -149,7 +176,7 @@ pub fn ensure_background_prewarm() {
             // "noise at startup").
             let _busy = crate::diagnostics_busy::enter("prewarm-fcpe");
             let _budget = crate::vocoder_ort_session::DiagnosticBudget::enter(2);
-            let res = get_or_init_shared_session().map(|_| ());
+            let res = ensure_session();
             // Not getting a lease is not a verdict (see `prewarm_verdict`): a diagnostic run holds
             // the build lease throughout and prewarm may time out waiting on it. That neither means
             // the model is broken nor should be cached as "unavailable" (the render chain would
@@ -661,7 +688,7 @@ fn read_fcpe_model_io(session: &Session) -> FcpeModelIo {
     };
 
     if debug_enabled() {
-        log::warn!("fcpe_onnx: model io = {io_summary}");
+        log::info!("fcpe_onnx: model io = {io_summary}");
     }
 
     FcpeModelIo {
@@ -871,7 +898,8 @@ pub fn infer_f0_hz_f32(
         .round()
         .max(1.0) as usize;
 
-    let shared = get_or_init_shared_session()?;
+    let lease = SessionLease::acquire(build_new_session)?;
+    let shared = lease.session();
 
     // Stage 1 (brief lock): read the model I/O metadata. It is fixed once the session object is
     // initialized, and stays identical for one model file even if the session is rebuilt.

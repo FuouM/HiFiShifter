@@ -2,6 +2,7 @@
 //!
 //! Design notes: docs/backend/hifishifter-kernel/mixdown/options.md
 
+use super::pitch_report::PitchEditApplicationReport;
 use crate::encode::OutputSpec;
 use crate::gain::GainScope;
 use crate::time_stretch::StretchAlgorithm;
@@ -63,10 +64,16 @@ pub struct MixdownResult {
     pub bytes_written: u64,
     /// Peak absolute sample after channel conditioning (0.0 for silence).
     pub peak_linear: f32,
+    /// Peak before an optional peak guard / streaming gain was applied.
+    pub peak_before_linear: f32,
+    /// Linear gain applied after conditioning (1.0 when none).
+    pub applied_gain_linear: f32,
     /// Samples whose absolute value exceeded 1.0 after conditioning.
     pub clipped_samples: u64,
     /// Number of sample frames written (per channel).
     pub sample_frames: u64,
+    /// Truthful per-clip pitch-edit application outcome (never just the request flag).
+    pub pitch_edit_application: PitchEditApplicationReport,
 }
 
 pub(super) fn mixdown_cancelled(opts: &MixdownOptions) -> bool {

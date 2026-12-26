@@ -1,6 +1,9 @@
 //! Native dependency build of the kernel (WORLD, Signalsmith Stretch, SoundTouchDLL, vslib)
 //! and injection of the build identity.
 //!
+//! `cargo:warning=` is only for degraded paths someone must see; progress uses plain `println!`
+//! (shown by `cargo build -vv`).
+//!
 //! Design notes: docs/backend/hifishifter-kernel/build.md
 
 use hifishifter_build_support::{git_info, product_version};
@@ -77,7 +80,7 @@ fn main() {
     let skip_native = std::env::var("HIFISHIFTER_SKIP_NATIVE_BUILD").unwrap_or_default();
     if skip_native == "1" {
         println!(
-            "cargo:warning=[kernel-native] Skipping native library builds (HIFISHIFTER_SKIP_NATIVE_BUILD=1)"
+            "[kernel-native] Skipping native library builds (HIFISHIFTER_SKIP_NATIVE_BUILD=1)"
         );
         return;
     }
@@ -150,6 +153,10 @@ fn build_world_static() {
         world.flag("/utf-8");
     } else {
         world.flag("-std=c++11");
+        // 上游 WORLD 的初始化方式固有产生这两类；只在此 cc::Build 边界静音，
+        // 不设 world.warnings(false)，也不改第三方源码（pin 校验会拒绝）。
+        world.flag_if_supported("-Wno-missing-field-initializers");
+        world.flag_if_supported("-Wno-unused-parameter");
     }
 
     world.compile("world");
@@ -170,7 +177,7 @@ fn build_vslib() {
     let target_lc = target.to_lowercase();
     if !(target_lc.contains("windows") && target_lc.contains("x86_64")) {
         println!(
-            "cargo:warning=[vslib] target '{}' not an x86_64 Windows target; skipping link/copy of vslib_x64",
+            "[vslib] target '{}' not an x86_64 Windows target; skipping link/copy of vslib_x64",
             target
         );
         return;
@@ -329,7 +336,7 @@ fn soundtouch_pinned_commit() -> String {
 fn verify_soundtouch_checkout(st_src_path: &Path) {
     let pinned = soundtouch_pinned_commit();
     if !st_src_path.join(".git").exists() {
-        println!("cargo:warning=[soundtouch] source has no .git; skipping pin and pristine checks");
+        println!("[soundtouch] source has no .git; skipping pin and pristine checks");
         return;
     }
     // safe.directory=*: the checkout may come from another user/WSL (dubious ownership); this
@@ -353,7 +360,7 @@ fn verify_soundtouch_checkout(st_src_path: &Path) {
              pinned revision - a retagged upstream must never reach audio code silently."
         );
     }
-    println!("cargo:warning=[soundtouch] pin verified: {head}");
+    println!("[soundtouch] pin verified: {head}");
 
     let dirty = Command::new("git")
         .args([
@@ -381,7 +388,7 @@ fn verify_soundtouch_checkout(st_src_path: &Path) {
              the pinned revision."
         );
     }
-    println!("cargo:warning=[soundtouch] checkout is pristine (upstream sources unmodified)");
+    println!("[soundtouch] checkout is pristine (upstream sources unmodified)");
 }
 
 /// Local SDK mirror root: `HIFISHIFTER_SDK_MIRROR`, else `third_party/sdk-mirror` at the repo
@@ -457,19 +464,17 @@ fn build_soundtouch() {
     // network clone must not run; (3) the skip switch is handled by main().
     if is_mobile_target() {
         println!(
-            "cargo:warning=[soundtouch] target {} is mobile; skipping SoundTouchDLL (desktop-only)",
+            "[soundtouch] target {} is mobile; skipping SoundTouchDLL (desktop-only)",
             target_os()
         );
         return;
     }
     if std::env::var_os("CARGO_FEATURE_SOUNDTOUCH").is_none() {
-        println!(
-            "cargo:warning=[soundtouch] feature 'soundtouch' is off; skipping SoundTouchDLL build"
-        );
+        println!("[soundtouch] feature 'soundtouch' is off; skipping SoundTouchDLL build");
         return;
     }
 
-    println!("cargo:warning=[kernel-native] starting build_soundtouch...");
+    println!("[kernel-native] starting build_soundtouch...");
 
     let st_src = format!("{}/soundtouch-static/soundtouch", THIRD_PARTY);
 
@@ -487,7 +492,7 @@ fn build_soundtouch() {
             // Local mirror first: offline machines get sources without network (see
             // scripts/setup/export-sdk-mirror.ps1).
             println!(
-                "cargo:warning=[soundtouch] importing source from the local mirror: {}",
+                "[soundtouch] importing source from the local mirror: {}",
                 mirror_entry.display()
             );
             if st_src_path.exists() {
@@ -499,7 +504,7 @@ fn build_soundtouch() {
             let _ = std::fs::create_dir_all(parent);
             copy_dir_tree(&mirror_entry, st_src_path)
                 .expect("[soundtouch] failed to import source from the local mirror");
-            println!("cargo:warning=[soundtouch] SoundTouch source imported from the mirror");
+            println!("[soundtouch] SoundTouch source imported from the mirror");
             verify_soundtouch_checkout(st_src_path);
         } else if sdk_offline_requested() {
             eprintln!("\n========================================");
@@ -514,7 +519,7 @@ fn build_soundtouch() {
             eprintln!("========================================\n");
             panic!("SoundTouch source unavailable offline. See the message above.");
         } else {
-            println!("cargo:warning=[soundtouch] SoundTouch source not found, auto-cloning...");
+            println!("[soundtouch] SoundTouch source not found, auto-cloning...");
             if st_src_path.exists() {
                 let _ = std::fs::remove_dir_all(st_src_path);
             }
@@ -548,7 +553,7 @@ fn build_soundtouch() {
                 eprintln!("========================================\n");
                 panic!("SoundTouch source clone failed. See error message above for instructions.");
             }
-            println!("cargo:warning=[soundtouch] SoundTouch source cloned successfully");
+            println!("[soundtouch] SoundTouch source cloned successfully");
             verify_soundtouch_checkout(st_src_path);
         }
     } else {
@@ -563,16 +568,13 @@ fn build_soundtouch() {
     let target = std::env::var("TARGET").unwrap_or_default();
     let target_os = std::env::var("CARGO_CFG_TARGET_OS")
         .unwrap_or_else(|_| target.split('-').nth(2).unwrap_or_default().to_string());
-    println!(
-        "cargo:warning=[soundtouch] TARGET={} TARGET_OS={}",
-        target, target_os
-    );
+    println!("[soundtouch] TARGET={} TARGET_OS={}", target, target_os);
 
     let is_windows = target_os == "windows";
     let is_apple = target_os == "macos";
 
     println!(
-        "cargo:warning=[soundtouch] is_windows={} is_apple={}",
+        "[soundtouch] is_windows={} is_apple={}",
         is_windows, is_apple
     );
 
@@ -600,10 +602,7 @@ fn build_soundtouch() {
         .unwrap_or_else(|| "default".to_string());
     let build_dir =
         native_build_root().join(format!("soundtouch-{}-{}", target_slug(), generator_key));
-    println!(
-        "cargo:warning=[soundtouch] build_dir={}",
-        build_dir.display()
-    );
+    println!("[soundtouch] build_dir={}", build_dir.display());
 
     // Include shim for the resource script: only Windows compiles .rc. The content must be
     // byte-stable and is not rewritten when equal, so rc.exe's dependency timestamp is not
@@ -617,7 +616,7 @@ fn build_soundtouch() {
             std::fs::write(&shim_header, RC_SHIM_AFXRES_H)
                 .expect("[soundtouch] failed to write the RC include shim");
             println!(
-                "cargo:warning=[soundtouch] wrote RC include shim: {}",
+                "[soundtouch] wrote RC include shim: {}",
                 shim_header.display()
             );
         }
@@ -629,7 +628,7 @@ fn build_soundtouch() {
     // a broken cache). The only criterion: a directory without a cache must not be reused.
     if !cache_path.is_file() && has_entries(&build_dir) {
         println!(
-            "cargo:warning=[soundtouch] {} is a build tree without CMakeCache.txt (an interrupted configure); wiping it",
+            "[soundtouch] {} is a build tree without CMakeCache.txt (an interrupted configure); wiping it",
             build_dir.display()
         );
         remove_tree(&build_dir);
@@ -643,7 +642,7 @@ fn build_soundtouch() {
         });
         if cached_generator.is_some_and(|value| value != generator) {
             println!(
-                "cargo:warning=[soundtouch] generator changed from {} to {}; reconfiguring",
+                "[soundtouch] generator changed from {} to {}; reconfiguring",
                 cached_generator.unwrap_or("unknown"),
                 generator
             );
@@ -663,10 +662,7 @@ fn build_soundtouch() {
         is_apple,
         apple_arch.as_deref(),
     ) {
-        println!(
-            "cargo:warning=[soundtouch] reusing {} (up to date)",
-            build_dir.display()
-        );
+        println!("[soundtouch] reusing {} (up to date)", build_dir.display());
     } else {
         // Retry once: the criterion above stops leftover directories but not a configure
         // interrupted midway; wiping and retrying turns such leftovers into a successful build.
@@ -696,7 +692,7 @@ fn build_soundtouch() {
                 }
             }
         }
-        println!("cargo:warning=[soundtouch] cmake build succeeded");
+        println!("[soundtouch] cmake build succeeded");
     }
 
     // Step 3: Find the built SoundTouchDLL shared library
@@ -716,10 +712,7 @@ fn build_soundtouch() {
             build_dir.display()
         )
     });
-    println!(
-        "cargo:warning=[soundtouch] found shared lib: {}",
-        lib_src.display()
-    );
+    println!("[soundtouch] found shared lib: {}", lib_src.display());
 
     // Force a stable, relocatable Mach-O install name.
     if is_apple {
@@ -1000,10 +993,7 @@ fn configure_and_build_soundtouch(
     cfg.arg("-DSOUNDSTRETCH=OFF");
     if let Some(generator) = requested_generator {
         cfg.arg("-G").arg(generator);
-        println!(
-            "cargo:warning=[soundtouch] using pinned CMAKE_GENERATOR={}",
-            generator
-        );
+        println!("[soundtouch] using pinned CMAKE_GENERATOR={}", generator);
     }
     if is_windows {
         // The quotes are for rc.exe: OUT_DIR may lie under a path with spaces.
@@ -1022,7 +1012,7 @@ fn configure_and_build_soundtouch(
         }
     }
 
-    println!("cargo:warning=[soundtouch] spawning cmake configure...");
+    println!("[soundtouch] spawning cmake configure...");
     let output = cfg
         .output()
         .map_err(|error| format!("[soundtouch] failed to run cmake configure: {error}"))?;
@@ -1040,7 +1030,7 @@ fn configure_and_build_soundtouch(
             output.status.code()
         ));
     }
-    println!("cargo:warning=[soundtouch] cmake configure succeeded");
+    println!("[soundtouch] cmake configure succeeded");
 
     // Step 2: CMake build - only the DLL target we actually load.
     let mut bld = Command::new("cmake");
@@ -1048,7 +1038,7 @@ fn configure_and_build_soundtouch(
     bld.arg("--target").arg("SoundTouchDLL");
     bld.arg("--config").arg("Release");
 
-    println!("cargo:warning=[soundtouch] spawning cmake build...");
+    println!("[soundtouch] spawning cmake build...");
     let output = bld
         .output()
         .map_err(|error| format!("[soundtouch] failed to run cmake build: {error}"))?;

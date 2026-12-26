@@ -458,6 +458,8 @@ export const KERNEL_SCHEMA: SchemaTable = {
             {"name": "selected_track_id", "key": "selected_track_id", "ty": {"t": "option", "of": {"t": "prim", "p": "string"}}, "default": {"k": "type"}},
             {"name": "selected_clip_id", "key": "selected_clip_id", "ty": {"t": "option", "of": {"t": "prim", "p": "string"}}, "default": {"k": "type"}},
             {"name": "bpm", "key": "bpm", "ty": {"t": "prim", "p": "f64"}},
+            {"name": "bar_offset_sec", "key": "bar_offset_sec", "ty": {"t": "prim", "p": "f64"}, "default": {"k": "type"}},
+            {"name": "pickup_beats", "key": "pickup_beats", "ty": {"t": "prim", "p": "f64"}, "default": {"k": "type"}},
             {"name": "playhead_sec", "key": "playhead_sec", "ty": {"t": "prim", "p": "f64"}, "default": {"k": "type"}},
             {"name": "project_sec", "key": "project_sec", "ty": {"t": "prim", "p": "f64"}},
             {"name": "params_by_root_track", "key": "params_by_root_track", "ty": {"t": "map", "of": {"t": "ref", "name": "TrackParamsState"}, "sorted": true}, "skipIf": "isEmptyMap", "default": {"k": "type"}},

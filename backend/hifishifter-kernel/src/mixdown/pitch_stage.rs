@@ -5,9 +5,11 @@
 
 use super::gain::sample_automation_curve_at_sec;
 use super::host_pcm::apply_host_pitch_edit;
+use super::pitch_report::PitchEditApplicationReport;
 use super::plan::ActivePlan;
 use super::segment::{SegmentBuf, SegmentTiming};
 use super::{MixContext, MixCounters};
+use crate::pitch_editing::PitchEditApplication;
 use crate::state::TimelineState;
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
@@ -51,6 +53,7 @@ pub(super) fn apply_pitch_stage(
     in_channels: u16,
     host_hashes: &HashMap<&str, blake3::Hash>,
     counters: &mut MixCounters,
+    pitch_report: &mut PitchEditApplicationReport,
     timing: &SegmentTiming,
     mut segment: SegmentBuf,
 ) -> Result<SegmentBuf, String> {
@@ -125,7 +128,6 @@ pub(super) fn apply_pitch_stage(
     if opts.apply_pitch_edit {
         let seg_start_sec = clip_start_sec + pre_silence_sec + loop_seg_local_start_sec;
         let mut seg = segment.into_owned();
-        let mut rendered_ok = false;
         let mut used_cache = false;
 
         // Hit: use the whole-clip render result, skipping decode/resample/stretch/pitch-edit
@@ -156,49 +158,55 @@ pub(super) fn apply_pitch_stage(
             }
         }
 
-        if !used_cache {
-            let applied = if sources.is_some() {
-                apply_host_pitch_edit(
-                    timeline,
-                    clip,
-                    seg_start_sec,
-                    out_rate,
-                    in_channels,
-                    host_hashes[source_path.as_str()],
-                    &mut seg,
-                    opts.cancel_flag.as_deref(),
-                )
+        let outcome = if used_cache {
+            PitchEditApplication::Applied
+        } else if sources.is_some() {
+            let applied = apply_host_pitch_edit(
+                timeline,
+                clip,
+                seg_start_sec,
+                out_rate,
+                in_channels,
+                host_hashes[source_path.as_str()],
+                &mut seg,
+                opts.cancel_flag.as_deref(),
+            )?;
+            if applied {
+                PitchEditApplication::Applied
             } else {
-                crate::pitch_editing::maybe_apply_pitch_edit_to_clip_segment(
-                    timeline,
-                    clip,
-                    clip_start_sec,
-                    seg_start_sec,
-                    out_rate,
-                    &mut seg,
-                )
-            };
-            match applied {
-                Ok(true) => rendered_ok = true,
-                Ok(false) => rendered_ok = true,
-                Err(e) => {
-                    if sources.is_some() {
-                        return Err(e);
-                    }
-                    // As before: a processor failure does not degrade to unprocessed audio;
-                    // log and continue (the clip is not backfilled, see below).
-                    //
-                    // Rate-limit: this path runs per clip and one bad source can fail every
-                    // segment; per-line ERRORs would drown the unique "this synthesis failed"
-                    // signal.
-                    crate::log_limiter::emit_limited_key(
-                        log::Level::Error,
-                        "mixdown.pitch-edit-failed",
-                        format_args!("[pitch_edit] clip_id={} ERROR: {e}", clip.id),
-                    );
-                }
+                PitchEditApplication::NotNeeded
             }
-        }
+        } else {
+            crate::pitch_editing::maybe_apply_pitch_edit_to_clip_segment(
+                timeline,
+                clip,
+                clip_start_sec,
+                seg_start_sec,
+                out_rate,
+                &mut seg,
+            )
+            .unwrap_or_else(|e| {
+                // A processor failure is reported in the application result, so the raw audio
+                // left in `seg` never counts as rendered output (nor is it backfilled below).
+                //
+                // Rate-limit: this path runs per clip and one bad source can fail every
+                // segment; per-line ERRORs would drown the unique "this synthesis failed"
+                // signal.
+                crate::log_limiter::emit_limited_key(
+                    log::Level::Error,
+                    "mixdown.pitch-edit-failed",
+                    format_args!("[pitch_edit] clip_id={} ERROR: {e}", clip.id),
+                );
+                PitchEditApplication::Unavailable {
+                    reason: format!("pitch_processor_error: {e}"),
+                }
+            })
+        };
+        pitch_report.record(&clip.id, &outcome);
+        let rendered_ok = matches!(
+            outcome,
+            PitchEditApplication::Applied | PitchEditApplication::NotNeeded
+        );
         segment = SegmentBuf::Owned(seg);
 
         // Breath-layer mix-in, only when the cache was used (on a miss the chain already mixed

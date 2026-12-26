@@ -201,7 +201,7 @@ pub fn acquire_session_build_lock(
         match lease().compare_exchange(0, ticket, Ordering::AcqRel, Ordering::Acquire) {
             Ok(_) => {
                 if started.elapsed() > std::time::Duration::from_secs(1) {
-                    log::warn!(
+                    log::info!(
                         "ort_session: acquired the global session build lock after {:?} (a build was in progress)",
                         started.elapsed()
                     );
@@ -248,7 +248,7 @@ pub fn acquire_session_build_lock(
             return Err(SessionBuildError::Busy { waited: timeout });
         }
         if started.elapsed() >= next_log {
-            log::warn!(
+            log::info!(
                 "ort_session: waiting for the global session build lock ({:?} elapsed) — another build is in progress",
                 started.elapsed()
             );

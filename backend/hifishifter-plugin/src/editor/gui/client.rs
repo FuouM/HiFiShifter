@@ -468,6 +468,8 @@ impl EditorClient {
         self.window = window;
     }
 
+    /// Records which window is about to take the focus (`WM_KILLFOCUS`).
+    #[cfg(windows)]
     pub(crate) fn note_previous_focus(&mut self, window: usize) {
         self.previous_focus = window;
     }
@@ -485,6 +487,7 @@ impl EditorClient {
 
     /// The platform reports the render / GPU / browser process is gone. Earlier and more precise
     /// than consecutive delivery failures, and carries kind / reason / exit code (to tell OOM).
+    #[cfg(windows)]
     pub(crate) fn on_process_failed(&mut self, kind: &str, reason: &str, exit_code: i32) {
         if self.closed {
             return;
@@ -510,6 +513,7 @@ impl EditorClient {
 
     /// The page (re)starts loading: reset readiness and counters; clear the queue and `pending`
     /// (the old page never replies, and queued messages would leak old state into the new page).
+    #[cfg(windows)]
     pub(crate) fn reset_page(&mut self) {
         self.ready = false;
         self.queue.clear();

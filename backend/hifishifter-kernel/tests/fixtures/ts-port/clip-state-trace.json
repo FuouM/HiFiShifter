@@ -564,7 +564,7 @@
   "trace": [
     {
       "result": null,
-      "state_blake3": "ad88db055c891266d110b649f478dbfeb3cbc0e10b27506a1e3db3617d82c4f5",
+      "state_blake3": "4faf859109f136e860f72f74df6eb932b18fbe5eeb51697c8ce8bbb4d3332d80",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -575,8 +575,8 @@
           "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[99.211, 103.211] rate=2 rev=false loop=false takes=1"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -595,7 +595,7 @@
     },
     {
       "result": null,
-      "state_blake3": "af2be4a8a0c40177f536dcff236956387463d60cf8d029d2757f7baf0f9d71e8",
+      "state_blake3": "3143e5f6a08d80121ae416a9745ffb7446a6df5c75fd537fdf45f758da69f744",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -606,8 +606,8 @@
           "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[99.211, 103.211] rate=2 rev=false loop=false takes=1"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -626,7 +626,7 @@
     },
     {
       "result": null,
-      "state_blake3": "5075745df58464545a6583f8e8ba90a387598a30121f1d195287746cca142bd6",
+      "state_blake3": "f264912292237c432f3b777fb1012a31944bb3a7f753e9a1ebbf71f369ed259b",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -637,8 +637,8 @@
           "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[99.211, 103.211] rate=2 rev=false loop=false takes=1"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -657,7 +657,7 @@
     },
     {
       "result": null,
-      "state_blake3": "1e75b65fea78946ff0e09e1ad055be306243204b659314da88375f9ecd663eb7",
+      "state_blake3": "4d26b29b8f336ec53e2e681d65424c2475d041bc83c68419e17ffc845fa796eb",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -668,8 +668,8 @@
           "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[99.211, 103.211] rate=2 rev=false loop=false takes=1"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -688,7 +688,7 @@
     },
     {
       "result": null,
-      "state_blake3": "f675a64b6b46e309d0efd95fda949848af23eb70e61c88b574b983b84fb0173d",
+      "state_blake3": "8e38aceda958a2e6ac65e9dce78063b57543e0474197cf3fb292e7ab65127c1a",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -699,8 +699,8 @@
           "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[99.211, 103.211] rate=2 rev=false loop=false takes=1"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -719,12 +719,12 @@
     },
     {
       "result": null,
-      "state_blake3": "8220be8388469b69911ae3a63409db4f13e013bf059456f22b519cb3242dfcd2",
+      "state_blake3": "a146ff23c6709a87f6d1b3d68fbb3a610fc3f5855162f493a57960bf66761e83",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "848329a096139d526f2a63fcd11ca9bd01dc4167670839f3d666fd03e2a45b89",
+      "state_blake3": "84bbe6da2c01ec2a3557a63130701b3954439b77c44795253e8cb1cdc136f01d",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -735,8 +735,8 @@
           "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[99.211, 103.211] rate=2 rev=false loop=false takes=1"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -755,7 +755,7 @@
     },
     {
       "result": null,
-      "state_blake3": "2c1a113faee286277f0fd9dd81d5e7a5e296fc079b8248839793e0c2c131dfbc",
+      "state_blake3": "24e59bbde8b76ca574c2af489dc37c7aea69abb6130751f522b2773ce43ac476",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -766,8 +766,8 @@
           "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[99.211, 103.211] rate=2 rev=false loop=false takes=1"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -786,7 +786,7 @@
     },
     {
       "result": null,
-      "state_blake3": "88bec14f706d0d666dc2e2c40ae1411564925b33ea329a41ae6213a0093eb084",
+      "state_blake3": "64b2c6f349bc303297f1c7ca7e4c7df254feb19a8c4d8143325e3dabc9b50bf2",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -797,8 +797,8 @@
           "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[99.211, 103.211] rate=2 rev=false loop=false takes=1"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -817,7 +817,7 @@
     },
     {
       "result": null,
-      "state_blake3": "a4f5d700210c6c1fcfa2e399d483838d7ab6ff55e1c0c1e734eddfc958471a22",
+      "state_blake3": "bb8c3692d2142cccbbb8c369cd307f0e980b6d85693efeaa5bc66c3ed34e7440",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -828,8 +828,8 @@
           "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[99.211, 103.211] rate=2 rev=false loop=false takes=1"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -848,7 +848,7 @@
     },
     {
       "result": null,
-      "state_blake3": "6dc16b5f6b6466a882437b6bdb240e39ec4523687b0d6232a6690861983caf36",
+      "state_blake3": "85770b89065803523273298543dc1ed1138b91b7f768afabe4905cc78bb0e054",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -859,8 +859,8 @@
           "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[1, 0.5] rate=2 rev=false loop=false takes=1"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -879,7 +879,7 @@
     },
     {
       "result": null,
-      "state_blake3": "c5688d2efe8ea083d53a006d726a1f85898f3c8ee179a648e8ebd560471b424b",
+      "state_blake3": "8d7b630abc6ebee525ca505b6b4ad430fd6dd7d2b054ef3395e2cf5a7cf36fcd",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -890,8 +890,8 @@
           "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[1, 0.5] rate=0.1 rev=false loop=false takes=1"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -910,12 +910,12 @@
     },
     {
       "result": null,
-      "state_blake3": "c5688d2efe8ea083d53a006d726a1f85898f3c8ee179a648e8ebd560471b424b",
+      "state_blake3": "8d7b630abc6ebee525ca505b6b4ad430fd6dd7d2b054ef3395e2cf5a7cf36fcd",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "f1bfa39edcf16be9939ef7f82d4ef8550d4cd4a7079b6c9e6bbabbfc5a2e3403",
+      "state_blake3": "985dc6a0cfc87c61f6964d240a3e1efcd4fd32086d03c9a0c016be8c23307406",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=6 group=- fade=[0.2, 0.4] src=[0.5, 4] rate=1 rev=false loop=false takes=1",
@@ -926,8 +926,8 @@
           "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[1, 0.5] rate=0.1 rev=false loop=false takes=1"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -946,12 +946,12 @@
     },
     {
       "result": null,
-      "state_blake3": "83f0d93089e368cac0368966d1bd2cefc080318840a9b66f6453b5aabcdbb681",
+      "state_blake3": "5c11e5c7b9c8d6c6b0199c136e8e72b116847de2e2f7f9d77148b742cac026b0",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "b9ea5f18d41510312ff05da6e863639f1bb3cf33e3409a459c24e7e90b6f71dc",
+      "state_blake3": "1bc579efad313ae5b6f041a707d1eb27c31f1a960892d76c9ec6ce78e3edd5b8",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=6 group=- fade=[0.2, 0.4] src=[0.5, 4] rate=1 rev=false loop=false takes=1",
@@ -962,8 +962,8 @@
           "clip_collapsed 'c.wav' track=track_orphan start=9 length=2 group=- fade=[0, 0] src=[1, 0.5] rate=0.1 rev=false loop=false takes=1"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -982,22 +982,22 @@
     },
     {
       "result": false,
-      "state_blake3": "b9ea5f18d41510312ff05da6e863639f1bb3cf33e3409a459c24e7e90b6f71dc",
+      "state_blake3": "1bc579efad313ae5b6f041a707d1eb27c31f1a960892d76c9ec6ce78e3edd5b8",
       "summary": null
     },
     {
       "result": true,
-      "state_blake3": "b9ea5f18d41510312ff05da6e863639f1bb3cf33e3409a459c24e7e90b6f71dc",
+      "state_blake3": "1bc579efad313ae5b6f041a707d1eb27c31f1a960892d76c9ec6ce78e3edd5b8",
       "summary": null
     },
     {
       "result": false,
-      "state_blake3": "b9ea5f18d41510312ff05da6e863639f1bb3cf33e3409a459c24e7e90b6f71dc",
+      "state_blake3": "1bc579efad313ae5b6f041a707d1eb27c31f1a960892d76c9ec6ce78e3edd5b8",
       "summary": null
     },
     {
       "result": "clip#1",
-      "state_blake3": "d5195d45598788489580b0ab1b3a9760bdc081bb5d3d2a8e6ea6aa85aa2c5cbe",
+      "state_blake3": "70b25837ed283463df42e9e47d8a55903634e9c0e13f7d5a93e1284891934ee4",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=6 group=- fade=[0.2, 0.4] src=[0.5, 4] rate=1 rev=false loop=false takes=1",
@@ -1009,8 +1009,8 @@
           "clip#1 'vox moved' track=track_vox start=3 length=1.5 group=- fade=[0, 0] src=[2.999999962747097, 3.749999985098839] rate=0.5 rev=true loop=false takes=2"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -1029,7 +1029,7 @@
     },
     {
       "result": "clip#2",
-      "state_blake3": "46db49a34c1bef29c1a84b4bede02a4b755d0b745cb2d42902086f6de2c958cf",
+      "state_blake3": "2c77a41b56a41feb8136dd41a3b2ae22522621aca1f2f012161b05f52a4b56f8",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=6 group=- fade=[0.2, 0.4] src=[0.5, 4] rate=1 rev=false loop=false takes=1",
@@ -1042,8 +1042,8 @@
           "clip#2 'loop.wav' track=track_vox2 start=3.3 length=4.2 group=- fade=[0.05, 4.2] src=[0.2999999999999998, 5] rate=1 rev=false loop=true takes=1"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -1062,7 +1062,7 @@
     },
     {
       "result": "clip#3",
-      "state_blake3": "55ff1c8f471982aaf4e0a2f671e9bb86b09378b33c218a80e4ddb0dee7984a4c",
+      "state_blake3": "b02e150e845cc37eed8bad2d9ca28c77923dc93ced2a571d33f491eaae7d0829",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1076,8 +1076,8 @@
           "clip#3 'melody.mid' track=track_ref start=1.5 length=4.5 group=- fade=[0, 0.4] src=[2, 6.5] rate=1 rev=false loop=false takes=1"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -1096,7 +1096,7 @@
     },
     {
       "result": "clip#4",
-      "state_blake3": "f00047858bd08f37dcf5546d0bf8336e94a26e0992f9dd119845b9ef2b2dbc19",
+      "state_blake3": "a707d7f96888d0f5edaecab50d4a71c5847fe6d0b40f481d7888913e29b9c527",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1111,8 +1111,8 @@
           "clip#4 'c.wav' track=track_orphan start=9.9 length=1.1 group=- fade=[0, 0] src=[1.0899999983608724, 1.1999999918043613] rate=0.099999994 rev=false loop=false takes=1"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -1131,7 +1131,7 @@
     },
     {
       "result": "clip#5",
-      "state_blake3": "6e41b5a4bfdcdb3b0da2196dda74394da093f79d4c6ce4d40074e114e163596d",
+      "state_blake3": "37caa8f2d087162f253e0c11ab8b6c13db186e12b4017b0943f966ac9278d088",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1147,8 +1147,8 @@
           "clip#5 'bend' track=track_ref start=5 length=1.5 group=- fade=[0, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=2"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -1167,12 +1167,12 @@
     },
     {
       "result": null,
-      "state_blake3": "6e41b5a4bfdcdb3b0da2196dda74394da093f79d4c6ce4d40074e114e163596d",
+      "state_blake3": "37caa8f2d087162f253e0c11ab8b6c13db186e12b4017b0943f966ac9278d088",
       "summary": null
     },
     {
       "result": "clip#6",
-      "state_blake3": "6f45574d0a77ccfae37c0c42942cca027b4d45e6e08f1dc81e781961b4f0151f",
+      "state_blake3": "80bc2b76ab09fc481bce5c11cc8873b92cfa6f58e5ab9762143786137ff0ec0c",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1189,8 +1189,8 @@
           "clip#6 'loop.wav' track=track_vox2 start=3.5 length=4 group=- fade=[1.68, 4] src=[0.5, 5] rate=1 rev=false loop=true takes=1"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -1209,7 +1209,7 @@
     },
     {
       "result": null,
-      "state_blake3": "c53ac3439840029ce05a185d5a1690a5bf8c9befc180726b9280a1a7605a6c75",
+      "state_blake3": "a7ad3c8041588605738d5f5cdc92861e29c5704caec7caa06560093851730502",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1226,8 +1226,8 @@
           "clip#6 'loop.wav' track=track_vox2 start=3.5 length=4 group=- fade=[1.68, 4] src=[0.5, 5] rate=1 rev=false loop=true takes=1"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -1246,7 +1246,7 @@
     },
     {
       "result": null,
-      "state_blake3": "72eb0b01bd739f49fe0ca198873bc0c67e4e45436e41605198d4df857f23bf67",
+      "state_blake3": "b35fe255b2d3bbe2c884fc2c427184f41244648f7137d34330d48ccb51c11b6b",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1263,8 +1263,8 @@
           "clip#6 'loop.wav' track=track_vox2 start=3.5 length=4 group=- fade=[1.68, 4] src=[0.5, 5] rate=1 rev=false loop=true takes=1"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -1283,7 +1283,7 @@
     },
     {
       "result": null,
-      "state_blake3": "58b05ee9144491d46646b44b0c5f3486e4552ae81e1b3df87f5ceb02ef06c5a6",
+      "state_blake3": "aea4a426ec610054071bde455ef4bd194a52b9dbffe0fc2b6c629c5f8e41c1d6",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1301,8 +1301,8 @@
           "clip#7 'follow' track=track_vox start=6.5 length=0.5 group=- fade=[0, 0] src=[0.5, 1] rate=1 rev=false loop=false takes=1"
         ],
         "params": [
-          "track_bus pitch[4]: volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]: volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -1321,17 +1321,17 @@
     },
     {
       "result": null,
-      "state_blake3": "58b05ee9144491d46646b44b0c5f3486e4552ae81e1b3df87f5ceb02ef06c5a6",
+      "state_blake3": "aea4a426ec610054071bde455ef4bd194a52b9dbffe0fc2b6c629c5f8e41c1d6",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "58b05ee9144491d46646b44b0c5f3486e4552ae81e1b3df87f5ceb02ef06c5a6",
+      "state_blake3": "aea4a426ec610054071bde455ef4bd194a52b9dbffe0fc2b6c629c5f8e41c1d6",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "e45e5f7b2bfe1ec226a9a562482fc02b4afc0f44f8876ddae1d17ccd7ee9c997",
+      "state_blake3": "edc6628b63639c7c77d2fcf4c80881f7d224c515facdbfbfdbbadd76d8a19a8e",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1349,8 +1349,8 @@
           "clip#7 'follow' track=track_vox start=6.5 length=0.5 group=- fade=[0, 0] src=[0.5, 1] rate=1 rev=false loop=false takes=1"
         ],
         "params": [
-          "track_bus pitch[1240]:1180..1239 volume[1]:0..0",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]:1180..1239 volume[1]:0..0",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -1369,7 +1369,7 @@
     },
     {
       "result": null,
-      "state_blake3": "b5f501aa159ed2016ecd1a9074a34ba95a21750d101b78c37bba799c7d9d6004",
+      "state_blake3": "d0943b025b5c144eedf7332485ee0d90332b3155ac6dd0940121be8e93186e1f",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1387,8 +1387,8 @@
           "clip#7 'follow' track=track_vox start=6.5 length=0.5 group=- fade=[0, 0] src=[0.5, 1] rate=1 rev=false loop=false takes=1"
         ],
         "params": [
-          "track_bus pitch[1240]:1180..1239 volume[1252]:0..1251",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_bus pitch[12800]:1180..1239 volume[1252]:0..1251",
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 3.5,
         "project_sec": 64.0,
@@ -1410,7 +1410,7 @@
         "clip#8",
         "clip#9"
       ],
-      "state_blake3": "d3524e4da70f6aa723090447af2c38bc847755af3175d35b1ff0e4c43ace8bb1",
+      "state_blake3": "0e9993a5e479f90dc851a2c8817a9274b2e9675b8b3b7306bbc7243140014a96",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1431,7 +1431,7 @@
         ],
         "params": [
           "track_bus pitch[12800]:1180..1239,3200..3239 volume[12800]:0..12799",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 16.0,
         "project_sec": 64.0,
@@ -1453,7 +1453,7 @@
         "clip#10",
         "clip#11"
       ],
-      "state_blake3": "7eab0a880222ffcdd8f67282373e07f11493de2cbcef62bc40f8107494e35e2b",
+      "state_blake3": "67a2f4648d7a8a97a0a7cd1c5691aad2f5a227174411819857855f9c9a195441",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1476,7 +1476,7 @@
         ],
         "params": [
           "track_bus pitch[12800]:1180..1239,3200..3239 volume[12800]:0..12799",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 16.0,
         "project_sec": 64.0,
@@ -1497,7 +1497,7 @@
       "result": [
         "clip#12"
       ],
-      "state_blake3": "52934a1ddc4cfe35e14d1b44be0f7c28637c674fac7c3ab2862d10666663eab1",
+      "state_blake3": "f962f34c4b39112b47dfd473f939d10ddf7c36d91af4c18fc9656a88e8d0ad82",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1521,7 +1521,7 @@
         ],
         "params": [
           "track_bus pitch[12800]:1180..1239,3200..3239 volume[12800]:0..12799",
-          "track_ref pitch[2]:0..1 hifigan_tension[2]:1..1"
+          "track_ref pitch[12800]:0..1 hifigan_tension[2]:1..1"
         ],
         "playhead_sec": 16.0,
         "project_sec": 64.0,
@@ -1543,7 +1543,7 @@
         "clip#13",
         "clip#14"
       ],
-      "state_blake3": "23b1e450f2a8c5594fb73768acdb24b5128760c0bd7e5c8f56b211ab63e1ccf0",
+      "state_blake3": "4ca9497001fbb25710e0c5819effad56a724b5a4964fada8bbcad669d178d34b",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1592,7 +1592,7 @@
         "clip#16",
         "clip#17"
       ],
-      "state_blake3": "672facf806a18c3810a912a2d4ee38a4a1b9589dd714458f4783712f9900c5c6",
+      "state_blake3": "e0f8b8223c367348526f9c6c47323acafcba33fc9d2a2de7dd8cd989a87ee8f0",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1643,7 +1643,7 @@
     },
     {
       "result": null,
-      "state_blake3": "63276fb101a5b9838ffb358fc254d16e98c34837c2a063c652793f9489ef2945",
+      "state_blake3": "c8107a9134729a020b6a50196b25d5b7303853a69a8edd6008643ce790521dd5",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1698,7 +1698,7 @@
         "clip#19",
         "clip#20"
       ],
-      "state_blake3": "1f3b57a997ff0903e280dcb58bd9b1661e174e9bf0ce4d3a9734f5b520b41286",
+      "state_blake3": "b4ebfe8131e4c2c7574809ac3eaa3bc8406cee63df1d9ce5b09699a4d40a534c",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1753,7 +1753,7 @@
     },
     {
       "result": [],
-      "state_blake3": "1f3b57a997ff0903e280dcb58bd9b1661e174e9bf0ce4d3a9734f5b520b41286",
+      "state_blake3": "b4ebfe8131e4c2c7574809ac3eaa3bc8406cee63df1d9ce5b09699a4d40a534c",
       "summary": null
     }
   ]

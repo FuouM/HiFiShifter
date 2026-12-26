@@ -625,6 +625,51 @@ pub fn flush_blocking(timeout: Duration) -> bool {
     writer::flush_blocking(timeout)
 }
 
+/// Result of one process-boundary flush.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FlushStats {
+    /// Entries moved from the in-process `onExit` / `manual` queue to the writer.
+    pub flushed_entries: usize,
+    /// Total payload bytes of those entries.
+    pub flushed_bytes: u64,
+}
+
+/// Drain the buffered (`onExit` / `manual`) queue and wait for the writer thread
+/// to confirm the drain.
+///
+/// The App flushes through its own exit lifecycle. A one-shot headless process
+/// has no such lifecycle: with `writeMode=manual`/`onExit` every rendered entry
+/// would be discarded at process exit and the next process could never reuse
+/// it (a successful `wait-ready` would be followed by `RENDER_NOT_READY`).
+/// Call this at command boundaries only — never from an audio thread.
+///
+/// `Err` means the writer did not acknowledge within `timeout`; callers log a
+/// warning and keep the already-computed in-memory result.
+pub fn flush_pending_blocking(timeout: Duration) -> Result<FlushStats, String> {
+    let (flushed_entries, flushed_bytes) = {
+        let mut pending = pending_queue().lock_or_recover();
+        let entries: Vec<_> = pending.entries.drain(..).collect();
+        let bytes = pending.bytes;
+        pending.bytes = 0;
+        let count = entries.len();
+        for entry in entries {
+            writer::enqueue(entry);
+        }
+        (count, bytes)
+    };
+    if writer::flush_blocking(timeout) {
+        Ok(FlushStats {
+            flushed_entries,
+            flushed_bytes,
+        })
+    } else {
+        Err(format!(
+            "render cache writer did not acknowledge flush within {} ms",
+            timeout.as_millis()
+        ))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct KindStats {
     pub kind: &'static str,

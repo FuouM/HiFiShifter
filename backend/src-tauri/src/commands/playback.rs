@@ -3,7 +3,8 @@
 // - `play_original`: foreground clip-level incremental pre-render plus real-time mixing;
 // - `start_background_render` / `cancel_background_render` / `request_background_render`:
 //   start, cancel and restart scheduling of the "background pre-render" pass;
-// - `collect_clips_needing_render` / `render_single_clip` and other render helpers.
+// - `collect_clips_needing_render` and other render helpers (the clip render itself is
+//   `hifishifter_kernel::clip_render::render_single_clip`).
 //
 // `commands.rs` is the only external entry; the scheduling state and the request side live in
 // `crate::render_scheduler` (the engine talks to that, not to this file), which calls back into
@@ -13,13 +14,14 @@
 // Design notes: docs/backend/src-tauri/commands/playback.md
 
 use crate::state::AppState;
+use hifishifter_kernel::clip_render::CLIP_RENDER_CANCELLED_ERR;
 use hifishifter_kernel::render_key::{
     build_rendered_hash_input, rendered_hash_input_for_clip, resolve_render_material,
 };
 use hifishifter_kernel::sync::MutexExt;
 use hifishifter_kernel::{
-    channel_mode, clip_rendering_state, config, formant_cache, hnsep_onnx, mixdown, pitch_analysis,
-    pitch_editing, render_cache, renderer, seam, synth_clip_cache,
+    clip_rendering_state, config, hnsep_onnx, pitch_analysis, render_cache, renderer,
+    synth_clip_cache,
 };
 use hifishifter_kernel::{error_code::ErrorCode, models::PlaybackStatePayload};
 use tauri::Emitter;
@@ -37,9 +39,6 @@ use crate::render_scheduler::{
 
 /// Fallback quiet window (ms) for load convergence (above the ~2.2 s gap between passes).
 const RENDER_SUMMARY_SETTLE_MS: u64 = 3_000;
-
-/// Error marker returned by `render_single_clip` on a background render cancel.
-const BG_RENDER_CANCELLED_ERR: &str = "bg_render_cancelled";
 
 /// Whether a finished pass runs a follow-up round; requires real progress (else 100% CPU loop).
 fn should_follow_up_render(skipped_not_ready: usize, render_success_count: u32) -> bool {
@@ -172,11 +171,6 @@ struct ClipRenderInfo {
     clip: crate::state::Clip,
     cache_key: synth_clip_cache::RenderedClipCacheKey,
     sr: u32,
-}
-
-struct RenderedClipOutput {
-    rendered_stereo: Vec<f32>,
-    breath_noise_stereo: Option<Vec<f32>>,
 }
 
 /// Miss attribution (high log verbosity only): a disk hit after excluding an input names the drift.
@@ -335,542 +329,6 @@ fn retain_clips_needing_work(clips: &mut Vec<ClipRenderInfo>) -> usize {
     let before = clips.len();
     clips.retain(|info| !completed.contains(&info.clip.id));
     before - clips.len()
-}
-
-/// Render the full stereo PCM of one clip. `cancel` is this round's token; do NOT read the
-/// global `RENDER_SCHEDULER.cancel` here (see `commands/render_cancel.rs`).
-fn render_single_clip(
-    timeline: &crate::state::TimelineState,
-    clip: &crate::state::Clip,
-    out_rate: u32,
-    cancel: &crate::commands::render_cancel::RenderCancelToken,
-) -> Result<RenderedClipOutput, String> {
-    let source_path = clip
-        .source_path()
-        .as_deref()
-        .ok_or_else(|| "clip has no source_path".to_string())?;
-
-    let debug = hifishifter_kernel::log_policy::probes_enabled();
-
-    // Stage log: one line per clip at the default level; finer timings need "high" verbosity.
-    let stage_started = std::time::Instant::now();
-    log::info!(
-        "[render] stage=begin clip_id={} rate={:.6} len_sec={:.3}",
-        clip.id,
-        clip.playback_rate(),
-        clip.length_sec
-    );
-
-    let (in_rate, in_channels, pcm) =
-        hifishifter_kernel::audio_utils::decode_audio_f32_interleaved(std::path::Path::new(
-            source_path,
-        ))?;
-    let in_channels_usize = in_channels as usize;
-    let in_frames = pcm.len() / in_channels_usize;
-    if in_frames < 2 {
-        return Err("source audio too short".to_string());
-    }
-    if cancel.is_cancelled() {
-        return Err(BG_RENDER_CANCELLED_ERR.to_string());
-    }
-
-    let playback_rate = {
-        let r = clip.playback_rate() as f64;
-        if r.is_finite() && r > 0.0 {
-            r
-        } else {
-            1.0
-        }
-    };
-    let source_end_sec = clip.source_end_sec();
-
-    let total_sec = mixdown::clip_duration_sec_from_wav(in_rate, in_channels, &pcm)
-        .ok_or_else(|| "cannot determine clip duration".to_string())?;
-    if !(total_sec.is_finite() && total_sec > 0.0) {
-        return Err("invalid clip duration".to_string());
-    }
-
-    // ── Segment construction ──
-    // Non-loop: consumption window model (clip_playback_window_sec); outside [0, D) renders
-    // silent. Loop: whole-file modulo wrap; a negative source_start is a wrap anchor.
-    let loop_mode = clip.loop_enabled();
-    let (win_start_sec, win_end_sec) = crate::state::clip_playback_window_sec(clip);
-    // clip_leading_silence_sec already divides by playback_rate: do not divide again.
-    let pre_silence_sec = crate::state::clip_leading_silence_sec(clip, Some(total_sec));
-    let slice_start_sec = win_start_sec.max(0.0);
-    let src_end_limit_sec = win_end_sec.min(total_sec).max(slice_start_sec);
-    if !loop_mode && src_end_limit_sec - slice_start_sec <= 1e-9 {
-        return Err("trimmed clip too short".to_string());
-    }
-
-    let anchor_frame: i64 = if clip.reversed() {
-        // Clamp the reverse end to the media duration only (not src_end_limit_sec).
-        (source_end_sec.min(total_sec) * in_rate as f64).round() as i64
-    } else {
-        // A negative anchor is legal: use the **raw** source_start_sec (realtime rem_euclid wrap).
-        (clip.source_start_sec() * in_rate as f64).round() as i64
-    };
-    let segment: Vec<f32> = if loop_mode {
-        let out_source_frames = ((clip.length_sec.max(0.0) * playback_rate * in_rate as f64)
-            .ceil()
-            .max(2.0)) as usize;
-        mixdown::build_loop_tiled_segment(
-            &pcm,
-            in_channels_usize,
-            anchor_frame,
-            clip.reversed(),
-            out_source_frames,
-        )
-    } else {
-        let src_i0 = (slice_start_sec * in_rate as f64).floor().max(0.0) as usize;
-        let src_i1 = ((src_end_limit_sec * in_rate as f64)
-            .ceil()
-            .max(src_i0 as f64) as usize)
-            .min(in_frames);
-        if src_i1 <= src_i0 + 1 {
-            return Err("source slice too short".to_string());
-        }
-        pcm[(src_i0 * in_channels_usize)..(src_i1 * in_channels_usize)].to_vec()
-    };
-
-    let mut segment =
-        mixdown::linear_resample_interleaved(&segment, in_channels_usize, in_rate, out_rate);
-
-    // Reverse direction in Loop mode is already in the wrap index; no extra reversal.
-    if !loop_mode && clip.reversed() {
-        mixdown::reverse_interleaved_frames(&mut segment, in_channels_usize);
-    }
-
-    // 4. Channel conditioning (the sole implementation of take-level channel_mode, as mixdown):
-    //    mono is duplicated to stereo; stereo is taken as plane / swapped / downmixed by mode.
-    let segment =
-        channel_mode::condition_take_channels(&segment, in_channels, clip.take_channel_mode());
-    let mut segment = segment;
-
-    if cancel.is_cancelled() {
-        return Err(BG_RENDER_CANCELLED_ERR.to_string());
-    }
-
-    if let Some(params) = clip.formant_morph.as_ref().filter(|params| params.enabled) {
-        // The Loop key must encode the actually consumed tiled range (as mixdown; skip=0 here).
-        let (key_start_sec, key_end_sec) = if loop_mode {
-            let total_frames = ((total_sec * in_rate as f64).round() as i64).max(1);
-            let consumed_frames = ((clip.length_sec.max(0.0) * playback_rate * in_rate as f64)
-                .ceil()
-                .max(2.0)) as i64;
-            let start_frame = anchor_frame.rem_euclid(total_frames);
-            (
-                start_frame as f64 / in_rate as f64,
-                (start_frame + consumed_frames) as f64 / in_rate as f64,
-            )
-        } else {
-            // Non-loop: the key encodes the actual consumption window.
-            (slice_start_sec, win_end_sec)
-        };
-        let key = formant_cache::make_formant_cache_key(
-            &clip.id,
-            std::path::Path::new(source_path),
-            out_rate,
-            key_start_sec,
-            key_end_sec,
-            clip.reversed() && !loop_mode,
-            clip.channel_mode(),
-            // Already channel-conditioned: isolate from the realtime domain (preconditioned).
-            true,
-            // Offline Loop uses a wrapped tiled segment: isolate with the tiled_wrap discriminant.
-            loop_mode,
-            params,
-        );
-        match formant_cache::get_or_compute_formant_audio(key, &segment, out_rate, params) {
-            Ok(entry) => {
-                formant_cache::formant_debug_log(format!(
-                    "render_single_clip using formant clip_id={} frames={} diff={:.8}",
-                    clip.id,
-                    entry.frames,
-                    formant_cache::average_abs_diff(&segment, entry.pcm_stereo.as_ref())
-                ));
-                segment = entry.pcm_stereo.as_ref().clone();
-            }
-            Err(error) => {
-                formant_cache::formant_debug_log(format!(
-                    "render_single_clip formant error clip_id={} error={}",
-                    clip.id, error
-                ));
-            }
-        }
-    }
-
-    // 5. Time stretch (playback_rate != 1). Skipped when the synthesis processor handles it
-    // itself (handles_time_stretch = true, via ClipProcessContext.playback_rate).
-    let processor_handles_stretch = pitch_editing::processor_should_handle_stretch(timeline, clip);
-    if (playback_rate - 1.0).abs() > 1e-6 && !processor_handles_stretch {
-        let seg_frames_in = segment.len() / 2;
-        let target_frames = ((seg_frames_in as f64) / playback_rate).round().max(2.0) as usize;
-        segment = hifishifter_kernel::time_stretch::time_stretch_interleaved(
-            &segment,
-            2,
-            out_rate,
-            target_frames,
-            hifishifter_kernel::time_stretch::resolved_external_stretch_algorithm(),
-        );
-    }
-
-    // Loop: wrapping is done at segment construction (build_loop_tiled_segment), so the segment
-    // covers the whole clip; the parameter stage reads the current curve by absolute frame.
-
-    if cancel.is_cancelled() {
-        return Err(BG_RENDER_CANCELLED_ERR.to_string());
-    }
-
-    let clip_start_sec = clip.start_sec.max(0.0);
-    let seg_start_sec = clip_start_sec + pre_silence_sec;
-    let clip_timeline_frames = (clip.length_sec.max(0.0) * out_rate as f64)
-        .round()
-        .max(1.0) as usize;
-    let clip_stereo_len = clip_timeline_frames * 2;
-
-    let clip_root = timeline.resolve_root_track_id(&clip.track_id);
-    let root_params = clip_root
-        .as_ref()
-        .and_then(|root| timeline.params_by_root_track.get(root));
-    // Breath (HNSEP + noise stem) is consumed only by NSF-HiGAN; `clip_breath_active` is the sole
-    // criterion (shared with the export-side cache reuse gate).
-    let breath_enabled = pitch_editing::clip_breath_active(timeline, clip);
-    let frame_period_ms = root_params
-        .map(|entry| entry.frame_period_ms.max(0.1))
-        .unwrap_or(5.0);
-    let curve_len = (((clip_start_sec + clip.length_sec.max(0.0)) * 1000.0) / frame_period_ms)
-        .ceil()
-        .max(0.0) as usize
-        + 2;
-
-    let render_variant = |clip_variant: &crate::state::Clip| -> Result<Vec<f32>, String> {
-        let mut rendered = segment.clone();
-        if debug {
-            log::warn!(
-                "[render] stage=processor_begin clip_id={} elapsed_ms={}",
-                clip_variant.id,
-                stage_started.elapsed().as_millis()
-            );
-        }
-        match pitch_editing::maybe_apply_pitch_edit_to_clip_segment(
-            timeline,
-            clip_variant,
-            clip_start_sec,
-            seg_start_sec,
-            out_rate,
-            &mut rendered,
-        ) {
-            Ok(true) => {
-                if debug {
-                    log::warn!(
-                        "render_single_clip: pitch_edit applied to clip_id={}",
-                        clip_variant.id
-                    );
-                }
-            }
-            Ok(false) => {}
-            Err(e) => {
-                // A processor failure must never degrade to unprocessed audio (it would be cached):
-                // return an error so nothing is cached and a later request retries.
-                return Err(format!(
-                    "pitch processor failed for clip_id={}: {e}",
-                    clip_variant.id
-                ));
-            }
-        }
-
-        if pre_silence_sec > 1e-6 {
-            let pre_frames = (pre_silence_sec * out_rate as f64).round().max(0.0) as usize;
-            let mut with_silence = vec![0.0f32; pre_frames * 2];
-            with_silence.extend_from_slice(&rendered);
-            rendered = with_silence;
-        }
-
-        // Align the length with the kernel's tail implementation (~5 ms fade), not a bare
-        // truncate / resize, which would click at every clip boundary.
-        let ramp = ((0.005 * out_rate as f64).round() as usize).max(2) * 2;
-        seam::smooth_tail_then_align(&mut rendered, clip_stereo_len, ramp);
-
-        Ok(rendered)
-    };
-
-    if !breath_enabled {
-        if cancel.is_cancelled() {
-            return Err(BG_RENDER_CANCELLED_ERR.to_string());
-        }
-        return Ok(RenderedClipOutput {
-            rendered_stereo: render_variant(clip)?,
-            breath_noise_stereo: None,
-        });
-    }
-
-    let mut merged_extra_params = root_params
-        .map(|entry| entry.extra_params.clone())
-        .unwrap_or_default();
-    if let Some(extra_params) = clip.extra_params.as_ref() {
-        merged_extra_params.extend(extra_params.clone());
-    }
-    merged_extra_params.insert("breath_enabled".to_string(), 1.0);
-
-    let mut merged_extra_curves = root_params
-        .map(|entry| entry.extra_curves.clone())
-        .unwrap_or_default();
-    if let Some(extra_curves) = clip.extra_curves.as_ref() {
-        merged_extra_curves.extend(extra_curves.clone());
-    }
-
-    // BreathNoiseCache key (formant_shift_cents explicitly excluded).
-    let breath_noise_cache_key = {
-        let clip_root = timeline.resolve_root_track_id(&clip.track_id);
-        let entry = clip_root
-            .as_ref()
-            .and_then(|root| timeline.params_by_root_track.get(root));
-        let track = clip_root
-            .as_ref()
-            .and_then(|root| timeline.tracks.iter().find(|t| &t.id == root));
-        match (entry, track) {
-            (Some(entry), Some(track)) => {
-                let kind =
-                    crate::state::SynthPipelineKind::from_track_algo(&track.pitch_analysis_algo);
-                let renderer_id = renderer::get_renderer(kind).id();
-                let scale_signature = timeline.render_scale_signature();
-                let hash_input = build_rendered_hash_input(
-                    clip,
-                    entry,
-                    renderer_id,
-                    out_rate,
-                    None,
-                    track.compose_enabled,
-                    scale_signature.as_str(),
-                );
-                let param_hash = synth_clip_cache::compute_breath_noise_hash(&hash_input);
-                Some(synth_clip_cache::BreathNoiseCacheKey {
-                    clip_id: clip.id.clone(),
-                    param_hash,
-                })
-            }
-            _ => None,
-        }
-    };
-
-    // Try the BreathNoiseCache; a hit must match the length of harmonic_only exactly.
-    let cached_noise = breath_noise_cache_key.as_ref().and_then(|key| {
-        {
-            let mut cache = synth_clip_cache::global_breath_noise_cache().lock_or_recover();
-            if let Some(entry) = cache.get(key) {
-                return Some(entry.noise_stereo.clone());
-            }
-        }
-        // On a memory miss fall back to disk (render thread); a hit refills the memory cache.
-        if !render_cache::enabled() {
-            return None;
-        }
-        let loaded = render_cache::load_noise(key, out_rate)?;
-        let noise = loaded.noise_stereo.clone();
-        {
-            let mut cache = synth_clip_cache::global_breath_noise_cache().lock_or_recover();
-            cache.insert(key.clone(), loaded);
-        }
-        Some(noise)
-    });
-
-    if let Some(cached_noise_arc) = cached_noise {
-        if debug {
-            log::warn!(
-                "render_single_clip: breath_noise_cache HIT for clip_id={}, skipping second render_variant",
-                clip.id
-            );
-        }
-
-        let mut harmonic_only_clip = clip.clone();
-        let mut harmonic_curves = merged_extra_curves.clone();
-        harmonic_curves.insert("breath_gain".to_string(), vec![0.0; curve_len]);
-        harmonic_only_clip.extra_params = Some(merged_extra_params.clone());
-        harmonic_only_clip.extra_curves = Some(harmonic_curves);
-        if cancel.is_cancelled() {
-            return Err(BG_RENDER_CANCELLED_ERR.to_string());
-        }
-        let harmonic_only = render_variant(&harmonic_only_clip)?;
-
-        if harmonic_only.len() == cached_noise_arc.len() {
-            let breath_noise_stereo = cached_noise_arc.as_slice().to_vec();
-            return Ok(RenderedClipOutput {
-                rendered_stereo: harmonic_only,
-                breath_noise_stereo: Some(breath_noise_stereo),
-            });
-        }
-
-        if debug {
-            log::warn!(
-                "render_single_clip: breath_noise_cache STALE for clip_id={} (harmonic_len={} cached_noise_len={}), \
-                 invalidating and falling back to full 2-pass render",
-                clip.id,
-                harmonic_only.len(),
-                cached_noise_arc.len()
-            );
-        }
-        if breath_noise_cache_key.is_some() {
-            let mut cache = synth_clip_cache::global_breath_noise_cache().lock_or_recover();
-            cache.invalidate(&clip.id);
-        }
-        // Fall through to the miss path below.
-    }
-
-    // ── Miss (or length mismatch): one HNSEP + one HiFiGAN; noise = HNSEP_noise ──
-    //       → unity_mix = harmonic_only + noise_stereo
-    //       → breath_noise_stereo = noise_stereo
-    // Use the HNSEP noise output directly as breath_noise.
-    if debug {
-        log::warn!(
-            "render_single_clip: breath_noise_cache MISS for clip_id={}, optimized 1-pass render",
-            clip.id
-        );
-    }
-
-    // Step 1+2: separate per effective channel and prefill the HNSEP cache.
-    let fanout_channels = channel_mode::effective_channels(
-        clip.source_channels().unwrap_or(1).max(1),
-        clip.take_channel_mode(),
-    ) as usize;
-    let noise_planes: Vec<std::sync::Arc<Vec<f32>>> = {
-        if cancel.is_cancelled() {
-            return Err(BG_RENDER_CANCELLED_ERR.to_string());
-        }
-        // On HNSEP failure degrade to non-breath rendering (an error would leave the clip silent).
-        if debug {
-            log::warn!(
-                "[render] stage=hnsep_begin clip_id={} channels={fanout_channels} elapsed_ms={}",
-                clip.id,
-                stage_started.elapsed().as_millis()
-            );
-        }
-        let extract_plane = |plane: usize| -> Vec<f32> {
-            segment
-                .chunks_exact(2)
-                .map(|ch| ch[plane])
-                .collect::<Vec<f32>>()
-        };
-        let mixdown_mono: Vec<f32> = segment
-            .chunks_exact(2)
-            .map(|ch| (ch[0] + ch[1]) * 0.5f32)
-            .collect();
-        let channels_mono: Vec<Vec<f32>> = if fanout_channels <= 1 {
-            vec![mixdown_mono]
-        } else {
-            vec![extract_plane(0), extract_plane(1)]
-        };
-        let mut planes = Vec::with_capacity(channels_mono.len());
-        for (ch_idx, ch_mono) in channels_mono.iter().enumerate() {
-            let model_samples =
-                ((ch_mono.len() as f64) * 44_100.0 / out_rate.max(1) as f64).ceil() as usize;
-            let chunks = hifishifter_kernel::hnsep_chunk::plan_chunks(model_samples);
-            let estimated_peak_bytes = chunks
-                .iter()
-                .map(|chunk| {
-                    hifishifter_kernel::hnsep_resources::estimated_working_bytes(
-                        chunk.input_end - chunk.input_start,
-                        44_100,
-                    )
-                    .unwrap_or(u64::MAX)
-                })
-                .max()
-                .unwrap_or(0);
-            log::warn!(
-                "[hnsep] clip_len_sec={:.3} hnsep_chunks={} estimated_peak_bytes={} clip_id={} channel={ch_idx}",
-                clip.length_sec,
-                chunks.len(),
-                estimated_peak_bytes,
-                clip.id
-            );
-            match hnsep_onnx::infer_noise_mono(
-                &clip.id,
-                ch_mono,
-                out_rate,
-                ch_idx as u16,
-                clip.source_file_fingerprint(),
-            ) {
-                Ok(noise) => planes.push(noise),
-                Err(e) => {
-                    log::warn!(
-                        "render_single_clip: HNSEP failed for clip_id={} channel={ch_idx}, falling back to non-breath render: {e}",
-                        clip.id
-                    );
-                    return Ok(RenderedClipOutput {
-                        rendered_stereo: render_variant(clip)?,
-                        breath_noise_stereo: None,
-                    });
-                }
-            }
-        }
-        planes
-    };
-
-    // Step 3: Render harmonic_only through ProcessorChain (HNSEP cache hits → HiFiGAN only)
-    let mut harmonic_only_clip = clip.clone();
-    let mut harmonic_curves = merged_extra_curves.clone();
-    harmonic_curves.insert("breath_gain".to_string(), vec![0.0; curve_len]);
-    harmonic_only_clip.extra_params = Some(merged_extra_params.clone());
-    harmonic_only_clip.extra_curves = Some(harmonic_curves);
-    if cancel.is_cancelled() {
-        return Err(BG_RENDER_CANCELLED_ERR.to_string());
-    }
-    let harmonic_only = render_variant(&harmonic_only_clip)?;
-
-    // Step 4: Convert noise stem(s) to stereo, matching harmonic_only length.
-    let out_len = harmonic_only.len();
-    let out_frames = out_len / 2;
-    let noise_stereo: Vec<f32> = {
-        // Align the source-rate noise stem with the harmonic's stretch algorithm.
-        let stretch_algo = hifishifter_kernel::time_stretch::resolved_external_stretch_algorithm();
-        let aligned: Vec<Vec<f32>> = noise_planes
-            .iter()
-            .map(|plane| {
-                renderer::chain::align_noise_stem_to_len(
-                    plane.as_slice(),
-                    out_rate,
-                    out_frames,
-                    stretch_algo,
-                )
-            })
-            .collect();
-        let mut stereo = Vec::with_capacity(out_len);
-        if aligned.len() <= 1 {
-            // Duplicate each mono sample to L/R channels
-            if let Some(aligned_mono) = aligned.first() {
-                for &s in aligned_mono.iter().take(out_frames) {
-                    stereo.push(s);
-                    stereo.push(s);
-                }
-            }
-        } else {
-            for f in 0..out_frames {
-                stereo.push(aligned[0].get(f).copied().unwrap_or(0.0));
-                stereo.push(aligned[1].get(f).copied().unwrap_or(0.0));
-            }
-        }
-        // Length fallback: tail-align like the harmonic branch.
-        let ramp = ((0.005 * out_rate as f64).round() as usize).max(2) * 2;
-        seam::smooth_tail_then_align(&mut stereo, out_len, ramp);
-        stereo
-    };
-    let breath_noise_stereo = noise_stereo;
-
-    if let Some(key) = breath_noise_cache_key {
-        let entry = synth_clip_cache::BreathNoiseCacheEntry {
-            noise_stereo: std::sync::Arc::new(breath_noise_stereo.clone()),
-            frames: (breath_noise_stereo.len() / 2) as u64,
-            sample_rate: out_rate,
-        };
-        render_cache::store_noise(&key, &entry);
-        let mut cache = synth_clip_cache::global_breath_noise_cache().lock_or_recover();
-        cache.insert(key, entry);
-    }
-
-    Ok(RenderedClipOutput {
-        rendered_stereo: harmonic_only,
-        breath_noise_stereo: Some(breath_noise_stereo),
-    })
 }
 
 pub(super) fn stop_audio(state: State<'_, AppState>) -> serde_json::Value {
@@ -1642,11 +1100,11 @@ fn render_background_pass(
                 }
 
                 let render_started_at = std::time::Instant::now();
-                match render_single_clip(
+                match hifishifter_kernel::clip_render::render_single_clip(
                     timeline,
                     &clip_render_info.clip,
                     clip_render_info.sr,
-                    &cancel_token,
+                    &|| cancel_token.is_cancelled(),
                 ) {
                     Ok(rendered) => {
                         render_elapsed += render_started_at.elapsed();
@@ -1684,7 +1142,7 @@ fn render_background_pass(
                         );
                     }
                     Err(e) => {
-                        if e == BG_RENDER_CANCELLED_ERR {
+                        if e == CLIP_RENDER_CANCELLED_ERR {
                             cancelled = true;
                             break;
                         }

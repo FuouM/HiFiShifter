@@ -158,7 +158,7 @@ error_codes! {
     NoNotesInTrack => "no_notes_in_track",
     /// Sent by app:commands/midi.rs.
     NotAMidiTake => "not_a_midi_take",
-    /// Sent by app:audio/silence_detect.rs.
+    /// Sent by kernel:silence_detect.rs.
     NoteBlocksNotReady => "note_blocks_not_ready",
     /// Sent by kernel:midi_edit.rs.
     TransposeOutOfRange => "transpose_out_of_range",

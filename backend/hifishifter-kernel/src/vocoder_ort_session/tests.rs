@@ -468,3 +468,33 @@ fn the_directml_disable_latch_is_per_device() {
     assert!(state.is_disabled(Some(0)));
     assert!(state.is_disabled(Some(1)));
 }
+
+#[cfg(target_os = "windows")]
+#[test]
+fn auto_directml_skips_the_strict_probe() {
+    assert!(!session_build::should_probe_strict_directml(
+        OrtSessionRole::Vocoder,
+        "auto"
+    ));
+    assert!(!session_build::should_probe_strict_directml(
+        OrtSessionRole::PitchDetector,
+        "auto"
+    ));
+    assert!(!session_build::should_probe_strict_directml(
+        OrtSessionRole::Separator,
+        "auto"
+    ));
+    assert!(session_build::should_probe_strict_directml(
+        OrtSessionRole::Vocoder,
+        "directml"
+    ));
+    assert!(session_build::should_probe_strict_directml(
+        OrtSessionRole::PitchDetector,
+        "gpu"
+    ));
+    // GAME always builds directly with CPU fallback, regardless of choice.
+    assert!(!session_build::should_probe_strict_directml(
+        OrtSessionRole::Game,
+        "directml"
+    ));
+}

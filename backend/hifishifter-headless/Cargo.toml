@@ -1,0 +1,46 @@
+[package]
+name = "hifishifter-headless"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Headless HiFiShifter runtime and the hifs CLI"
+
+[[bin]]
+name = "hifs"
+path = "src/bin/hifs.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+hifishifter-kernel = { workspace = true, features = ["soundtouch"] }
+hifishifter-mcp-contract.workspace = true
+hifishifter-mcp-edit.workspace = true
+hifishifter-editor-service.workspace = true
+hifishifter-mcp.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+schemars = "1.2"
+serde_path_to_error = "0.1"
+clap = { version = "4", features = ["derive"] }
+chrono.workspace = true
+uuid.workspace = true
+tempfile = "3"
+sha2.workspace = true
+blake3.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros", "signal"] }
+tokio-util.workspace = true
+hound.workspace = true
+log.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Globalization"] }
+
+[features]
+# The App enables ONNX by default (FCPE pitch analysis, NSF-HiFiGAN vocoder);
+# the Headless CLI must not silently degrade to the stubs.  vslib is the
+# Windows x86_64-only closed vocoder and is enabled by the Windows build
+# script to match the App build.
+default = ["onnx"]
+onnx = ["hifishifter-kernel/onnx"]
+vslib = ["hifishifter-kernel/vslib"]

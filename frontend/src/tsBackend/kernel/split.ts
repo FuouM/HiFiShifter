@@ -5,10 +5,15 @@
  */
 
 import type { Clip, ClipTake, TimelineState } from "../serde/kernelSchema.gen.ts";
-import { activeTakeIndex, normalizeTakes, syncTakeFromFlat } from "./clip.ts";
+import {
+    activeTakeIndex,
+    clipTakeMediaDurationSec,
+    normalizeTakes,
+    syncTakeFromFlat,
+} from "./clip.ts";
 import { newId } from "./ids.ts";
 import { clamp, fmax, fmin } from "./numeric.ts";
-import { clipTakeMediaDurationSec, ensureProjectEndSec, remEuclid } from "./takes.ts";
+import { ensureProjectEndSec, remEuclid } from "./takes.ts";
 
 /** `SplitTransitionOptions`, as `split_transition_options` builds it from the UI settings. */
 export interface SplitTransitionOptions {

@@ -7,7 +7,13 @@
  */
 
 import type { Clip, ClipTake, MidiTakeData, TimelineState } from "../serde/kernelSchema.gen.ts";
-import { activeTake, activeTakeIndex, normalizeTakes, syncTakeFromFlat } from "./clip.ts";
+import {
+    activeTake,
+    activeTakeIndex,
+    clipTakeMediaDurationSec,
+    normalizeTakes,
+    syncTakeFromFlat,
+} from "./clip.ts";
 import { normalizeChannelModeRaw } from "./channelMode.ts";
 import {
     applyPitchSourceUpdate,
@@ -18,7 +24,6 @@ import {
 } from "./editOps.ts";
 import { clampGain, clampTakeGain } from "./gain.ts";
 import { newId } from "./ids.ts";
-import { midiEffectiveLengthSec } from "./midiTake.ts";
 import { clamp, f32, fmax, fmin } from "./numeric.ts";
 import { applyTakeToClip, syncLegacyMidiMirror } from "./take.ts";
 import { normalizeTrackVec, projectPitchReferences } from "./timeline.ts";
@@ -104,25 +109,6 @@ export function duplicateTake(clip: Clip, takeId: string): Result<string> {
 }
 
 // ── geometry ─────────────────────────────────────────────────────────────────────────────
-
-/** `clip_take_media_duration_sec`: the take's own media length (the loop wrap period). */
-export function clipTakeMediaDurationSec(take: ClipTake): number | null {
-    if (take.source_path === null && take.midi_take !== null) {
-        const length = midiEffectiveLengthSec(take.midi_take);
-        if (Number.isFinite(length) && length > 0) return length;
-    }
-    if (take.duration_frames !== null && take.source_sample_rate !== null) {
-        if (take.source_sample_rate > 0 && take.duration_frames > 0)
-            return take.duration_frames / take.source_sample_rate;
-    }
-    if (take.duration_sec !== null && Number.isFinite(take.duration_sec) && take.duration_sec > 0)
-        return take.duration_sec;
-    if (take.midi_note_data !== null) {
-        const maxEnd = take.midi_note_data.reduce((acc, n) => fmax(acc, n.end_sec), 0);
-        if (Number.isFinite(maxEnd) && maxEnd > 0) return maxEnd;
-    }
-    return null;
-}
 
 /**
  * `flip_direction_source_window`: the source window / loop anchor after a direction flip,
@@ -396,6 +382,15 @@ export function explodeClipTakes(tl: TimelineState, clipId: string): string[] {
             clip.name = take.name.trim().length === 0 ? `${source.name} ${idx + 1}` : take.name;
         clip.takes = [structuredClone(take)];
         clip.active_take_id = take.id;
+        normalizeTakes(clip);
+        // The new clip owns only this take's content; a short take must not inherit the
+        // container length.
+        const rate =
+            Number.isFinite(clip.playback_rate) && clip.playback_rate > 1e-6
+                ? clip.playback_rate
+                : 1;
+        const span = fmax(take.source_end_sec - take.source_start_sec, 0);
+        clip.length_sec = fmax(fmin(span / rate, source.length_sec), 0.01);
         normalizeTakes(clip);
         ensureProjectEndSec(tl, clip.start_sec + clip.length_sec);
         tl.clips.push(clip);

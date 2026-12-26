@@ -34,6 +34,7 @@
     },
     "time_signature_denominator": 4,
     "timeline": {
+      "bar_offset_sec": 0.0,
       "bpm": 120.0,
       "clips": [
         {
@@ -125,25 +126,66 @@
           "extra_params": {
             "breath_enabled": 0.0
           },
-          "pitch_edit": [
-            60.0,
-            61.0,
-            0.0,
-            0.0,
-            62.0,
-            60.0
-          ],
+          "pitch_edit": {
+            "runs": [
+              [
+                1,
+                60.0
+              ],
+              [
+                1,
+                61.0
+              ],
+              [
+                2,
+                0.0
+              ],
+              [
+                1,
+                62.0
+              ],
+              [
+                1,
+                60.0
+              ],
+              [
+                6394,
+                0.0
+              ]
+            ]
+          },
           "pitch_edit_user_modified": true,
-          "pitch_orig": [
-            60.0,
-            60.0,
-            60.0,
-            60.0,
-            60.0,
-            60.0
-          ]
+          "pitch_orig": {
+            "runs": [
+              [
+                6,
+                60.0
+              ],
+              [
+                6394,
+                0.0
+              ]
+            ]
+          },
+          "tension_edit": {
+            "runs": [
+              [
+                6400,
+                0.0
+              ]
+            ]
+          },
+          "tension_orig": {
+            "runs": [
+              [
+                6400,
+                0.0
+              ]
+            ]
+          }
         }
       },
+      "pickup_beats": 0.0,
       "playhead_sec": 13.5,
       "project_scale_notes": [
         0,

@@ -9,7 +9,7 @@ fn timeline() -> TimelineState {
     .unwrap()
 }
 
-fn project(name: &str) -> ProjectFile {
+pub(super) fn project(name: &str) -> ProjectFile {
     ProjectFile::new(
         name.to_string(),
         timeline(),

@@ -244,7 +244,7 @@
           "clip_audio"
         ]
       },
-      "state_blake3": "900e746192de7d23e90e3a6616d92fb01aec975dc79739539ac1a07bc61fae52",
+      "state_blake3": "c16af51c38679397d4d22cfbccedd49e3996790a02652d60fcb97b28477bb612",
       "summary": {
         "clips": [
           "clip_ref on track_ref src=None color=emerald range=None takes=1 active=Some(\"clip_ref_take_1\") notes=2 [0..1 60][1..2.5 62.5]",
@@ -255,14 +255,14 @@
           "clip_collapsed on track_orphan src=Some(\"c.wav\") color=emerald range=None takes=1 active=Some(\"take_c\") notes=0 "
         ],
         "pitch_edit_frames": {
-          "track_bus": 4,
-          "track_ref": 2
+          "track_bus": 12800,
+          "track_ref": 12800
         }
       }
     },
     {
       "result": null,
-      "state_blake3": "0994024456f049120418d2df6a91493acd1dbe2730b3f75679327f4b14b85155",
+      "state_blake3": "72407cc3fa5feb088f70523391293b615bbd0f9362d103de367fa52ab23a1ff7",
       "summary": null
     },
     {
@@ -271,7 +271,7 @@
           "clip_audio"
         ]
       },
-      "state_blake3": "0b084543c69a827c31f80371bab4963873986ed74e995ff9d17eba8f7322b1da",
+      "state_blake3": "59a6aa9b20149fb16174deae9b0d125908cbb53fb8fa8f172ffc9f7cd359c085",
       "summary": {
         "clips": [
           "clip_ref on track_ref src=None color=emerald range=None takes=1 active=Some(\"clip_ref_take_1\") notes=2 [0..1 60][1..2.5 62.5]",
@@ -282,8 +282,8 @@
           "clip_collapsed on track_orphan src=Some(\"c.wav\") color=emerald range=None takes=1 active=Some(\"take_c\") notes=0 "
         ],
         "pitch_edit_frames": {
-          "track_bus": 4,
-          "track_ref": 2
+          "track_bus": 12800,
+          "track_ref": 12800
         }
       }
     },
@@ -294,7 +294,7 @@
           "clip_collapsed"
         ]
       },
-      "state_blake3": "d1654d247e43ca9382d4137d85dbbf0cb3bac9dfdb0e9f226c929121234db655",
+      "state_blake3": "3dc26a509079efa93930f3aab04f13a2b66e0cc5f366a08e0ee85e6c19f4f26d",
       "summary": {
         "clips": [
           "clip_ref on track_ref src=None color=emerald range=None takes=1 active=Some(\"clip_ref_take_1\") notes=2 [0..1 60][1..2.5 62.5]",
@@ -305,14 +305,14 @@
           "clip_collapsed on track_orphan src=Some(\"c.wav\") color=emerald range=None takes=1 active=Some(\"take_c\") notes=0 "
         ],
         "pitch_edit_frames": {
-          "track_bus": 4,
-          "track_ref": 2
+          "track_bus": 12800,
+          "track_ref": 12800
         }
       }
     },
     {
       "result": null,
-      "state_blake3": "e04055d3a64e682fced9c71f9a0676205b3e4af960ebcd3c15ba677749e97f6b",
+      "state_blake3": "1dc23ba6e4bb15fd466c340f19efda343dea40f3d16999694b85abed0346259e",
       "summary": null
     },
     {
@@ -322,7 +322,7 @@
           "clip_collapsed"
         ]
       },
-      "state_blake3": "333ebfad076b65f9f23573a19cbaccc0aff2aada4101d2d964b9ad40a8a5d7e1",
+      "state_blake3": "8a6f99f00a1d2c9bf4070fd592c9b6f080884ab02a1df50e95f435c3c7c0a5a5",
       "summary": {
         "clips": [
           "clip_ref on track_ref src=None color=emerald range=None takes=1 active=Some(\"clip_ref_take_1\") notes=2 [0..1 60][1..2.5 62.5]",
@@ -333,14 +333,14 @@
           "clip_collapsed on track_orphan src=None color=cyan range=Some((0.0, 127.0)) takes=1 active=Some(\"clip_collapsed_take_1\") notes=3 [0.75..1.125 50][1.125..1.5 52][1.5..1.75 53]"
         ],
         "pitch_edit_frames": {
-          "track_bus": 4,
-          "track_ref": 2
+          "track_bus": 12800,
+          "track_ref": 12800
         }
       }
     },
     {
       "result": null,
-      "state_blake3": "fe1cb6c1700464c97dddee9f7583e1f9664a20a5f21c3925ac5f93d74c358c1c",
+      "state_blake3": "1e7e95f55b57a2aee3b130becf535d248631440823676f160018012a1f6ca8e3",
       "summary": {
         "clips": [
           "clip_ref on track_ref src=None color=emerald range=Some((0.0, 67.0)) takes=1 active=Some(\"clip_ref_take_1\") notes=5 [0..0.005 65][0.005..0.01 62][0.01..1 60][1..2.5 62.5][2.5..4 0]",
@@ -358,12 +358,12 @@
     },
     {
       "result": null,
-      "state_blake3": "9b9b085d2ec717298ec4a9e759f5b5c39bf2715cd65bd847d62ea73a70a2b0e8",
+      "state_blake3": "e4b72eb08c4aced45eab17987d7cd5cf6880d09ceb4e87c8f547891e173db014",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "3d99ebeee0556f1dcc47838b8a10f0dcbf69e974a5735a79ec5540e671d0ccbf",
+      "state_blake3": "cb4fcf16567b3d128bf663b676e0593a485529bb9361395b654da62c887647a8",
       "summary": {
         "clips": [
           "clip_ref on track_ref src=None color=emerald range=Some((0.0, 67.0)) takes=1 active=Some(\"clip_ref_take_1\") notes=5 [0..0.005 65][0.005..0.01 62][0.01..1 60][1..2.5 62.5][2.5..4 0]",
@@ -381,12 +381,12 @@
     },
     {
       "result": null,
-      "state_blake3": "20c76afebb085b78f742ccbaba522c1cd835f51785fc0b841b9857dcc33fcdfb",
+      "state_blake3": "4485c0fcdebd7cefdc0723d92005ed250f9589724dde5390b82d20ff201be9e0",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "823474339c4f0320983429f194177d5eaccf68e896e7180d75b4efed3d39fc8f",
+      "state_blake3": "66ea262084a01ac17178a0f8215db6b974a25e2a59a78d0dd0ca7ac4f61e57b8",
       "summary": {
         "clips": [
           "clip_ref on track_ref src=None color=emerald range=Some((0.0, 67.0)) takes=1 active=Some(\"clip_ref_take_1\") notes=5 [0..0.005 65][0.005..0.01 62][0.01..1 60][1..2.5 62.5][2.5..4 0]",
@@ -404,12 +404,12 @@
     },
     {
       "result": null,
-      "state_blake3": "1587114c302854c45d37ff5972f74c889fd373b9cc20cb47a3229313ef3c6ad7",
+      "state_blake3": "a77ecd45f1975fc63079b29957f50d9f74f2e81ce7e05391b7a404c192464bbb",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "07a37a38471f2a67b649cd34033fcaf2b7671544a944abc00f04e139c2d7af3f",
+      "state_blake3": "3d9c59567e90444e417165eee50a17d17debf33715355b54f8c53100720b5e4d",
       "summary": {
         "clips": [
           "clip_ref on track_ref src=None color=emerald range=Some((0.0, 73.25)) takes=1 active=Some(\"clip_ref_take_1\") notes=7 [0..0.005 65][0.005..0.01 62][0.01..0.25 60][0.25..1.25 69][1.25..1.75 71.25][1.75..2.5 62.5]",
@@ -427,7 +427,7 @@
     },
     {
       "result": null,
-      "state_blake3": "02a25c35fb7d913ac0fb60b824367745058154945c98b963ccee22b916cf8f11",
+      "state_blake3": "754130877851aff794d9f42cb70edeb7428525f8b7c2d5b2d3836e26549b5f30",
       "summary": {
         "clips": [
           "clip_ref on track_ref src=None color=emerald range=Some((0.0, 73.25)) takes=1 active=Some(\"clip_ref_take_1\") notes=7 [0..0.005 65][0.005..0.01 62][0.01..0.25 60][0.25..1.25 69][1.25..1.75 71.25][1.75..2.5 62.5]",
@@ -446,7 +446,7 @@
     },
     {
       "result": null,
-      "state_blake3": "792e332ac298c13c4dbcd88ae68fb77e64b28bc751fecc7f088ec26aa1c6b25f",
+      "state_blake3": "bf614a1ea948d8d24d7073e1bf642212052329dca25518b576ea8f48e8a12b91",
       "summary": {
         "clips": [
           "clip_ref on track_ref src=None color=emerald range=Some((0.0, 73.25)) takes=1 active=Some(\"clip_ref_take_1\") notes=7 [0..0.005 65][0.005..0.01 62][0.01..0.25 60][0.25..1.25 69][1.25..1.75 71.25][1.75..2.5 62.5]",
@@ -465,22 +465,22 @@
     },
     {
       "result": null,
-      "state_blake3": "38dfeab3636ab184041c67df01badb8b02fc69a8bdd5211b6b9a8d681031e87d",
+      "state_blake3": "812cf0d7a9f0eb1000b88e07a0699daa498b5c84510efdd9dda799405c36008e",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "38dfeab3636ab184041c67df01badb8b02fc69a8bdd5211b6b9a8d681031e87d",
+      "state_blake3": "812cf0d7a9f0eb1000b88e07a0699daa498b5c84510efdd9dda799405c36008e",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "f1f076b5a58cc6da82b5f04b10c9f9bfdf2d0c5ee17caf029bd913f46408fd14",
+      "state_blake3": "b8dab41e6fdbd3ab1f6ca6f4b354c968aacae11126da8dbce6974b008850a798",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "16b88d2e47e84e0976bed314dba96591cfad6b5de7f6d7a39a87c9da181a5586",
+      "state_blake3": "606368130ae4df630b34c80c1dc3680df2b03a48b4538be36138a78ec44ef3a9",
       "summary": {
         "clips": [
           "clip_ref on track_ref src=None color=emerald range=Some((0.0, 73.25)) takes=1 active=Some(\"clip_ref_take_1\") notes=7 [0..0.005 65][0.005..0.01 62][0.01..0.25 60][0.25..1.25 69][1.25..1.75 71.25][1.75..2.5 62.5]",

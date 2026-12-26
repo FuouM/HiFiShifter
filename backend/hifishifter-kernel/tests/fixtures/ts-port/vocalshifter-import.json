@@ -52,7 +52,7 @@
           "media/clip.mp4"
         ]
       },
-      "state_blake3": "1c7d567b402afd05cb44370367b746e87bc4120206b549faa771fa98efca5a30",
+      "state_blake3": "5e28ca30b8b443f4c0d52af1d51902783cec514f2f81e67b38c7dc2395675c9e",
       "summary": {
         "bpm": 100.0,
         "clips": [
@@ -87,7 +87,7 @@
     },
     {
       "result": null,
-      "state_blake3": "1c7d567b402afd05cb44370367b746e87bc4120206b549faa771fa98efca5a30",
+      "state_blake3": "5e28ca30b8b443f4c0d52af1d51902783cec514f2f81e67b38c7dc2395675c9e",
       "summary": null
     },
     {
@@ -100,7 +100,7 @@
           "media/clip.mp4"
         ]
       },
-      "state_blake3": "1fbf03c59a715a3777538584f9035d65b0d5ae67f1e5c84ea584cb71413f954d",
+      "state_blake3": "e6671b2424222a5fd4736dc70a6f991edab9b3b0fc9f86bdc32df75be64e0c9f",
       "summary": {
         "bpm": 100.0,
         "clips": [
@@ -135,7 +135,7 @@
     },
     {
       "result": null,
-      "state_blake3": "1fbf03c59a715a3777538584f9035d65b0d5ae67f1e5c84ea584cb71413f954d",
+      "state_blake3": "e6671b2424222a5fd4736dc70a6f991edab9b3b0fc9f86bdc32df75be64e0c9f",
       "summary": null
     },
     {
@@ -143,7 +143,7 @@
         "beats_per_bar": 32,
         "skipped_files": []
       },
-      "state_blake3": "390cf300dffeaddaf9bfbd743b090c125c76bf06b5603d3ad89abf59c18a8ae5",
+      "state_blake3": "875f63e09b359889faa85be172b6e4b50a22a75a8ce69c1198957befc48634a9",
       "summary": {
         "bpm": 120.0,
         "clips": [],
@@ -159,7 +159,7 @@
         "beats_per_bar": 4,
         "skipped_files": []
       },
-      "state_blake3": "0bcd0f7eecc5f34af31ae7fb9f15304a42e3895927ba83a65a5f04bb55452cac",
+      "state_blake3": "cd18a9f2a8d4ae6b3a0df7ce951f5cf82c963d08bd7f703f65196c0c8d9b9988",
       "summary": {
         "bpm": 90.0,
         "clips": [
@@ -184,7 +184,7 @@
         "beats_per_bar": 1,
         "skipped_files": []
       },
-      "state_blake3": "4eef765f9ccead9ece4fe45d434f342644229ebe055847e016bdd802d950afcf",
+      "state_blake3": "afb9a132e427f0ac907e7588a9b3ea58ca5f16ed0bcd8dc3be79ba9c918ab1c0",
       "summary": {
         "bpm": 120.0,
         "clips": [
@@ -203,21 +203,21 @@
       "result": {
         "error": "Missing PRJP block: no project information found"
       },
-      "state_blake3": "4eef765f9ccead9ece4fe45d434f342644229ebe055847e016bdd802d950afcf",
+      "state_blake3": "afb9a132e427f0ac907e7588a9b3ea58ca5f16ed0bcd8dc3be79ba9c918ab1c0",
       "summary": null
     },
     {
       "result": {
         "error": "Invalid file header: expected VSPD magic bytes"
       },
-      "state_blake3": "4eef765f9ccead9ece4fe45d434f342644229ebe055847e016bdd802d950afcf",
+      "state_blake3": "afb9a132e427f0ac907e7588a9b3ea58ca5f16ed0bcd8dc3be79ba9c918ab1c0",
       "summary": null
     },
     {
       "result": {
         "error": "File too small to be a valid VocalShifter project"
       },
-      "state_blake3": "4eef765f9ccead9ece4fe45d434f342644229ebe055847e016bdd802d950afcf",
+      "state_blake3": "afb9a132e427f0ac907e7588a9b3ea58ca5f16ed0bcd8dc3be79ba9c918ab1c0",
       "summary": null
     }
   ]

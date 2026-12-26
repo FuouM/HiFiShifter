@@ -7,11 +7,15 @@ import { decode, SerdeError } from "../serde/codec.ts";
 import type { ClipStatePatch, TimelineState } from "../serde/kernelSchema.gen.ts";
 import type { Wire } from "../serde/wire.ts";
 import { normalizeChannelModeRaw } from "./channelMode.ts";
-import { clipSourceMediaDurationSec, normalizeSourceWindow, syncTakeFromFlat } from "./clip.ts";
+import {
+    clipSourceMediaDurationSec,
+    clipTakeMediaDurationSec,
+    normalizeSourceWindow,
+    syncTakeFromFlat,
+} from "./clip.ts";
 import { clampGain, clampTakeGain } from "./gain.ts";
 import { clamp, f32, fmax } from "./numeric.ts";
 import {
-    clipTakeMediaDurationSec,
     ensureProjectEndSec,
     flipDirectionSourceWindow,
     flipTakePlaybackDirection,

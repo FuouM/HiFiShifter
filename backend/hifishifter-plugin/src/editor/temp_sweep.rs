@@ -273,7 +273,10 @@ fn owner_verdict(pid: u32, dir: &Path) -> OwnerVerdict {
 /// Result of the liveness probe. Three states: "cannot tell" must stay apart from "does not
 /// exist" (deleting on the former is irreversible, not deleting on the latter only costs disk).
 enum ProcessProbe {
+    // 只有 Windows 的 `process_probe` 会构造这两档；非 Windows 恒为 Unknown。
+    #[cfg_attr(not(windows), allow(dead_code))]
     Gone,
+    #[cfg_attr(not(windows), allow(dead_code))]
     Alive(SystemTime),
     Unknown,
 }

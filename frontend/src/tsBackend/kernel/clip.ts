@@ -196,14 +196,48 @@ export function normalizeSourceWindow(clip: Clip): boolean {
     return true;
 }
 
-/** `normalize_nonloop_source_window`: stored window == consumption window (non-loop only). */
+/** `clip_take_media_duration_sec`: the take's own media length (the loop wrap period). */
+export function clipTakeMediaDurationSec(take: ClipTake): number | null {
+    if (take.source_path === null && take.midi_take !== null) {
+        const length = midiEffectiveLengthSec(take.midi_take);
+        if (Number.isFinite(length) && length > 0) return length;
+    }
+    if (take.duration_frames !== null && take.source_sample_rate !== null) {
+        if (take.source_sample_rate > 0 && take.duration_frames > 0)
+            return take.duration_frames / take.source_sample_rate;
+    }
+    if (take.duration_sec !== null && Number.isFinite(take.duration_sec) && take.duration_sec > 0)
+        return take.duration_sec;
+    if (take.midi_note_data !== null) {
+        const maxEnd = take.midi_note_data.reduce((acc, n) => fmax(acc, n.end_sec), 0);
+        if (Number.isFinite(maxEnd) && maxEnd > 0) return maxEnd;
+    }
+    return null;
+}
+
+/** Whether a stored forward window lies inside its media and is not empty ([0, 0] is unset). */
+function windowFitsMedia(start: number, end: number, mediaSec: number | null): boolean {
+    return mediaSec !== null && Number.isFinite(end) && end > start && end <= mediaSec + 1e-3;
+}
+
+/**
+ * `normalize_nonloop_source_window`: a forward window that is valid for the media is kept (a
+ * take may be shorter than its container clip); anything else becomes the consumption window.
+ */
 export function normalizeNonloopSourceWindow(clip: Clip): void {
     if (clip.loop_enabled) return;
     const rate =
         Number.isFinite(clip.playback_rate) && clip.playback_rate > 1e-6 ? clip.playback_rate : 1;
     const span = fmax(clip.length_sec, 0) * rate;
     if (clip.reversed) clip.source_start_sec = clip.source_end_sec - span;
-    else clip.source_end_sec = clip.source_start_sec + span;
+    else if (
+        !windowFitsMedia(
+            clip.source_start_sec,
+            clip.source_end_sec,
+            clipSourceMediaDurationSec(clip),
+        )
+    )
+        clip.source_end_sec = clip.source_start_sec + span;
 }
 
 /** `normalize_nonloop_all_take_windows`: the same for every non-loop take. */
@@ -220,7 +254,14 @@ export function normalizeNonloopAllTakeWindows(clip: Clip): void {
                 : 1;
         const span = fmax(clip.length_sec, 0) * clipRate * takeRate;
         if (take.reversed) take.source_start_sec = take.source_end_sec - span;
-        else take.source_end_sec = take.source_start_sec + span;
+        else if (
+            !windowFitsMedia(
+                take.source_start_sec,
+                take.source_end_sec,
+                clipTakeMediaDurationSec(take),
+            )
+        )
+            take.source_end_sec = take.source_start_sec + span;
     }
 }
 

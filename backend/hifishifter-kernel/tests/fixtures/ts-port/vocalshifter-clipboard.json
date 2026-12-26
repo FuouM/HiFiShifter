@@ -124,7 +124,7 @@
           "media/notes.txt"
         ]
       },
-      "state_blake3": "b15cd2b4482cfe06cd89225e2483a1e8e135367489700a445fea873f0ead9deb",
+      "state_blake3": "14c4c8152c68da847cc973fc7b8d4cbdf17ebce2843d27c9e218a95ab8d99fc4",
       "summary": {
         "bpm": 1.0,
         "clips": [
@@ -156,7 +156,7 @@
           "media/notes.txt"
         ]
       },
-      "state_blake3": "e7d9062e20a5994b2c7d9cfbf5be081b3ec9f8d349c2799374cec5e9f63c34a0",
+      "state_blake3": "0220b90084b97ddc47c3d9e5bfd1bfbe1b63e2a8f121e00b828888dbed419a70",
       "summary": {
         "bpm": 1.0,
         "clips": [
@@ -190,7 +190,7 @@
           "media/notes.txt"
         ]
       },
-      "state_blake3": "560a09c14ea729212cefb87c90a921c90f0723db2e1f412c3ec16ec5ae2c8cc7",
+      "state_blake3": "18730b590d7630ab0097f579aafc99b4e8309fb1a199e38d7378addf6c4e94af",
       "summary": {
         "bpm": 1.0,
         "clips": [
@@ -219,7 +219,7 @@
     },
     {
       "result": null,
-      "state_blake3": "560a09c14ea729212cefb87c90a921c90f0723db2e1f412c3ec16ec5ae2c8cc7",
+      "state_blake3": "18730b590d7630ab0097f579aafc99b4e8309fb1a199e38d7378addf6c4e94af",
       "summary": null
     },
     {
@@ -230,7 +230,7 @@
           "media/notes.txt"
         ]
       },
-      "state_blake3": "a81e37a9a3d91bad4caf3d50683d0560f5421f9e12692d42dc79b82959c1795f",
+      "state_blake3": "f7cf4c7326155e70657501b5d5ee108f56f2c4bde6c718e531ef427ff9bdb245",
       "summary": {
         "bpm": 1.0,
         "clips": [
@@ -258,7 +258,7 @@
     },
     {
       "result": null,
-      "state_blake3": "a81e37a9a3d91bad4caf3d50683d0560f5421f9e12692d42dc79b82959c1795f",
+      "state_blake3": "f7cf4c7326155e70657501b5d5ee108f56f2c4bde6c718e531ef427ff9bdb245",
       "summary": null
     },
     {
@@ -269,7 +269,7 @@
           "media/notes.txt"
         ]
       },
-      "state_blake3": "96f437dea063140129067eb3bdf58faa387454dcf27ca96310be930414ea6191",
+      "state_blake3": "f57999fc2360919f2eed72d93654789a38fccedeae07e1a3cc97ee3ae12a7590",
       "summary": {
         "bpm": 95.0,
         "clips": [
@@ -304,7 +304,7 @@
           "media/notes.txt"
         ]
       },
-      "state_blake3": "f3a5660d3fb74b4d2762dda8134b4887e2ff21be4d8a5dc4c16fbd698c1bd808",
+      "state_blake3": "68f192ba3d002e56d06d75977beddc3762d310af4c92b69db0c7994c9b187113",
       "summary": {
         "bpm": 95.0,
         "clips": [
@@ -336,7 +336,7 @@
         "beats_per_bar": 3,
         "skipped_files": []
       },
-      "state_blake3": "c42ed942ac26e1836ec44e66d4305a3cc887baa86644ab9c8673ec0b1aef67c2",
+      "state_blake3": "e5aa30b5896181a503418b5d0445a8d71f03f3eff429422856ee5a52dfc09e93",
       "summary": {
         "bpm": 100.0,
         "clips": [
@@ -354,21 +354,21 @@
       "result": {
         "error": "no_selected_items"
       },
-      "state_blake3": "c42ed942ac26e1836ec44e66d4305a3cc887baa86644ab9c8673ec0b1aef67c2",
+      "state_blake3": "e5aa30b5896181a503418b5d0445a8d71f03f3eff429422856ee5a52dfc09e93",
       "summary": null
     },
     {
       "result": {
         "error": "no_selected_items"
       },
-      "state_blake3": "c42ed942ac26e1836ec44e66d4305a3cc887baa86644ab9c8673ec0b1aef67c2",
+      "state_blake3": "e5aa30b5896181a503418b5d0445a8d71f03f3eff429422856ee5a52dfc09e93",
       "summary": null
     },
     {
       "result": {
         "error": "Invalid file header: expected VSPD magic bytes"
       },
-      "state_blake3": "c42ed942ac26e1836ec44e66d4305a3cc887baa86644ab9c8673ec0b1aef67c2",
+      "state_blake3": "e5aa30b5896181a503418b5d0445a8d71f03f3eff429422856ee5a52dfc09e93",
       "summary": null
     }
   ]

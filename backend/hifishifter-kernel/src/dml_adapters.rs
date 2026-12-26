@@ -114,7 +114,7 @@ fn try_enumerate_dxgi() -> Result<Vec<DmlAdapterInfo>, String> {
     });
     // After sorting the first adapter is the recommended one (most VRAM = dGPU).
 
-    log::warn!(
+    log::info!(
         "dml_adapters: enumerated {} unique DXGI GPU adapters ({} total indices scanned)",
         adapters.len(),
         index

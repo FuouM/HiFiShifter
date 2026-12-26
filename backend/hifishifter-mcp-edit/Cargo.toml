@@ -1,6 +1,6 @@
 [package]
 name = "hifishifter-mcp-edit"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 publish.workspace = true
 description = "Pure MCP edit planning shared by the App and the plug-in Hub (kernel only, no transport)"

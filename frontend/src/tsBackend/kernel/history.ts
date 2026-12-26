@@ -178,7 +178,17 @@ export function historyStateJson(h: TimelineHistory, nowMs: number): HistoryStat
                   source: r.source,
                   detailLabel: r.detailLabel,
               }));
-    return { ok: true, position: h.position, undoDepth, redoDepth, records };
+    const fromAgent = (position: number) => h.records[position]?.source === "agent";
+    return {
+        ok: true,
+        position: h.position,
+        undoDepth,
+        redoDepth,
+        canUndoAgent: fromAgent(h.position - 1),
+        canRedoAgent: fromAgent(h.position + 1),
+        scope: "session",
+        records,
+    };
 }
 
 export interface HistoryStatePayload {
@@ -186,6 +196,10 @@ export interface HistoryStatePayload {
     position: number;
     undoDepth: number;
     redoDepth: number;
+    /** Whether the previous / next record was made by the agent. */
+    canUndoAgent: boolean;
+    canRedoAgent: boolean;
+    scope: "session";
     records: Array<{
         label: string | null;
         atMs: number;

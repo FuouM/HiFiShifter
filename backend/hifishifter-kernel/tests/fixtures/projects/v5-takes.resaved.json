@@ -51,6 +51,7 @@
     "save_undo_history": true,
     "time_signature_denominator": 4,
     "timeline": {
+      "bar_offset_sec": 0.0,
       "bpm": 96.0,
       "clips": [
         {
@@ -192,9 +193,42 @@
           },
           "extra_params": {
             "breath_enabled": 1.0
+          },
+          "pitch_edit": {
+            "runs": [
+              [
+                3200,
+                0.0
+              ]
+            ]
+          },
+          "pitch_orig": {
+            "runs": [
+              [
+                3200,
+                0.0
+              ]
+            ]
+          },
+          "tension_edit": {
+            "runs": [
+              [
+                3200,
+                0.0
+              ]
+            ]
+          },
+          "tension_orig": {
+            "runs": [
+              [
+                3200,
+                0.0
+              ]
+            ]
           }
         }
       },
+      "pickup_beats": 0.0,
       "playhead_sec": 1.25,
       "project_scale_notes": [
         0,

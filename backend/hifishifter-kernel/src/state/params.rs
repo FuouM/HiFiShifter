@@ -13,6 +13,17 @@ fn read_path_key_invalidation_enabled() -> bool {
         .is_some_and(|raw| matches!(raw.trim(), "1" | "true" | "TRUE" | "True"))
 }
 
+/// Pad/trim one `(orig, edit)` pair to the same storage window without ever
+/// shrinking user-authored frames. `edit` only grows; `orig` is a cache and is
+/// made exactly as long as the window (padding with the no-value sentinel 0).
+fn normalize_curve_pair(orig: &mut Vec<f32>, edit: &mut Vec<f32>, target: usize) {
+    if edit.len() < target {
+        edit.resize(target, 0.0);
+    }
+    let storage_target = target.max(edit.len());
+    orig.resize(storage_target, 0.0);
+}
+
 impl TimelineState {
     /// Projection changed (clip set / geometry / source identity / direction / loop) =>
     /// the original-pitch cache is invalidated. Called by writers, never by the read path.
@@ -717,6 +728,42 @@ impl TimelineState {
         (frames as usize).max(1)
     }
 
+    /// The storage window for user curves on one root.
+    ///
+    /// The project length is a *view* over the curve, not its storage limit.
+    /// User edits (`pitch_edit` / `tension_edit`) may outlive the current
+    /// project window; analysis baselines (`*_orig`) are then padded to the
+    /// same storage window instead of forcing the user data to shrink.
+    pub fn curve_window_frames_for_root(&self, root_track_id: &str, frame_period_ms: f64) -> usize {
+        let target = self.target_param_frames(frame_period_ms);
+        self.params_by_root_track
+            .get(root_track_id)
+            .map(|entry| {
+                target
+                    .max(entry.pitch_edit.len())
+                    .max(entry.tension_edit.len())
+            })
+            .unwrap_or(target)
+    }
+
+    /// Losslessly normalize all root curve pairs to their storage window.
+    /// Called at the session-load boundary and before validation copies.
+    pub fn normalize_curve_storage_windows(&mut self) {
+        let fp = self.frame_period_ms();
+        for root in self
+            .params_by_root_track
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>()
+        {
+            let target = self.curve_window_frames_for_root(&root, fp);
+            if let Some(entry) = self.params_by_root_track.get_mut(&root) {
+                normalize_curve_pair(&mut entry.pitch_orig, &mut entry.pitch_edit, target);
+                normalize_curve_pair(&mut entry.tension_orig, &mut entry.tension_edit, target);
+            }
+        }
+    }
+
     /// Ensures a root's param entry exists and pads its **storage** length up to the project
     /// length. The read path must be side-effect free (I7): it does not compare cache keys;
     /// invalidation belongs to writers ([Self::invalidate_pitch_caches_for_projection_change]).
@@ -763,32 +810,10 @@ impl TimelineState {
             }
         }
 
-        /// Grow only, **never truncate**: array length is storage, project length is geometry,
-        /// and user-drawn curves must not shrink with the window (see docs).
-        #[allow(clippy::ptr_arg)]
-        fn resize_curve(v: &mut Vec<f32>, target: usize, fill: f32) {
-            if v.len() < target {
-                v.extend(std::iter::repeat_n(fill, target - v.len()));
-            }
-        }
-
-        /// Resize for analysis products: **trim both ways**, length always equals this window.
-        #[allow(clippy::ptr_arg)]
-        fn resize_exact(v: &mut Vec<f32>, target: usize, fill: f32) {
-            if v.len() < target {
-                v.extend(std::iter::repeat_n(fill, target - v.len()));
-            } else if v.len() > target {
-                v.truncate(target);
-            }
-        }
-
-        // `*_orig` is a cache whose length must equal this window (scheduling and gating
-        // compare `pitch_orig.len() == target`), so it is trimmed and padded. `*_edit` is user
-        // data and may only grow (see `resize_curve`).
-        resize_exact(&mut entry.pitch_orig, target, 0.0);
-        resize_curve(&mut entry.pitch_edit, target, 0.0);
-        resize_exact(&mut entry.tension_orig, target, 0.0);
-        resize_curve(&mut entry.tension_edit, target, 0.0);
+        // Storage window != project window: user curves keep a longer tail from earlier edits, so
+        // `normalize_curve_pair` only grows `*_edit` and makes `*_orig` (a cache) exactly as long.
+        normalize_curve_pair(&mut entry.pitch_orig, &mut entry.pitch_edit, target);
+        normalize_curve_pair(&mut entry.tension_orig, &mut entry.tension_edit, target);
 
         // The read path must not change values: the legacy "pitch_edit = full copy of
         // pitch_orig" migration lives at the load boundary
@@ -876,12 +901,12 @@ impl TimelineState {
     /// turn the switch off afterwards). Only curves deviating from their defaults count
     /// (`hifigan_tension` 0.0, `hifigan_growl` 0.0, `breath_gain` 1.0); an already-enabled
     /// switch is left alone; non-finite values never count. Rationale in docs.
-    pub fn migrate_legacy_breath_separation(&mut self, project_file_version: u32) {
+    pub fn migrate_legacy_breath_separation(&mut self, project_file_version: u32) -> usize {
         use crate::param_defaults::extra_param_enabled;
 
         // From v6 on the user owns the switch; no migration (see the one-shot note above).
         if project_file_version >= 6 {
-            return;
+            return 0;
         }
 
         /// Whether the curve deviates from its default anywhere; non-finite values are
@@ -935,6 +960,7 @@ impl TimelineState {
 
         // 3. Write. Use `entry().or_default()`, not `get_mut()`: a project with only
         // clip-level curves has no entry for the root, and `get_mut` would silently skip it.
+        let enabled = needs_switch.len();
         for root_id in needs_switch {
             log::info!(
                 "migrate: enabling harmonic separation for root track {root_id} \
@@ -946,6 +972,7 @@ impl TimelineState {
                 .extra_params
                 .insert("breath_enabled".to_string(), 1.0);
         }
+        enabled
     }
 }
 
