@@ -84,7 +84,7 @@ function overrides(d: Record<string, unknown>): Record<string, unknown> {
         pitchSnapUnit: "scale",
         pitchSnapScale: "Eb",
         pitchSnapToleranceCents: 25,
-        paramBlockFollowPitch: true,
+        commandPaletteRecent: ["midi.quantize", "playback.toggle"],
         alwaysShowParamBlocks: true,
         scaleHighlightMode: "always",
         ignoreGrouping: true,

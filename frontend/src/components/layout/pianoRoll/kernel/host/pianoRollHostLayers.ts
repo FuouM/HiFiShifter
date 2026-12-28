@@ -13,7 +13,8 @@ import {
     writeFlatInstance,
 } from "../../../renderKernel/gl/instanceLayout";
 import { AXIS_TICK_LABEL_DESCENT_PX } from "../glyph/pianoRollGlyphs";
-import { buildParamBlockScene } from "../scene/blockInstances";
+import { buildParamBlockScene, buildParamBlockSeamScene } from "../scene/blockInstances";
+import { layoutParamBlockSeam, type ParamBlockSeamGeometry } from "../../paramBlockSeam";
 import {
     projectClipPitchPoints,
     projectClipboardPreviewPoints,
@@ -112,6 +113,7 @@ export function drawGlParamBlocks(ctx: PianoRollHostContext): void {
     s.glBlockUploadedCount = 0;
     s.glBlockTextQuads = [];
     s.blockHitRects = [];
+    s.blockSeamLayouts = [];
     if (ctx.data().paramBlocksVisible === false) return;
     if (s.glSelectionProgram === null || s.glHandle === null) return;
     const renderFrame = ctx.data().paramEditorFrame;
@@ -119,19 +121,38 @@ export function drawGlParamBlocks(ctx: PianoRollHostContext): void {
     const target = s.glHandle.resize(s.viewportWidthPx, s.viewportHeightPx, readDevicePixelRatio());
     if (spec === null || spec === undefined) return;
     if (spec.blocks.length === 0) return;
+    const axis = currentAxis(ctx);
+    const hoveredSeamKey = spec.hoveredSeamKey ?? s.hoveredSeamKey;
     const layout = resolveParamBlockLayout({
         spec,
         renderFrame,
         samples: ctx.data().paramBlockSamples ?? null,
         liveView: ctx.data().valueViewport ?? null,
-        axis: currentAxis(ctx),
+        axis,
         viewportHeightPx: s.viewportHeightPx,
         gridValueToY: ctx.data().grid?.valueToY,
     });
     s.blockHitRects = layout.hitRects;
+    const hitRectById = new Map(layout.hitRects.map((rect) => [rect.id, rect]));
+    const seamLayouts: ParamBlockSeamGeometry[] = [];
+    for (const seam of spec.seams ?? []) {
+        const left = hitRectById.get(seam.leftId);
+        const right = hitRectById.get(seam.rightId);
+        if (left === undefined || right === undefined) continue;
+        seamLayouts.push(
+            layoutParamBlockSeam({
+                seam,
+                left,
+                right,
+                axis,
+                viewportHeightPx: s.viewportHeightPx,
+            }),
+        );
+    }
+    s.blockSeamLayouts = seamLayouts;
     const drawableBlocks = layout.drawableBlocks;
     const scene = buildParamBlockScene({
-        axis: currentAxis(ctx),
+        axis,
         viewportHeightPx: s.viewportHeightPx,
         blocks: drawableBlocks,
         borderRgba: spec.borderRgba,
@@ -144,17 +165,29 @@ export function drawGlParamBlocks(ctx: PianoRollHostContext): void {
         groupedFillRgba: spec.groupedFillRgba,
         topHighlightRgba: spec.topHighlightRgba,
         handleRgba: spec.selectedRgba,
-        transitionRgba: spec.transitionRgba,
-        transitionPointRgba: spec.transitionPointRgba,
-        transitionPointRadiusPx: spec.transitionPointRadiusPx,
+        seamLayouts,
+        hoveredSeamKey,
         topHighlightPx: spec.topHighlightPx,
         cornerRadiusPx: spec.cornerRadiusPx,
     });
+    const seamScene = buildParamBlockSeamScene({
+        geometries: seamLayouts,
+        hoveredSeamKey,
+        selectedBlockIds: new Set(
+            layout.hitRects.filter((rect) => rect.selected === true).map((rect) => rect.id),
+        ),
+        viewportWidthPx: axis.viewportWidthPx,
+        viewportHeightPx: s.viewportHeightPx,
+        handleRgba: spec.selectedRgba,
+        railRgba: spec.transitionRgba ?? spec.selectedRgba,
+        surfaceRgba: spec.fillRgba ?? spec.selectedFillRgba ?? spec.borderRgba,
+    });
+    const handles = scene.handles.concat(seamScene.handles);
     const items = scene.items;
     s.glBlockTextQuads = s.mainGlyphSurface?.build(scene.labels) ?? [];
     if (items.length === 0 && scene.fills.length === 0) return;
     const needed =
-        (items.length + scene.fills.length + scene.highlights.length + scene.handles.length) *
+        (items.length + scene.fills.length + scene.highlights.length + handles.length) *
         CLIP_INSTANCE_FLOATS;
     if (s.glBlockInstances.length < needed) s.glBlockInstances = new Float32Array(needed);
     // 先填充、再边框：音符块的底必须是圆角柔色，边框最后压在上面。
@@ -171,41 +204,12 @@ export function drawGlParamBlocks(ctx: PianoRollHostContext): void {
         writeFlatInstance(s.glBlockInstances, writeIndex, item);
         writeIndex += 1;
     }
-    for (const handle of scene.handles) {
+    for (const handle of handles) {
         writeBoxFillInstance(s.glBlockInstances, writeIndex, handle);
         writeIndex += 1;
     }
     s.glBlockUploadedCount = writeIndex;
     s.glSelectionProgram.render(s.glBlockInstances, s.glBlockUploadedCount, target, 0, 0);
-    /*
-     * 过渡曲线与常规曲线共用 polyline program：一次上传、一次 draw call，
-     * 且与块在同一帧里投影。端点点已在上面作为圆角实例画出。
-     */
-    if (s.glCurveProgram !== null) {
-        const color = spec.transitionRgba;
-        if (color !== undefined) {
-            for (const points of scene.transitions) {
-                if (points.length < 2) continue;
-                const vertices = buildPolylineVertices({
-                    points,
-                    lineWidth: 1.5,
-                    miterLimit: 10,
-                });
-                if (vertices.length === 0) continue;
-                s.glCurveProgram.draw({
-                    vertices,
-                    vertexCount: vertices.length / 4,
-                    target,
-                    viewOriginX: 0,
-                    viewOriginY: 0,
-                    halfWidthPx: 0.75,
-                    color,
-                    aaWidthPx: 1 / readDevicePixelRatio(),
-                    dash: null,
-                });
-            }
-        }
-    }
     if (s.mainGlyphSurface !== null && s.glBlockTextQuads.length > 0) {
         s.mainGlyphSurface.render(s.glBlockTextQuads, target, 0, 0, s.glHandle.gl);
     }

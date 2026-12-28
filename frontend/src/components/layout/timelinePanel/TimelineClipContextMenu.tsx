@@ -28,6 +28,7 @@ import { store } from "../../../app/store";
 import type { TimelineStateResult } from "../timeline/hooks/useTimelineState";
 import type { UseTimelineClipActionsResult } from "../timeline/hooks/useTimelineClipActions";
 import type { useTimelineMidiActions } from "../timeline/hooks/useTimelineMidiActions";
+import type { useTimelinePitchReference } from "../timeline/hooks/useTimelinePitchReference";
 import type { TimelineViewportAccess } from "../timeline/hooks/timelineViewportAccess";
 
 type ClipActions = UseTimelineClipActionsResult;
@@ -53,6 +54,7 @@ export interface TimelineClipContextMenuProps {
     openReplaceMidiForClip: MidiActions["openReplaceMidiForClip"];
     openSplitMidiForClip: MidiActions["openSplitMidiForClip"];
     handleExportMidi: MidiActions["handleExportMidi"];
+    pitchReference: ReturnType<typeof useTimelinePitchReference>;
     setQuickExportDialog: React.Dispatch<
         React.SetStateAction<{ open: boolean; clipIds: string[] }>
     >;
@@ -81,6 +83,7 @@ export function TimelineClipContextMenu({
     openReplaceMidiForClip,
     openSplitMidiForClip,
     handleExportMidi,
+    pitchReference,
     setQuickExportDialog,
     setSilenceDialogIds,
     openRateBadgeMenu,
@@ -199,6 +202,15 @@ export function TimelineClipContextMenu({
             onCopyMidi={(clipId, takeId) => {
                 setContextMenu(null);
                 void webApi.copyMidiTake(clipId, takeId);
+            }}
+            onToggleMidiPitchReference={(clipId, takeId, enabled) => {
+                void pitchReference.toggle(clipId, takeId, enabled);
+            }}
+            onOpenMidiPitchReferenceSettings={(clipId) => {
+                pitchReference.openOptions(clipId);
+            }}
+            onAttachMidiPitchReference={(clipId, sourceClipId, sourceTakeId) => {
+                pitchReference.openAttach(clipId, sourceClipId, sourceTakeId);
             }}
             onOpenHostMidiEditor={(clipId) => {
                 setContextMenu(null);

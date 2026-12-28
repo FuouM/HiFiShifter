@@ -51,6 +51,7 @@ export type AppCommandCallbacks = Pick<
     | "importMidi"
     | "importProject"
     | "openQuickSearch"
+    | "openCommandPalette"
 >;
 
 export type KeybindingActionDispatcher = (
@@ -68,6 +69,7 @@ export function useAppCommands({
     importMidi,
     importProject,
     openQuickSearch,
+    openCommandPalette,
 }: AppCommandCallbacks): {
     handleKeybindingAction: KeybindingActionDispatcher;
     handleMobileAction: (actionId: ActionId) => false | undefined;
@@ -103,6 +105,7 @@ export function useAppCommands({
                         importMidi,
                         importProject,
                         openQuickSearch,
+                        openCommandPalette,
                         getToolModes: () => toolModesRef.current,
                         paramShiftBusy: paramShiftBusyRef,
                         processorParamCache: processorParamCacheRef.current,
@@ -120,6 +123,7 @@ export function useAppCommands({
             importMidi,
             importProject,
             openQuickSearch,
+            openCommandPalette,
             // 被拒快捷键的说明要写进状态栏提示位（见 runAppCommand）。`showNotice` 本身是
             // 空依赖的 useCallback，引用恒定，放进依赖不会引起额外重渲染。
             showNotice,

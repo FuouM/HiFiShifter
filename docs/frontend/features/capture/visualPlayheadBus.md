@@ -10,7 +10,7 @@ The right edge of the capture band must move together with the cursor, but their
 
 ## Why not props
 
-`CaptureRangeLayer` is mounted in the timeline kernel view, while the ref of the visual playhead is held by `TimelinePanel` and written frame by frame through the `onFrame` of `TimelineTransportBridge`. Passing that ref down into the kernel view would change four layers of signatures, while only **one number** is needed.
+The bands are written by the kernel hosts, while the ref of the visual playhead is held by `TimelinePanel` and written frame by frame through the `onFrame` of `TimelineTransportBridge`. Passing that ref down into the kernel view would change four layers of signatures, while only **one number** is needed.
 
 ## Why not subscribe to a store
 

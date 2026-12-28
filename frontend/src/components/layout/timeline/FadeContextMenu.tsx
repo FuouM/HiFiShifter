@@ -5,7 +5,7 @@
  */
 /* eslint-disable react-refresh/only-export-components -- 文件同时导出组件与 Hook/常量（刷新边界按文件粒度接受） */
 import React, { useEffect, useLayoutEffect, useRef } from "react";
-import { MenuBackdrop } from "../../../ui/Menu";
+import { MenuBackdrop } from "../../../ui/MenuBackdrop";
 import { pushMenuDismissLayer } from "../../../ui/menuDismissStack";
 import { createPortal } from "react-dom";
 import { MenuScrollScope } from "../../../ui/MenuScrollScope";

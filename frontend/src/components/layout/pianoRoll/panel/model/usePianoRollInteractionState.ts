@@ -221,7 +221,7 @@ export function usePianoRollInteractionState(
     /** Shift 范围选择的锚点；不进入 Redux / undo / 持久化。 */
     const paramBlockAnchorRef = useRef<ParamBlockSelectionAnchor | null>(null);
     const hoveredParamBlockIdRef = useRef<string | null>(null);
-    const hoveredTransitionLeftIdRef = useRef<string | null>(null);
+    const hoveredSeamKeyRef = useRef<string | null>(null);
     // Stable callback that delegates to the latest handleEditOp via ref
     const stableEditAction = useCallback((op: string) => {
         handleEditActionRef.current(op);
@@ -607,7 +607,7 @@ export function usePianoRollInteractionState(
         handleEditActionRef,
         handleRulerWheel,
         hoveredParamBlockIdRef,
-        hoveredTransitionLeftIdRef,
+        hoveredSeamKeyRef,
         interactions,
         invalidateParamBlockSpec,
         latestParamBlockSpecRef,

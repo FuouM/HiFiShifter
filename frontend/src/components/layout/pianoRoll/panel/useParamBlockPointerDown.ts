@@ -23,13 +23,11 @@ import { startPointerGesture } from "../gestures/pointerGesture";
 import {
     paramBlockEdgeCandidates,
     hitTestParamBlockEdges,
-    hitTestParamBlockTransitionHandles,
     hitTestParamBlocksAtPoint,
     nearestParamBlockByTime,
-    PARAM_BLOCK_TRANSITION_HANDLE_OUTSET_X_PX,
-    PARAM_BLOCK_TRANSITION_HANDLE_OUTSET_Y_PX,
     sortParamBlocksByTime,
 } from "../paramBlocks";
+import { hitTestParamBlockSeam } from "../paramBlockSeam";
 
 import type {
     ParamBlockPointerDownDeps,
@@ -38,7 +36,7 @@ import type {
 } from "./paramBlockPointer/types";
 import { handleParamBlockContextMenuPress } from "./paramBlockPointer/contextMenuPress";
 import { handleParamBlockSplitAtClickPress } from "./paramBlockPointer/splitAtClickPress";
-import { handleParamBlockTransitionHandlePress } from "./paramBlockPointer/transitionHandlePress";
+import { handleParamBlockSeamPress } from "./paramBlockPointer/seamPress";
 import { handleParamBlockBlankPress } from "./paramBlockPointer/blankPress";
 import { handleParamBlockEdgePress } from "./paramBlockPointer/edgePress";
 import { selectPianoRollSession } from "./panelSessionSubscription";
@@ -79,6 +77,7 @@ export function useParamBlockPointerDown(deps: ParamBlockPointerDownDeps) {
         setParamBlockSelection,
         store,
         tf,
+        tVars,
     } = deps;
     const onParamBlockPointerDown = useCallback(
         (
@@ -150,24 +149,19 @@ export function useParamBlockPointerDown(deps: ParamBlockPointerDownDeps) {
                         ? Math.min(1, paramBlockHitSlopPx)
                         : paramBlockHitSlopPx,
             });
-            /*
-             * 手柄优先于块体：它画在右边界外侧，已经离开块矩形。若先做块体
-             * 命中，手柄区域会被当成空白，后面的手柄手势永远进不去。
-             * 手柄可见时即可拖，不要求块已经选中。
-             */
+            // 接缝优先于块体与边缘：它的命中框来自与绘制同一份几何。
             const axisForHandle = hostRef.current?.getAxis();
-            const touchedHandle =
+            const localPointerX = hit.clientX - hit.captureTarget.getBoundingClientRect().left;
+            const seamLayouts = hostRef.current?.getParamBlockSeamLayouts() ?? [];
+            const touchedSeam =
                 axisForHandle === undefined
                     ? null
-                    : hitTestParamBlockTransitionHandles({
-                          blocks: framedHits,
-                          clientX: hit.clientX - hit.captureTarget.getBoundingClientRect().left,
-                          localY: hit.localY,
-                          secToX: (sec) =>
-                              sec * axisForHandle.pxPerSec - axisForHandle.scrollLeftPx,
-                          outsetPx: PARAM_BLOCK_TRANSITION_HANDLE_OUTSET_X_PX,
-                          outsetYPx: PARAM_BLOCK_TRANSITION_HANDLE_OUTSET_Y_PX,
-                      });
+                    : hitTestParamBlockSeam(
+                          { clientX: localPointerX, localY: hit.localY },
+                          seamLayouts.map((layout) => layout.seam),
+                          seamLayouts,
+                          axisForHandle,
+                      );
             const handleEdgeHit =
                 axisForHandle === undefined
                     ? null
@@ -179,20 +173,6 @@ export function useParamBlockPointerDown(deps: ParamBlockPointerDownDeps) {
                               sec * axisForHandle.pxPerSec - axisForHandle.scrollLeftPx,
                           hitPx: 8,
                       });
-            /*
-             * 手柄圆点与左侧块的右边界共线，横向命中区必然覆盖那条伸缩热区。
-             * 因此不能因为“命中了左块右边界”就放弃手柄；只有指针落在**另一块**
-             * （通常是右邻居）的左边界附近，才应优先让边缘伸缩接管。
-             */
-            const handleStealsEdge =
-                handleEdgeHit !== null &&
-                touchedHandle !== null &&
-                handleEdgeHit.block.id !== touchedHandle.leftId;
-            /*
-             * 手柄在右边界正上方；当它离右块的左边界很近时，用户真正想抓的
-             * 可能是左边界。边缘（左/右边界）在这些位置优先：手柄只在
-             * 不落在任何边缘热区内时才接管。
-             */
             /*
              * Alt + 左键点击块内 = 在点击位置分割。它必须优先于边缘伸缩、
              * 过渡手柄与普通块拖动；拖动越过 3px 死区后由 beginBlockDrag
@@ -209,8 +189,8 @@ export function useParamBlockPointerDown(deps: ParamBlockPointerDownDeps) {
             if (splitAtClick && !createFlat && splitBlock !== null)
                 return handleParamBlockSplitAtClickPress(pressCtx, { framedHits, splitBlock });
 
-            if (touchedHandle !== null && !handleStealsEdge && !hit.contextMenu) {
-                const handled = handleParamBlockTransitionHandlePress(pressCtx, { touchedHandle });
+            if (touchedSeam !== null && !hit.contextMenu) {
+                const handled = handleParamBlockSeamPress(pressCtx, { touchedSeam });
                 if (handled !== undefined) return handled;
             }
             /*
@@ -235,7 +215,7 @@ export function useParamBlockPointerDown(deps: ParamBlockPointerDownDeps) {
                 return handleParamBlockBlankPress(pressCtx, { createBlock, createFlat });
             const fullBlock = paramBlocksWithValues.find((block) => block.id === hitId);
             if (fullBlock === undefined) return { handled: false };
-            /* 命中优先级：手柄已在上方入口处理；这里只剩边缘缩放 > 块体。 */
+            /* 命中优先级：接缝已在上方入口处理；这里只剩边缘缩放 > 块体。 */
             const axis = hostRef.current?.getAxis();
             const edgeHit =
                 axis === undefined
@@ -393,7 +373,6 @@ export function useParamBlockPointerDown(deps: ParamBlockPointerDownDeps) {
             setParamBlockSelection,
             store,
             s.bpm,
-            s.paramBlockFollowPitch,
             s.project.gridSize,
             s.project.timeSignatureDenominator,
             s.timelineSnap.enabled,
@@ -404,6 +383,7 @@ export function useParamBlockPointerDown(deps: ParamBlockPointerDownDeps) {
             s.pitchSnapToleranceCents,
             s.pitchSnapUnit,
             tf,
+            tVars,
         ],
     );
     return onParamBlockPointerDown;

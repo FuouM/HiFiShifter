@@ -92,17 +92,25 @@ pub(crate) fn handle(
 /// `ara_bound` lets the UI say "this host does not need Capture" because the entry is always
 /// visible (see `captureEntry`).
 fn status_json(owner: &Arc<ExtensionOwner>) -> Value {
-    // The shape lives in the runtime so the CLAP shell gives the same JSON; the three readings
-    // only this shell knows are added here: ARA binding, output arbitration, block diagnostics.
-    hifishifter_capture::status::status_json(
-        owner.capture(),
+    // The CLAP shell returns the same JSON; only the ARA binding, the output verdict and the block
+    // diagnostics are this shell's. One snapshot for both numbers: `uiPlayheadFrame` must be of the
+    // same moment as `positionFrame`, or they drift apart by a block.
+    let store = owner.capture();
+    let status = store.status();
+    let ui_playhead_frame = status.capture.as_ref().map(|capture| {
+        capture
+            .position_frame
+            .saturating_sub(owner.ui_playhead_offset())
+            .max(0)
+    });
+    hifishifter_capture::status::status_json_from(
+        store,
+        &status,
         hifishifter_capture::status::StatusExtras {
             ara_bound: owner.is_ara_bound(),
             output: owner.capture_output().as_str(),
             block_diagnostics: owner.block_diagnostics_json(0),
-            // Capture ranges are in the feed domain; the display must share the UI playhead's
-            // domain (see `capture_json`).
-            ui_playhead_offset: owner.ui_playhead_offset(),
+            ui_playhead_frame,
         },
     )
 }

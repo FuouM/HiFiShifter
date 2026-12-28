@@ -116,9 +116,11 @@ pub struct CaptureSpan {
     /// frontend can compute the right edge while the current segment is still being written.
     pub start_frame: i64,
     pub end_frame: i64,
-    /// Start of the current block (= live right edge).
+    /// Content write head: the right end of what is in the material (project frames). Not the
+    /// cursor: VEGAS feeds ahead of its UI cursor, and the capture band ends at `uiPlayheadFrame`
+    /// (see `StatusExtras::ui_playhead_frame`).
     pub position_frame: i64,
-    /// Frames of the latest block (the frontend adapts the band's right edge to it).
+    /// Frames of the latest block (diagnostics only).
     pub block_frames: u32,
     pub sample_rate: u32,
     /// **List** of covered ranges (ascending, disjoint, adjacent ones merged). The union
@@ -1686,9 +1688,10 @@ impl CaptureStore {
         self.with_projection_cache(|cache| cache.fingerprints.clone())
     }
 
-    /// Project anchor of this feed stream (**lock-free**, callable from the audio thread).
-    /// `hint` is the position the host reported on this block (see `ProjectMapCell::anchor`).
-    /// No mapping returns `None` and the caller passes through instead of guessing.
+    /// Project anchor of this feed stream (**lock-free**, callable from the audio thread). `hint`
+    /// is the position the host reported on this block: the playhead in a preview, the previous one
+    /// in Render As. So `Auto` does not anchor at it in the pinned domain: without a content match
+    /// it returns `None` and the caller passes through instead of guessing.
     pub fn feed_anchor(
         &self,
         hint: i64,
@@ -1697,26 +1700,52 @@ impl CaptureStore {
         self.project_map.anchor(hint, policy)
     }
 
-    /// Same as [`Self::feed_anchor`], but passes **this block's samples** so the content check
-    /// takes part. The block is optional: only pinned feed streams are worth comparing; in
-    /// normal playback the host position is authoritative.
-    pub fn feed_anchor_probed(
+    /// Same as [`Self::feed_anchor`], but this block's samples are looked up in the tape index.
+    /// `candidate_zeros` are the caller's live candidates; the continuations answer them one by
+    /// one. In the `Pinned` domain `Auto` does not anchor at `hint`.
+    pub fn feed_anchor_alignment_probe(
         &self,
         hint: i64,
         policy: crate::project_map::AnchorPolicy,
-        block: Option<crate::anchor_probe::ProbeBlock<'_>>,
+        block: Option<crate::tape_index::ProbeBlock<'_>>,
+        domain: crate::project_map::AnchorPositionDomain,
+        candidate_zeros: &[i64],
     ) -> crate::project_map::AnchorOutcome {
-        self.project_map.anchor_probed(hint, policy, block)
-    }
-
-    /// Publishes the content locator (**non-audio thread**, in the same publication as
-    /// `raw_tape`). It hangs on the project map so the audio thread touches only one leaf lock.
-    pub fn publish_tape_probe(&self, samples: Arc<dyn crate::anchor_probe::TapeSamples>) {
         self.project_map
-            .publish_probe(crate::anchor_probe::TapeProbe::new(samples).map(Arc::new));
+            .alignment_probe(hint, policy, block, domain, candidate_zeros)
     }
 
-    /// Withdraws the content locator (material cleared / before a take change).
+    /// Checks a final content anchor against this block: the samples must still agree.
+    pub fn alignment_continuation(
+        &self,
+        block: &crate::tape_index::ProbeBlock<'_>,
+        zero: i64,
+    ) -> Option<f32> {
+        self.project_map.alignment_continuation(block, zero)
+    }
+
+    /// Project frame of a content origin. The origin has no end; the segment table says what is
+    /// covered.
+    pub fn project_frame_for_origin(
+        &self,
+        origin: &crate::project_map::AnchorOrigin,
+        feed_tape: i64,
+    ) -> Option<i64> {
+        self.project_map.project_frame_for_origin(origin, feed_tape)
+    }
+
+    /// Publishes the content index (**not on the audio thread**, together with `raw_tape`).
+    pub fn publish_tape_probe(&self, samples: Arc<dyn crate::tape_index::TapeSamples>) {
+        self.project_map
+            .publish_probe(crate::tape_index::TapeProbe::new(samples).map(Arc::new));
+    }
+
+    /// Publishes an index that is built already (together with `raw_tape`).
+    pub fn publish_tape_probe_object(&self, probe: Arc<crate::tape_index::TapeProbe>) {
+        self.project_map.publish_probe(Some(probe));
+    }
+
+    /// Withdraws the content index (material cleared / before a take change).
     pub fn clear_tape_probe(&self) {
         self.project_map.publish_probe(None);
     }

@@ -39,7 +39,14 @@ export function usePianoRollPanelModel(dockFormId: string | undefined) {
     );
     const view = usePianoRollViewModel(core, viewport);
     const toolbar = usePianoRollToolbarModel(core, viewport, curves, blockState);
-    const editor = usePianoRollEditorModel(core, viewport, curves, interaction, blockGestures);
+    const editor = usePianoRollEditorModel(
+        core,
+        viewport,
+        curves,
+        interaction,
+        blockState,
+        blockGestures,
+    );
     const overlays = usePianoRollOverlaysModel(
         core,
         viewport,

@@ -459,7 +459,6 @@ export interface UiSettings {
     pitch_snap_unit: string;
     pitch_snap_tolerance_cents: number;
     pitch_snap_scale: string;
-    param_block_follow_pitch: boolean;
     param_blocks_visible: boolean;
     playhead_zoom: boolean;
     auto_scroll: boolean;
@@ -479,6 +478,7 @@ export interface UiSettings {
     metronome_sound: string;
     silence_detect_options: SilenceDetectSettings;
     search: SearchSettings;
+    command_palette_recent: Array<string>;
     file_browser: FileBrowserViewSettings;
     file_browser_favorites: Array<string>;
     folder_import: FolderImportSettings;
@@ -991,7 +991,6 @@ export interface MidiEditorSettings {
     preview_follows_channel_filter: boolean;
     snap_targets: unknown | null;
     ruler_unit: string;
-    palette_recent: Array<string>;
     extra: Record<string, unknown>;
 }
 

@@ -23,7 +23,7 @@
   "trace": [
     {
       "result": null,
-      "state_blake3": "ffdf45c3f238524dc727aa7e291de91cfdcbfd03ec44888e7def999be1940d93",
+      "state_blake3": "fa6b86a37bba02642f286096fb57bc4d857dd5d39e05755c47f4393afe5f9646",
       "summary": {
         "clips": [
           "clip_ref on track_ref 0+4 src=None takes=1 notes=2 [0..1 60][1..2.5 62.5]",
@@ -49,7 +49,7 @@
           "track": "track_vox"
         }
       },
-      "state_blake3": "16a2500108795cbe70a6422385d05f628df3ce397e515c3486e848ef5cd00bba",
+      "state_blake3": "f1172d318f5e2354e29dfe8fdc926f679e1ff3648322c798448135735cc1d56a",
       "summary": {
         "clips": [
           "clip_ref on track_ref 0+4 src=None takes=1 notes=2 [0..1 60][1..2.5 62.5]",

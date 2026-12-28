@@ -17,6 +17,11 @@ import {
 import type { ScrollKernel } from "../../../renderKernel/scrollKernel";
 import { PIANO_ROLL_VERTICAL_SCROLL_RANGE_PX } from "../scroll/verticalValueScroll";
 import { TICK_WINDOW_LAG_PX } from "../../../timeline/runtime/tickWindow";
+import type { ParamBlockSeamGeometry } from "../../paramBlockSeam";
+import {
+    createCaptureBandFrontierGate,
+    type CaptureBandFrontierGate,
+} from "../../../../../features/capture/captureRange";
 import type { GlyphSurface } from "./glyphSurface";
 import type { PianoRollKernelData } from "./pianoRollKernelData";
 import type { PianoRollKernelHostArgs } from "./pianoRollKernelHostTypes";
@@ -62,12 +67,6 @@ export interface ParamBlockHitRect {
     selected?: boolean;
     hovered?: boolean;
     centerYPx: number;
-    transitionHandle?: {
-        readonly sec: number;
-        readonly leftId: string;
-        readonly rightId: string;
-        readonly widthSec: number;
-    } | null;
 }
 
 /** Mutable host state (formerly the factory's closure variables). */
@@ -112,6 +111,12 @@ export interface PianoRollHostState {
     glBlockUploadedCount: number;
     /** 本帧块的实际纵向几何（与像素同源，供命中测试读取）。 */
     blockHitRects: ParamBlockHitRect[];
+    /** Seam geometry of this frame; same source as the drawn scene. */
+    blockSeamLayouts: ParamBlockSeamGeometry[];
+    /** Hover seam key set without a React spec rebuild. */
+    hoveredSeamKey: string | null;
+    /** Monotonic gate of the capture-band frontier (one per host). */
+    readonly captureBandGate: CaptureBandFrontierGate;
     /** 块层文字四边形；块边框与文字共用同一个 GL 画布。 */
     glBlockTextQuads: GlyphQuad[];
     glOverlayHandle: GlCanvasHandle | null;
@@ -233,6 +238,9 @@ export function createPianoRollHostState(args: PianoRollKernelHostArgs): PianoRo
         glBlockInstances: new Float32Array(0),
         glBlockUploadedCount: 0,
         blockHitRects: [],
+        blockSeamLayouts: [],
+        hoveredSeamKey: null,
+        captureBandGate: createCaptureBandFrontierGate(),
         glBlockTextQuads: [],
         glOverlayHandle: null,
         glOverlayProgram: null,

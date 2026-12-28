@@ -13,7 +13,6 @@ export type MenuBarDialogId =
     | "keybindings"
     | "timeDisplaySettings"
     | "snapSettings"
-    | "paramBlockSettings"
     | "splitTransitionSettings"
     | "exportAudio"
     | "autoBackup"

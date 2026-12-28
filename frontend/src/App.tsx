@@ -9,6 +9,7 @@ import { ActionBar } from "./components/layout/ActionBar";
 import { ToolbarStrip } from "./components/layout/toolbar/ToolbarStrip";
 import { HostAudioNotice } from "./features/ara/HostAudioNotice";
 import { UiHealthNotice } from "./features/health/UiHealthNotice";
+import { installFocusManager } from "./features/uiFocus/focusManager";
 import { useGestureSessionWatchdog } from "./features/session/gestureWatchdog";
 import { installUiStallWatchdog } from "./services/uiStallWatchdog";
 import { usePluginModeBridges } from "./features/ara/usePluginModeBridges";
@@ -25,6 +26,8 @@ import { attachBuiltinPanelComponents } from "./components/dock/attachBuiltinPan
 import { useDockPersistence } from "./features/dock/useDockPersistence";
 import { useAppCommands } from "./features/commands/useAppCommands";
 import { AppCommandRunnerContext } from "./features/commands/AppCommandRunner";
+import type { ActionId } from "./features/keybindings/types";
+import type { HostKeyStroke } from "./services/hostKeyRelay";
 import { isPluginMode } from "./services/hostCapabilities";
 import { AppChrome } from "./shell/AppChrome";
 import { AppDialogHost } from "./shell/AppDialogHost";
@@ -49,6 +52,14 @@ import { selectIsPlaying } from "./features/session/selectors/transport";
 registerBuiltinPanels();
 attachBuiltinPanelComponents();
 
+const COMMAND_PALETTE_STROKE: HostKeyStroke = {
+    code: "__command_palette__",
+    ctrl: false,
+    shift: false,
+    alt: false,
+    meta: false,
+};
+
 function AppInner() {
     // 手势会话看门狗：把窗口失焦 / 页面隐藏 / pointercancel 映射成一次显式收尾。
     // 挂一次就够 —— 会话深度是全局状态，不区分是哪个画布开的会。
@@ -62,6 +73,10 @@ function AppInner() {
      * 落盘，下次启动读出来上报）；两处都装会得到两份 Worker、两份日志本。
      */
     useEffect(() => installUiStallWatchdog(), []);
+    // `window.hfsFocus.restore()` 是 Windows WM_SETFOCUS 的页面侧入口（见
+    // editor/gui/windows.rs）；它只把焦点交给上次编辑表面或中性锚点，绝不再
+    // 用 MoveFocus(NEXT) 选中第一个「文件」菜单按钮。
+    useEffect(() => installFocusManager(), []);
     const { t, tVars } = useI18n();
     const notice = useStatusNotice();
     const { showNotice } = notice;
@@ -116,6 +131,7 @@ function AppInner() {
     // 当前会话中已忽略的缺失媒体路径集合（用户点击"忽略"后不再重复弹窗）
     const ignoredSourcePathsRef = useRef<Set<string>>(new Set());
     const [quickSearchOpen, setQuickSearchOpen] = useState(false);
+    const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
 
     // MIDI import entry points + persisted import preferences (owns the single startup UI-settings load).
     const importPrefs = useImportPreferences();
@@ -140,6 +156,7 @@ function AppInner() {
     });
 
     const openQuickSearch = useCallback(() => setQuickSearchOpen(true), []);
+    const openCommandPalette = useCallback(() => setCommandPaletteOpen(true), []);
     // The single action dispatcher (shortcuts / detached-window relays / mobile drawer).
     const { handleKeybindingAction, handleMobileAction } = useAppCommands({
         showNotice,
@@ -149,7 +166,18 @@ function AppInner() {
         importMidi: importPrefs.openMidiImportFromMenu,
         importProject: project.handleImportProject,
         openQuickSearch,
+        openCommandPalette,
     });
+    /* 命令带调用现有动作分发器：不伪造按键，来源明确为 commandPalette，不布防长按重复。 */
+    const runCommandPaletteAction = useCallback(
+        (actionId: ActionId) => {
+            handleKeybindingAction(actionId, COMMAND_PALETTE_STROKE, undefined, {
+                source: "commandPalette",
+                repeat: false,
+            });
+        },
+        [handleKeybindingAction],
+    );
 
     // Plugin-only bridges (all no-ops in the standalone app).
     usePluginModeBridges({ showNotice, t });
@@ -179,6 +207,7 @@ function AppInner() {
             onExit={project.handleExitApp}
             onImportMidiFromMenu={importPrefs.openMidiImportFromMenu}
             onImportMidiTempoMapFromMenu={importPrefs.openMidiTempoMapImport}
+            onOpenCommandPalette={openCommandPalette}
             autoBackupSettings={autoBackupSettings}
             onAutoBackupSettingsSaved={handleAutoBackupSettingsSaved}
             autoReloadModifiedMedia={importPrefs.autoReloadModifiedMedia}
@@ -246,6 +275,9 @@ function AppInner() {
                     importPrefs={importPrefs}
                     quickSearchOpen={quickSearchOpen}
                     onCloseQuickSearch={() => setQuickSearchOpen(false)}
+                    commandPaletteOpen={commandPaletteOpen}
+                    onCloseCommandPalette={() => setCommandPaletteOpen(false)}
+                    runCommandPaletteAction={runCommandPaletteAction}
                 >
                     {/*
                      * 工作区：全部可停靠窗体由布局树驱动。

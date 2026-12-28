@@ -34,6 +34,7 @@ function blockSpec(blocks: PianoRollParamBlockSpec["blocks"]): PianoRollParamBlo
         param: "volume",
         valueToY: linearValueToY,
         blocks,
+        seams: [],
         borderRgba: RGBA,
         selectedRgba: RGBA,
         groupedRgba: RGBA,

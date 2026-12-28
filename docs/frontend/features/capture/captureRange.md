@@ -6,7 +6,16 @@ The project-second interval being captured — **the single source shared by the
 
 ## Domain
 
-All frame numbers / seconds here are in the **host cursor domain**: in `capture_status` the backend has already subtracted the UI playhead correction (the lead caused by VEGAS's render cache) from the feed domain (tape bookkeeping); it is the same ruler as the visual playhead of `visualPlayheadBus`. The frontend **must not** subtract it again, otherwise the band is shifted left as a whole.
+The bands are in the **project content domain**: where the material will land in the project. The right
+edge is the presented frontier, i.e. the host UI cursor (`uiPlayheadFrame`), capped at the content write
+head. The backend has already applied every correction; the frontend **must not** subtract an offset
+again, otherwise the band is shifted left as a whole.
+
+## The monotonic gate
+
+`gateCaptureBands` keeps the right edge from moving back a few milliseconds when the visual clock is
+corrected. It applies only within one recording generation. Each kernel host owns one gate, because it is
+state across frames.
 
 ## Why it must be decoupled from any one component layer
 

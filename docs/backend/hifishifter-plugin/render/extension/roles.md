@@ -197,8 +197,8 @@ The locator must be cleared with the pointer: if kept, the next input stream wou
 compared against the **previous material**, producing an offset that is self-consistent but
 completely wrong, far worse than no offset.
 
-One publish, two things: the envelope and the samples must be the same generation (see
-`anchor_probe::TapeProbe`). `publish_shared` is the only entry that both publishes and
+One publish, two things: the index and the samples must be the same generation (see
+`tape_index::TapeProbe`). `publish_shared` is the only entry that both publishes and
 leaves an `Arc` for the locator; `raw_tape()` has already run `compact_mono`, so the
 `publish` path that edits the buffer in place is not used.
 

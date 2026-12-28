@@ -76,6 +76,13 @@ the user would see the setting back to default after reopen.
 "how the view is drawn", the former "where the user often goes"; their reasons to change and
 validation rules differ (an enum under a whitelist versus arbitrary paths).
 
+## `UiSettings::command_palette_recent`
+
+Recently used commands of the app-wide command palette, at most 8 ids. They are strings and not an enum
+because a command that a later version removes must disappear quietly instead of failing the whole
+config. The backend removes empty and repeated ids; the frontend filters unknown ones, because the
+command table is there.
+
 ## `UiSettings::ripple_enabled` / `ripple_mode`
 
 Why `Option<bool>` and not `bool`: it explicitly expresses "this key does not exist in the

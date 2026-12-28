@@ -13,6 +13,8 @@ import { ImportProjectDialog } from "../components/layout/ImportProjectDialog";
 import { ProjectLibrarySheet } from "../components/layout/ProjectLibrarySheet";
 import { MidiTempoMapImportDialog } from "../components/layout/midiEditor/MidiTempoMapImportDialog";
 import { importMidiAsClip } from "../features/session/thunks/importThunks";
+import { CommandPaletteHost } from "../components/layout/commandPalette/CommandPaletteHost";
+import type { ActionId } from "../features/keybindings/types";
 import { VoicebankQuickSearch } from "../features/voicebank/VoicebankQuickSearch";
 import { VoicebankWorkspace } from "../features/voicebank/VoicebankWorkspace";
 import { isPluginMode } from "../services/hostCapabilities";
@@ -33,6 +35,9 @@ export interface AppDialogHostProps {
     importPrefs: Pick<ImportPreferences, "tempoMapImportPath" | "closeMidiTempoMapImport">;
     quickSearchOpen: boolean;
     onCloseQuickSearch: () => void;
+    commandPaletteOpen: boolean;
+    onCloseCommandPalette: () => void;
+    runCommandPaletteAction: (actionId: ActionId) => void;
     /** The workspace, rendered between the project dialogs and the overlays. */
     children: ReactNode;
 }
@@ -43,6 +48,9 @@ export function AppDialogHost({
     importPrefs,
     quickSearchOpen,
     onCloseQuickSearch,
+    commandPaletteOpen,
+    onCloseCommandPalette,
+    runCommandPaletteAction,
     children,
 }: AppDialogHostProps) {
     const dispatch = useAppDispatch();
@@ -108,6 +116,11 @@ export function AppDialogHost({
             {children}
             {/* Quick Search Popup */}
             <VoicebankQuickSearch open={quickSearchOpen} onClose={onCloseQuickSearch} />
+            <CommandPaletteHost
+                open={commandPaletteOpen}
+                onClose={onCloseCommandPalette}
+                runAction={runCommandPaletteAction}
+            />
             {!isPluginMode() && <VoicebankWorkspace />}
             {/*
               目录导入的宿主：监听"导入文件夹"请求、扫描、必要时弹选项对话框。

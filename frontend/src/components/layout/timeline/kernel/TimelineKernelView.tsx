@@ -15,8 +15,9 @@ import { readDevicePixelRatio, wholeDevicePxLength } from "../../../../utils/dev
 import type { ClipInfo } from "../../../../features/session/sessionTypes";
 import { SnapHighlightLayer } from "../SnapHighlightLayer";
 import { TrackDropTargetLayer } from "../TrackDropTargetLayer";
-import { CaptureRangeLayer } from "../CaptureRangeLayer";
 import { CLIP_BODY_PADDING_Y, CLIP_HEADER_HEIGHT } from "../constants";
+import { KernelCaptureRangeLayer } from "./KernelCaptureRangeLayer";
+import { useKernelCaptureLayer } from "./useKernelCaptureLayer";
 import { KernelClipInlineEditor } from "./KernelClipInlineEditor";
 import { createTimelineAxis, type TimelineAxis } from "../../renderKernel/timelineAxis";
 import { TimelineWaveformSurface } from "../TimelineWaveformSurface";
@@ -352,7 +353,6 @@ export const TimelineKernelView: React.FC<TimelineKernelViewProps> = (props) => 
     const playheadLineRef = React.useRef<HTMLDivElement | null>(null);
     /** 吸附高亮内容层容器（宿主在 rAF 内整层平移，跟随视口）。 */
     const snapContentRef = React.useRef<HTMLDivElement | null>(null);
-    const captureRangeRef = React.useRef<HTMLDivElement | null>(null);
     /** copy ghost 内容层容器（同上）。 */
     const ghostContentRef = React.useRef<HTMLDivElement | null>(null);
     /** 拖入预览内容层容器（同上）。 */
@@ -362,6 +362,7 @@ export const TimelineKernelView: React.FC<TimelineKernelViewProps> = (props) => 
     /** 行内编辑浮层根元素（位置与宽度都由宿主在 rAF 内写入）。 */
     const inlineEditorRef = React.useRef<HTMLDivElement | null>(null);
     const localHostRef = React.useRef<TimelineKernelHost | null>(null);
+    const captureLayer = useKernelCaptureLayer(snapHighlight?.contentWidth ?? 0, localHostRef);
     /** 宿主是否已创建：波形层依赖内核视口源，必须等宿主就绪后再挂载。 */
     const [hostReady, setHostReady] = React.useState(false);
     /** 可见轨道行窗口（内核低频回调）：波形 scene rows 按行构建。 */
@@ -375,7 +376,7 @@ export const TimelineKernelView: React.FC<TimelineKernelViewProps> = (props) => 
     // 可滚域时长必须与参数编辑器**同源**（见 `resolveScrollableProjectSec`）：
     // 两处各取一个来源时内容宽会分叉，同步 scrollLeft 会被浏览器钳制而错位（缺陷 7）。
     // 捕获中的实时位置不在 session.projectSec 里，必须单独并入，否则内容宽在工程
-    // 末端就被截断，滚动条到不了当前捕获点、CaptureRangeLayer 也会被裁掉。
+    // 末端就被截断，滚动条到不了当前捕获点、捕获带层也会被裁掉。
     const sessionProjectSec = kernelSession.projectSec;
     const captureExtentSec = useCaptureScrollExtent(sessionProjectSec);
     const projectSec = React.useMemo(
@@ -738,7 +739,7 @@ export const TimelineKernelView: React.FC<TimelineKernelViewProps> = (props) => 
                     rulerPlayheadLine: () => rulerPlayheadLineRef?.current ?? null,
                     rulerPlayheadHead: () => rulerPlayheadHeadRef?.current ?? null,
                     snapHighlightContent: () => snapContentRef.current,
-                    captureRangeContent: () => captureRangeRef.current,
+                    ...captureLayer.getters,
                     ghostContent: () => ghostContentRef.current,
                     dropPreviewContent: () => dropPreviewContentRef.current,
                     newTrackDropContent: () => newTrackDropContentRef.current,
@@ -1041,27 +1042,12 @@ export const TimelineKernelView: React.FC<TimelineKernelViewProps> = (props) => 
                     />
                 </div>
             ) : null}
-            {/* Capture 实时录制带：与吸附高亮同一机制（内容坐标 + 整层平移）。
-                容器**常驻**：宿主每帧调 getter 取元素，按需挂载会让它在需要平移时
-                仍是 null。层内没有录制时自身返回 null，不留可见痕迹。 */}
             {snapHighlight !== undefined ? (
-                <div
-                    ref={captureRangeRef}
-                    data-hs-capture-range="1"
-                    className="pointer-events-none absolute left-0 top-0 z-3 overflow-hidden"
-                    style={{
-                        width: snapHighlight.contentWidth,
-                        height: snapHighlight.contentHeight,
-                    }}
-                >
-                    <CaptureRangeLayer
-                        pxPerSec={snapHighlight.pxPerSec}
-                        rowHeight={rowHeight}
-                        tracks={tracks}
-                        contentWidth={snapHighlight.contentWidth}
-                        contentHeight={snapHighlight.contentHeight}
-                    />
-                </div>
+                <KernelCaptureRangeLayer
+                    refs={captureLayer}
+                    width={snapHighlight.contentWidth}
+                    height={snapHighlight.contentHeight}
+                />
             ) : null}
             {/* copy 拖拽 ghost：内容坐标系，由宿主整层 translate 跟随视口。
                 移动语义下内核靠"乐观位置"显示，copy 语义下原 clip 不动，

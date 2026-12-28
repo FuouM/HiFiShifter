@@ -22,7 +22,10 @@ import type { ActionId } from "../keybindings/types";
 import { runSaveAsFormatAction } from "../session/saveProjectCommands";
 import { getActiveSurface, type EditSurfaceId } from "../uiFocus/focusSurface";
 import { emitWindowCommand, type AppCommand, type AppCommandDeps } from "./commandContext";
-import { selectToolModes } from "../session/selectors/editorPrefs";
+import { selectCommandPaletteRecent, selectToolModes } from "../session/selectors/editorPrefs";
+import { recordCommandPaletteRecent } from "../session/slices/appPrefsSlice";
+import { persistUiSettings } from "../session/thunks/runtimeThunks";
+import { commandIdForActionId } from "../commandPalette/actionCommands";
 import { EDIT_COMMANDS, routeEditOp } from "./editCommands";
 import { PARAM_SHIFT_COMMANDS } from "./paramShiftCommands";
 import { PLAYBACK_COMMANDS } from "./playbackCommands";
@@ -60,6 +63,11 @@ export function runAppCommand(
     const activeSurface = surfaceOverride ?? getActiveSurface();
     const { showNotice } = deps.ui;
     if (!pluginAllowsAction(actionId, activeSurface)) {
+        if (dispatchContext.source === "commandPalette") {
+            const deniedText = capabilityDeniedText(actionId, activeSurface);
+            if (deniedText) showNotice(deniedText, 4000, "warning");
+            return false;
+        }
         // 【为什么不再静默】快捷键被拒此前是彻底的 no-op：菜单项上有 tooltip 说明，
         // 键盘却没有任何可以挂说明的表面 —— 用户按了没反应，只能当成 bug。
         // 状态栏是现成的短时效提示位（渲染缓存统计 / 自动声道折叠都在用它），
@@ -84,6 +92,13 @@ export function runAppCommand(
         const deniedText = capabilityDeniedText(actionId, activeSurface);
         if (deniedText) showNotice(deniedText, 4000, "warning");
         return false;
+    }
+    if (dispatchContext.source !== "commandPalette") {
+        const recentCommandId = commandIdForActionId(actionId, activeSurface);
+        if (recentCommandId && selectCommandPaletteRecent(deps.getState())[0] !== recentCommandId) {
+            deps.dispatch(recordCommandPaletteRecent(recentCommandId));
+            void deps.dispatch(persistUiSettings());
+        }
     }
     // ── 参数块动作通道 ──
     // 块动作拥有独立的 ActionId 与 paramEditorBlock 作用域；这里只负责

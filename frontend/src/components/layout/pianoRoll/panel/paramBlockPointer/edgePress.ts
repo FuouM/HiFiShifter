@@ -139,6 +139,7 @@ export function handleParamBlockEdgePress(
                         block.id !== gestureRef.blockId),
                 grouped: block.kind === "grouped",
                 transitionSec: existing?.transitionSec,
+                sourceKey: existing?.sourceKey,
                 centerPolicy: block.id === gestureRef.blockId ? "locked" : "live",
             };
         });

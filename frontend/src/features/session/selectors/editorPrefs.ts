@@ -51,8 +51,6 @@ export const selectPitchSnapUnit = (state: SessionRoot) => state.paramEditorPref
 export const selectPitchSnapScale = (state: SessionRoot) => state.paramEditorPrefs.pitchSnapScale;
 export const selectPitchSnapToleranceCents = (state: SessionRoot) =>
     state.paramEditorPrefs.pitchSnapToleranceCents;
-export const selectParamBlockFollowPitch = (state: SessionRoot) =>
-    state.paramEditorPrefs.paramBlockFollowPitch;
 export const selectAlwaysShowParamBlocks = (state: SessionRoot) =>
     state.paramEditorPrefs.alwaysShowParamBlocks;
 export const selectScaleHighlightMode = (state: SessionRoot) =>
@@ -94,6 +92,8 @@ export const selectMetronomeAccent = (state: SessionRoot) => state.appPrefs.metr
 export const selectSilenceDetectOptions = (state: SessionRoot) =>
     state.appPrefs.silenceDetectOptions;
 export const selectSearchSettings = (state: SessionRoot) => state.appPrefs.searchSettings;
+export const selectCommandPaletteRecent = (state: SessionRoot) =>
+    state.appPrefs.commandPaletteRecent;
 export const selectSearchSettingsDialogOpen = (state: SessionRoot) =>
     state.appPrefs.searchSettingsDialogOpen;
 export const selectQuickSearchAutoNormalizeEnabled = (state: SessionRoot) =>

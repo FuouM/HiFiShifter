@@ -5,7 +5,8 @@
 //!
 //! Design notes: docs/backend/hifishifter-capture/project_map.md
 
-use crate::anchor_probe::{self, ProbeBlock, ProbeOutcome, ProbeVerdict, TapeProbe};
+use crate::alignment_tracker::MAX_ALIGNMENT_CANDIDATES;
+use crate::tape_index::{self, BlockCandidateSet, ProbeBlock, TapeProbe};
 use hifishifter_plugin_core::sync::MutexExt;
 use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -44,18 +45,20 @@ impl ProjectMapSegment {
 /// Selection policy for "where is feed-domain frame 0 in the project" (env var
 /// `HFS_CAPTURE_ANCHOR`). Why it is switchable: see the design notes.
 ///
-/// - `Auto` (default): first-block host reading inside the clip's project window => it is the
-///   playhead; otherwise fall back to the clip start.
+/// - `Auto` (default): anchors on evidence only. In the transport domain that is a host reading
+///   inside the clip's project window (the playhead). In the pinned domain `hint` is no evidence
+///   (Render As leaves the last cursor there); only a unique candidate of the content index is.
+///   Otherwise no anchor (passthrough), never the clip start.
 /// - `Playhead`: force the playhead (field comparison).
-/// - `Clip`: force the clip start (round-5 behaviour).
+/// - `Clip`: force the clip start (field comparison).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum AnchorPolicy {
     #[default]
     Auto,
     Playhead,
     Clip,
-    /// Accept only the content verdict: pass through rather than guess a position when the
-    /// probe is undecided (a no-guess control for diagnosis).
+    /// Accept only the content index: pass through rather than guess a position (a no-guess control
+    /// for diagnosis; `Auto` does the same in the pinned domain).
     Content,
 }
 
@@ -70,18 +73,28 @@ impl AnchorPolicy {
     }
 }
 
+/// The domain an anchor is solved in. The same `hint` is evidence in one and not in the other, so
+/// it is a type and not a comment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnchorPositionDomain {
+    /// The host reports a moving position (domain of `HostClock`).
+    Transport,
+    /// The host pins `projectTimeSamples` (domain of `feed_local`): the reading is just the last
+    /// number.
+    Pinned,
+}
+
 /// Which evidence the anchor came from; it must be readable in logs because the evidence and
 /// the decision are different things.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AnchorSource {
-    /// The position the host reported on the first feed block lies in the clip's project
-    /// window => it is the playhead.
+    /// The host's position in the transport domain lies in the clip's project window => it is the
+    /// playhead; or `Playhead` is forced.
     Playhead,
-    /// Fell back to the clip start (render / host reading outside the window / forced).
+    /// **Forced** clip start (`HFS_CAPTURE_ANCHOR=clip`); `Auto` never falls back to it.
     Clip,
-    /// Content verdict: the block was compared point by point with the material and
-    /// `project_zero` is the measured position. A separate source because it answers a
-    /// different question (identity, not position).
+    /// Content index: the only candidate of an exhaustive lookup gave `project_zero`. A separate
+    /// source because it answers a different question (identity, not position).
     Content,
 }
 
@@ -141,6 +154,16 @@ impl FeedAnchor {
     }
 }
 
+/// A project origin found by the content index: only where feed frame 0 is. It has no end, because
+/// it holds for the whole feed stream; [`ProjectMapSegment`] answers per frame what is covered
+/// (several segments, holes, punch-ins).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AnchorOrigin {
+    pub project_zero: i64,
+    pub take: u64,
+    pub source: AnchorSource,
+}
+
 /// Lock-free segment map (seqlock). A table rather than one `FeedAnchor` because the current
 /// segment depends on each block's feed frame number.
 pub struct ProjectMapCell {
@@ -151,9 +174,8 @@ pub struct ProjectMapCell {
     tape_end: [AtomicI64; PROJECT_MAP_SLOTS],
     project_start: [AtomicI64; PROJECT_MAP_SLOTS],
     take: [AtomicU64; PROJECT_MAP_SLOTS],
-    /// Leaf slot of the content locator (see [`crate::anchor_probe`]). Leaf lock: only one
-    /// `clone()` inside the lock, all work outside. The audio thread takes it only for blocks
-    /// of a stream not yet decided.
+    /// Leaf slot of the content index (see [`crate::tape_index`]). Leaf lock: only one `clone()`
+    /// inside the lock, all work outside. The audio thread takes it only on pinned blocks.
     probe: Mutex<Option<Arc<TapeProbe>>>,
 }
 
@@ -208,81 +230,100 @@ impl ProjectMapCell {
         self.len() == 0
     }
 
-    /// Project anchor of this feed stream: where feed-domain frame 0 lands in the project.
-    ///
-    /// `hint` is the position the host reported on **this block** (`projectTimeSamples`).
-    /// If it lies inside a segment's project window it is taken as the playhead; otherwise
-    /// the earliest clip start is used (see the design notes).
-    ///
-    /// Returns `None` when a reader collides with the writer or the table is empty; the
-    /// caller then passes through instead of guessing.
-    pub fn anchor(&self, hint: i64, policy: AnchorPolicy) -> Option<FeedAnchor> {
-        self.anchor_probed(hint, policy, None).anchor
+    /// Project frame of a content origin: `project = zero + feed_tape`, if a segment covers it.
+    pub fn project_frame_for_origin(&self, origin: &AnchorOrigin, feed_tape: i64) -> Option<i64> {
+        let project = origin.project_zero.checked_add(feed_tape)?;
+        let (segments, len) = self.read_segments()?;
+        segments[..len]
+            .iter()
+            .any(|segment| {
+                segment.take == origin.take
+                    && project >= segment.project_start
+                    && project < segment.project_end()
+            })
+            .then_some(project)
     }
 
-    /// Same as [`Self::anchor`], but may answer the position **by content** (see
-    /// [`crate::anchor_probe`]). The verdict is returned with the anchor so both log lines
-    /// can say why the content check did not decide.
-    pub fn anchor_probed(
+    /// Project anchor of a feed stream, without a block and so without content candidates. Solved
+    /// in the pinned domain: `Auto` returns `None` (passthrough) and leaves the answer to
+    /// `alignment_probe`; `Playhead` and `Clip` stay forced. Also `None` when the table is empty or
+    /// being written.
+    pub fn anchor(&self, hint: i64, policy: AnchorPolicy) -> Option<FeedAnchor> {
+        self.alignment_probe(hint, policy, None, AnchorPositionDomain::Pinned, &[])
+            .anchor
+    }
+
+    /// One block's full alignment probe. `block_candidates` is the exhaustive lookup of the block
+    /// in the tape; `continuations` gives, for each live candidate, the sample correlation at `zero
+    /// + frames_before`. `hint` only matters to the position rule.
+    pub fn alignment_probe(
         &self,
         hint: i64,
         policy: AnchorPolicy,
         block: Option<ProbeBlock<'_>>,
+        domain: AnchorPositionDomain,
+        candidate_zeros: &[i64],
     ) -> AnchorOutcome {
         let Some((segments, len)) = self.read_segments() else {
             return AnchorOutcome::default();
         };
         let segments = &segments[..len];
+        let position_anchor_suppressed = matches!(policy, AnchorPolicy::Auto)
+            && domain == AnchorPositionDomain::Pinned
+            && containing_anchor(segments, hint).is_some();
+        let anchor = positional_anchor(segments, hint, policy, domain);
         // Forced policies (`HFS_CAPTURE_ANCHOR=playhead|clip`) and the off switch
         // (`HFS_CAPTURE_PROBE=off`) use the position rule; the content check must not bypass
         // them or the one-key comparison breaks.
         if matches!(policy, AnchorPolicy::Playhead | AnchorPolicy::Clip)
-            || !anchor_probe::probe_enabled()
+            || !tape_index::alignment_enabled()
         {
             return AnchorOutcome {
-                anchor: position_anchor(segments, hint, policy),
-                probe: None,
+                anchor,
+                block_candidates: BlockCandidateSet::default(),
+                continuations: [None; MAX_ALIGNMENT_CANDIDATES],
+                continuation_len: 0,
+                position_anchor_suppressed,
+                index_ready: false,
             };
         }
-        if let (Some(block), Some(probe)) = (block, self.probe_snapshot()) {
-            // Two hypotheses first: clip start and host reading (all historical field cases).
-            let mut hypotheses = [0_i64; 2];
-            let mut count = 0_usize;
-            if let Some(earliest) = earliest_segment(segments) {
-                hypotheses[count] = earliest.project_start;
-                count += 1;
-            }
-            if hint >= 0 {
-                hypotheses[count] = hint;
-                count += 1;
-            }
-            let verdict = anchor_probe::locate(
-                &block,
-                &probe.envelope,
-                probe.samples.left(),
-                probe.samples.right(),
-                &hypotheses[..count],
-            );
-            let anchor = if verdict.outcome == ProbeOutcome::Content {
-                // Content gave a position but the table has no such segment: fall back to the
-                // position rule and return the verdict too (the log shows the contradiction).
-                anchor_at(segments, verdict.offset, block.frames_before)
-            } else {
-                None
-            };
-            return AnchorOutcome {
-                anchor: anchor.or_else(|| position_anchor(segments, hint, policy)),
-                probe: Some(verdict),
-            };
+        let mut outcome = AnchorOutcome {
+            anchor,
+            position_anchor_suppressed,
+            ..AnchorOutcome::default()
+        };
+        let Some(probe) = self.probe_snapshot() else {
+            return outcome;
+        };
+        outcome.index_ready = probe.index.is_some();
+        let Some(block) = block else {
+            return outcome;
+        };
+        let Some(index) = probe.index.as_deref() else {
+            return outcome;
+        };
+        outcome.block_candidates = index.match_block(&block, segments);
+        let continuation_len = candidate_zeros.len().min(MAX_ALIGNMENT_CANDIDATES);
+        for (slot, zero) in outcome
+            .continuations
+            .iter_mut()
+            .zip(candidate_zeros.iter().take(continuation_len))
+        {
+            *slot = index.continuation_ncc(&block, *zero, block.frames_before);
         }
-        AnchorOutcome {
-            anchor: position_anchor(segments, hint, policy),
-            probe: None,
-        }
+        outcome.continuation_len = continuation_len as u8;
+        outcome
     }
 
-    /// Publishes (or withdraws) the content locator. Non-audio threads only, and in the
-    /// **same** publication as the samples.
+    /// Checks a final content anchor against this block: the samples must still agree.
+    pub fn alignment_continuation(&self, block: &ProbeBlock<'_>, zero: i64) -> Option<f32> {
+        let probe = self.probe_snapshot()?;
+        let index = probe.index.as_deref()?;
+        index.continuation_ncc(block, zero, block.frames_before)
+    }
+
+    /// Publishes (or withdraws) the content index. Non-audio threads only, and in the **same**
+    /// publication as the samples.
     pub fn publish_probe(&self, probe: Option<Arc<TapeProbe>>) {
         *self.probe.lock_or_recover() = probe;
     }
@@ -324,53 +365,51 @@ impl ProjectMapCell {
     }
 }
 
-/// Full result of one anchor solve: the anchor plus the content-probe verdict (both are
-/// needed for the two log lines).
+/// Full result of one anchor solve: position anchor, the block's candidates and the live
+/// candidates' continuations.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AnchorOutcome {
-    /// `None` = no anchor this round (table empty / being written / silent block undecided).
+    /// Anchor by the position rule (forced `Playhead` / `Clip`, or `Auto` in the transport domain).
     pub anchor: Option<FeedAnchor>,
-    /// `None` = no content probe ran (forced policy / switch off / no material).
-    pub probe: Option<ProbeVerdict>,
+    /// Every `project_zero` this block has in the tape.
+    pub block_candidates: BlockCandidateSet,
+    /// Sample correlation at each given candidate's predicted position; `None` = nothing to
+    /// compare.
+    pub continuations: [Option<f32>; MAX_ALIGNMENT_CANDIDATES],
+    /// How many continuations are valid.
+    pub continuation_len: u8,
+    /// `hint` was inside the clip window, but the pinned domain does not take it (diagnostics).
+    pub position_anchor_suppressed: bool,
+    /// The content index was available (false = no candidates, passthrough).
+    pub index_ready: bool,
 }
 
-/// Anchor by the position rule: host reading inside a clip's project window => playhead,
-/// otherwise the clip start. Now only the fallback when the content probe is unavailable.
+/// Only `Auto` in the transport domain takes a `hint` inside the window as evidence. The one place
+/// that decides it, for the early exit and the normal probe alike.
+fn positional_anchor(
+    segments: &[ProjectMapSegment],
+    hint: i64,
+    policy: AnchorPolicy,
+    domain: AnchorPositionDomain,
+) -> Option<FeedAnchor> {
+    match policy {
+        AnchorPolicy::Playhead | AnchorPolicy::Clip => position_anchor(segments, hint, policy),
+        AnchorPolicy::Auto if domain == AnchorPositionDomain::Transport => {
+            containing_anchor(segments, hint)
+        }
+        _ => None,
+    }
+}
+
+/// The position rule of the forced policies. `Auto` does not fall back to the clip start: a preview
+/// or Render As may start outside the clip, and the guess shifted the whole render.
 fn position_anchor(
     segments: &[ProjectMapSegment],
     hint: i64,
     policy: AnchorPolicy,
 ) -> Option<FeedAnchor> {
-    let mut earliest: Option<FeedAnchor> = None;
-    let mut containing: Option<FeedAnchor> = None;
-    for segment in segments {
-        let frames = segment.frames();
-        if frames <= 0 {
-            continue;
-        }
-        // Earliest segment in the project ("render starts at the clip start"). With several
-        // takes it is the only deterministic fallback (table order is write order, not
-        // project order).
-        if earliest.is_none_or(|current| {
-            (segment.project_start, segment.take) < (current.project_zero, current.take)
-        }) {
-            earliest = Some(FeedAnchor {
-                project_zero: segment.project_start,
-                feed_end: frames,
-                take: segment.take,
-                source: AnchorSource::Clip,
-            });
-        }
-        let project_end = segment.project_end();
-        if hint >= segment.project_start && hint < project_end && containing.is_none() {
-            containing = Some(FeedAnchor {
-                project_zero: hint,
-                feed_end: project_end.saturating_sub(hint),
-                take: segment.take,
-                source: AnchorSource::Playhead,
-            });
-        }
-    }
+    let earliest = earliest_anchor(segments);
+    let containing = containing_anchor(segments, hint);
     let playhead = matches!(policy, AnchorPolicy::Playhead) && hint >= 0;
     match policy {
         AnchorPolicy::Clip => earliest,
@@ -388,48 +427,41 @@ fn position_anchor(
                 source: AnchorSource::Playhead,
             })
         }),
-        AnchorPolicy::Playhead | AnchorPolicy::Auto => containing.or(earliest),
-        // Content-only: pass through rather than guess when the probe is undecided.
-        AnchorPolicy::Content => None,
+        AnchorPolicy::Playhead => containing,
+        // `Auto` never gets here with a guess: see `positional_anchor`.
+        AnchorPolicy::Auto | AnchorPolicy::Content => None,
     }
 }
 
-/// Earliest segment in the project (used for the probe's "clip start" hypothesis).
-fn earliest_segment(segments: &[ProjectMapSegment]) -> Option<&ProjectMapSegment> {
+/// The earliest segment in the project (forced `Clip`).
+fn earliest_anchor(segments: &[ProjectMapSegment]) -> Option<FeedAnchor> {
     segments
         .iter()
         .filter(|segment| segment.frames() > 0)
         .min_by_key(|segment| (segment.project_start, segment.take))
+        .map(|segment| FeedAnchor {
+            project_zero: segment.project_start,
+            feed_end: segment.frames(),
+            take: segment.take,
+            source: AnchorSource::Clip,
+        })
 }
 
-/// Builds a `FeedAnchor` from "feed frame 0 is project frame `offset`".
-///
-/// `feed_end` must be the **remaining length of this segment** (`segment.project_end() -
-/// offset`): using the whole segment length would keep mapping after the stream leaves the
-/// clip, which is much worse than pass-through.
-fn anchor_at(
-    segments: &[ProjectMapSegment],
-    offset: i64,
-    frames_before: i64,
-) -> Option<FeedAnchor> {
-    let here = offset.saturating_add(frames_before);
-    let segment = segments
-        .iter()
-        .find(|segment| here >= segment.project_start && here < segment.project_end())
-        .or_else(|| {
-            segments
-                .iter()
-                .find(|segment| offset >= segment.project_start && offset < segment.project_end())
-        })?;
-    let feed_end = segment.project_end().saturating_sub(offset);
-    if feed_end <= 0 {
-        return None;
-    }
-    Some(FeedAnchor {
-        project_zero: offset,
-        feed_end,
-        take: segment.take,
-        source: AnchorSource::Content,
+/// Playhead anchor when the host reading lies in a segment's project window. In the pinned domain
+/// it only counts as suppressed and must not become an anchor.
+fn containing_anchor(segments: &[ProjectMapSegment], hint: i64) -> Option<FeedAnchor> {
+    segments.iter().find_map(|segment| {
+        let frames = segment.frames();
+        if frames <= 0 {
+            return None;
+        }
+        let project_end = segment.project_end();
+        (hint >= segment.project_start && hint < project_end).then_some(FeedAnchor {
+            project_zero: hint,
+            feed_end: project_end.saturating_sub(hint),
+            take: segment.take,
+            source: AnchorSource::Playhead,
+        })
     })
 }
 #[cfg(test)]

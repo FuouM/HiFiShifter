@@ -96,10 +96,10 @@ impl PassReason {
     }
 }
 
-/// Why a feed stream **has no project anchor yet**. "Unknown" is classified because "no
-/// project position for this block" means either "we have not computed it" (a defect, warn)
-/// or "by design" (digital silence / only 128 frames, where passthrough is the only correct
-/// output); see the docs page.
+/// Why a feed stream **has no project anchor yet**. "Unknown" is classified because "no project
+/// position for this block" means either "we have not computed it" (a defect, warn) or "by design"
+/// (digital silence, too few frames, or the content index has no unique candidate yet, where
+/// passthrough is the only correct output); see the docs page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum AnchorAbsence {
     /// Has an anchor (normal).
@@ -111,18 +111,16 @@ pub(super) enum AnchorAbsence {
     Silent = 2,
     /// This block is too short to fold enough envelope cells; same as above.
     Short = 3,
-    /// Material does not cover this stretch (a hole), or the whole is shorter than a block.
-    NoMaterial = 4,
-    /// Periodic material matching in more than one place; no guessing.
-    Ambiguous = 5,
-    /// This block exceeded the probe's multiply-add budget.
-    Busy = 6,
     /// Content names a position but the mapping table lacks that piece (generation mismatch).
     Unmapped = 7,
     /// Mapping mode is raw and the host has not given a raw start yet.
     NoRaw = 8,
     /// The fed frame is past the end this piece can cover (prefetch after the clip end).
     PastEnd = 9,
+    /// Waiting for evidence: the content index has no unique candidate yet, or is not available. By
+    /// design, unlike `Mapping`: every block before the clip ends up here. The `tape alignment:`
+    /// line has the details.
+    Unconfirmed = 10,
 }
 
 impl AnchorAbsence {
@@ -135,12 +133,10 @@ impl AnchorAbsence {
             1 => Self::Mapping,
             2 => Self::Silent,
             3 => Self::Short,
-            4 => Self::NoMaterial,
-            5 => Self::Ambiguous,
-            6 => Self::Busy,
             7 => Self::Unmapped,
             8 => Self::NoRaw,
             9 => Self::PastEnd,
+            10 => Self::Unconfirmed,
             _ => Self::None,
         }
     }
@@ -151,32 +147,17 @@ impl AnchorAbsence {
             Self::Mapping => "mapping",
             Self::Silent => "silent",
             Self::Short => "short",
-            Self::NoMaterial => "no-material",
-            Self::Ambiguous => "ambiguous",
-            Self::Busy => "busy",
             Self::Unmapped => "unmapped",
             Self::NoRaw => "no-raw",
             Self::PastEnd => "past-end",
+            Self::Unconfirmed => "unconfirmed",
         }
     }
-
-    /// Maps from the content probe's "undecided reason". A mapping, not a second judgment,
-    /// so both sides share one vocabulary.
-    pub(super) fn from_reason(reason: hifishifter_capture::anchor_probe::ProbeReason) -> Self {
-        use hifishifter_capture::anchor_probe::ProbeReason;
-        match reason {
-            ProbeReason::Silent => Self::Silent,
-            ProbeReason::Short => Self::Short,
-            ProbeReason::NoMaterial => Self::NoMaterial,
-            ProbeReason::Ambiguous => Self::Ambiguous,
-            ProbeReason::Busy => Self::Busy,
-        }
-    }
-    /// Whether this reason is **by design** (passthrough is the correct answer, not a fault).
-    /// Only silence and too-short: both leave content location nothing to work with and their
-    /// output is silent anyway; every other reason means we should have known the position.
+    /// Whether this reason is **by design** (passthrough is the correct answer, not a fault):
+    /// silence, too short, and waiting for a unique content match. Every other reason means we
+    /// should have known the position.
     pub(super) fn is_expected(self) -> bool {
-        matches!(self, Self::Silent | Self::Short)
+        matches!(self, Self::Silent | Self::Short | Self::Unconfirmed)
     }
 }
 #[derive(Default)]
@@ -257,7 +238,7 @@ pub(super) struct StreamGeometry {
     /// Frames this feed stream can still go; 0 = no anchor.
     pub(super) anchor_feed_end: AtomicI64,
     pub(super) anchor_take: AtomicU64,
-    /// `AnchorSource` code: 0 = no anchor, 1 = playhead, 2 = clip start.
+    /// `AnchorSource` code: 0 = no anchor, 1 = playhead, 2 = clip start, 3 = content.
     pub(super) anchor_source: AtomicU8,
     /// Mapping-table generation when anchoring.
     pub(super) anchor_revision: AtomicU64,
@@ -265,14 +246,48 @@ pub(super) struct StreamGeometry {
     pub(super) anchor_absent: AtomicU8,
     /// Host raw of this stream's first block when anchoring.
     pub(super) anchor_first_raw: AtomicI64,
-    /// Content probe: main candidate correlation (f32 bits), meaningful for `Content` anchors.
-    pub(super) anchor_score: AtomicU32,
-    /// Runner-up candidate correlation (f32 bits).
-    pub(super) anchor_second: AtomicU32,
-    /// `offset` decided by content (project frame of feed frame 0).
-    pub(super) anchor_probe_offset: AtomicI64,
-    /// Bits of probe verdicts already logged (see `playback::note_anchor_probe`).
-    pub(super) anchor_probe_logged: AtomicU32,
+
+    // Tape index alignment: the `AlignmentTracker` as atomics.
+    pub(super) alignment_candidate_count: AtomicU8,
+    pub(super) alignment_candidate_overflow: AtomicBool,
+    pub(super) alignment_candidate_revision: AtomicU64,
+    pub(super) alignment_candidate_first_raw: AtomicI64,
+    pub(super) alignment_candidate_zero:
+        [AtomicI64; hifishifter_capture::alignment_tracker::MAX_ALIGNMENT_CANDIDATES],
+    pub(super) alignment_candidate_take:
+        [AtomicU64; hifishifter_capture::alignment_tracker::MAX_ALIGNMENT_CANDIDATES],
+    pub(super) alignment_candidate_support_blocks:
+        [AtomicU32; hifishifter_capture::alignment_tracker::MAX_ALIGNMENT_CANDIDATES],
+    pub(super) alignment_candidate_support_frames:
+        [AtomicU32; hifishifter_capture::alignment_tracker::MAX_ALIGNMENT_CANDIDATES],
+    pub(super) alignment_candidate_first_before:
+        [AtomicI64; hifishifter_capture::alignment_tracker::MAX_ALIGNMENT_CANDIDATES],
+    pub(super) alignment_candidate_last_end:
+        [AtomicI64; hifishifter_capture::alignment_tracker::MAX_ALIGNMENT_CANDIDATES],
+    /// The tape index was available on this block.
+    pub(super) alignment_index_ready: AtomicBool,
+    /// Blocks looked up in the index.
+    pub(super) alignment_lookup_blocks: AtomicU64,
+    /// Occurrences hit by all windows (how repetitive the material is).
+    pub(super) alignment_window_hits: AtomicU64,
+    /// Blocks with at least one candidate (or an overflow).
+    pub(super) alignment_candidate_blocks: AtomicU64,
+    /// Ambiguous blocks (several candidates, or an overflow).
+    pub(super) alignment_ambiguous_blocks: AtomicU64,
+    /// Most candidates seen on one block (one above the cap on an overflow).
+    pub(super) alignment_max_candidates: AtomicU64,
+    /// Frames of the blocks with candidates.
+    pub(super) alignment_evidence_frames: AtomicU64,
+    /// Zero point locked last by the content index.
+    pub(super) alignment_locked_zero: NoPosition,
+    /// Feed frames from the first evidence to the lock.
+    pub(super) alignment_lock_latency_frames: AtomicI64,
+    /// Blocks that contradicted a candidate or the locked anchor.
+    pub(super) alignment_contradictions: AtomicU64,
+
+    /// How often `hint` would have been taken as the playhead under the old rule, which `Auto`
+    /// refuses in the pinned domain. Without it, "why no anchor" would only read `anchor=none`.
+    pub(super) anchor_position_suppressed: AtomicU64,
     /// Host raw of the first block (diagnostics; `NO_POSITION` = unknown).
     pub(super) feed_first_raw: NoPosition,
     /// Whether this feed stream completed the 0.5 s promotion.

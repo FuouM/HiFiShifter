@@ -2474,6 +2474,7 @@ dependencies = [
  "libc",
  "log",
  "serde_json",
+ "tempfile",
  "windows",
 ]
 

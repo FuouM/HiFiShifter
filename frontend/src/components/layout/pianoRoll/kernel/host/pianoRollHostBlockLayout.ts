@@ -177,7 +177,6 @@ export function resolveParamBlockLayout(input: ParamBlockLayoutInput): ParamBloc
             selected: block.selected === true,
             hovered: (block as { hovered?: boolean }).hovered === true,
             centerYPx,
-            transitionHandle: block.transitionHandle ?? null,
         });
         liveBlocks.push({
             ...block,

@@ -14,16 +14,16 @@ pub struct StatusExtras<'a> {
     /// Block-level diagnostics (counters plus capture-side lookbehind result). The trace
     /// itself uses a separate command.
     pub block_diagnostics: Value,
-    /// **UI playhead correction** in frames: how far the host feed position leads its own
-    /// cursor. Measured by the shell during audio; see docs/backend/hifishifter-capture/status.md.
-    pub ui_playhead_offset: i64,
+    /// The host's UI cursor in project frames: `max(0, positionFrame - ui_playhead_offset)`. The
+    /// capture band ends here, not at `positionFrame` (the content write head). The shell converts,
+    /// since only it can read the host. `None` (not given) publishes `positionFrame`.
+    pub ui_playhead_frame: Option<i64>,
 }
 
-/// Renders a capture span as the JSON the frontend reads, shifting frame numbers from the
-/// feed domain into the **host cursor domain** (display values only; tape and material
-/// project positions are unchanged). See docs/backend/hifishifter-capture/status.md.
-fn capture_json(capture: &CaptureSpan, ui_playhead_offset: i64) -> Value {
-    let to_ui = |frame: i64| frame.saturating_sub(ui_playhead_offset);
+/// One capture span as the JSON the frontend reads. All frames stay in the project content domain,
+/// like the final clip: `CaptureSpan.runs` is mapped to project positions already, so subtracting
+/// the playhead offset would draw the band before 0.
+fn capture_json(capture: &CaptureSpan, ui_playhead_frame: Option<i64>) -> Value {
     // A run list, not just the union: the union would draw "jump to 30 s and keep recording"
     // as one continuous band.
     let runs: Vec<Value> = capture
@@ -31,15 +31,20 @@ fn capture_json(capture: &CaptureSpan, ui_playhead_offset: i64) -> Value {
         .iter()
         .map(|run| {
             json!({
-                "startFrame": to_ui(run.start),
-                "endFrame": to_ui(run.end),
+                "startFrame": run.start,
+                "endFrame": run.end,
             })
         })
         .collect();
+    // Same domain and moment as `positionFrame`; the difference is the host's `ui_playhead_offset`.
+    // Without it the write head stands in, as before (the frontend warns once, see
+    // captureRange.ts).
+    let ui_playhead_frame = ui_playhead_frame.unwrap_or(capture.position_frame).max(0);
     json!({
-        "startFrame": to_ui(capture.start_frame),
-        "endFrame": to_ui(capture.end_frame),
-        "positionFrame": to_ui(capture.position_frame),
+        "startFrame": capture.start_frame,
+        "endFrame": capture.end_frame,
+        "positionFrame": capture.position_frame,
+        "uiPlayheadFrame": ui_playhead_frame,
         "blockFrames": capture.block_frames,
         "sampleRate": capture.sample_rate,
         "runs": runs,
@@ -49,6 +54,16 @@ fn capture_json(capture: &CaptureSpan, ui_playhead_offset: i64) -> Value {
 /// Renders [`CaptureStatus`] as the JSON the frontend reads.
 pub fn status_json(store: &CaptureStore, extras: StatusExtras<'_>) -> Value {
     let status: CaptureStatus = store.status();
+    status_json_from(store, &status, extras)
+}
+
+/// Same as [`status_json`] for a snapshot the caller took, so that it can convert
+/// `ui_playhead_frame` from the same one. A second snapshot may already be a block later.
+pub fn status_json_from(
+    store: &CaptureStore,
+    status: &CaptureStatus,
+    extras: StatusExtras<'_>,
+) -> Value {
     let recording = status.recording.map(|recording| {
         json!({
             "capturedFrames": recording.captured_frames,
@@ -64,7 +79,7 @@ pub fn status_json(store: &CaptureStore, extras: StatusExtras<'_>) -> Value {
     let capture = status
         .capture
         .as_ref()
-        .map(|capture| capture_json(capture, extras.ui_playhead_offset));
+        .map(|capture| capture_json(capture, extras.ui_playhead_frame));
     // Report "captured but no content" separately: a fully silent recording yields no clips
     // (see the status docs page).
     let material = status.material.map(|material| {
@@ -168,41 +183,103 @@ mod tests {
     #[allow(clippy::single_range_in_vec_init)]
     fn span() -> CaptureSpan {
         CaptureSpan {
-            start_frame: 480_000,
-            end_frame: 528_000,
-            position_frame: 528_000,
+            start_frame: 0,
+            end_frame: 48_000,
+            position_frame: 48_000,
             block_frames: 848,
             sample_rate: 48_000,
-            // One contiguous capture run (the fixture covers only the single-run shape).
-            runs: vec![480_000..528_000],
+            // One continuous span.
+            runs: vec![0..48_000],
         }
     }
 
-    /// The capture band is display-only: frames shift from the feed domain to the host cursor
-    /// domain and the length is unchanged (otherwise the red band drifts right, +0.3 s seen).
+    /// The capture band stays in the project content domain: published as stored, never shifted by
+    /// the playhead offset (VEGAS, offset 16822: 0..48000 was published as -16822..31178).
     #[test]
-    fn capture_geometry_is_shifted_into_the_host_cursor_domain() {
-        let lead = 14_400_i64; // 0.3 s @ 48 kHz
-        let published = capture_json(&span(), lead);
-        assert_eq!(published["startFrame"].as_i64(), Some(465_600));
-        assert_eq!(published["endFrame"].as_i64(), Some(513_600));
-        assert_eq!(published["positionFrame"].as_i64(), Some(513_600));
-        assert_eq!(published["runs"][0]["startFrame"].as_i64(), Some(465_600));
-        assert_eq!(published["runs"][0]["endFrame"].as_i64(), Some(513_600));
-        // Length is preserved: shifting is not trimming.
-        let stored_len = span().end_frame - span().start_frame;
+    fn capture_geometry_stays_in_the_project_content_domain() {
+        let stored = span();
+        let published = capture_json(&stored, None);
+        assert_eq!(published["startFrame"].as_i64(), Some(stored.start_frame));
+        assert_eq!(published["endFrame"].as_i64(), Some(stored.end_frame));
         assert_eq!(
-            published["runs"][0]["endFrame"].as_i64().unwrap()
+            published["positionFrame"].as_i64(),
+            Some(stored.position_frame)
+        );
+        assert_eq!(
+            published["runs"][0]["startFrame"].as_i64(),
+            Some(stored.runs[0].start)
+        );
+        assert_eq!(
+            published["runs"][0]["endFrame"].as_i64(),
+            Some(stored.runs[0].end)
+        );
+        assert_eq!(published["startFrame"].as_i64(), Some(0));
+        assert_eq!(
+            published["startFrame"].as_i64().unwrap(),
+            published["runs"][0]["startFrame"].as_i64().unwrap()
+        );
+        assert_eq!(
+            published["startFrame"].as_i64().unwrap()
                 - published["runs"][0]["startFrame"].as_i64().unwrap(),
-            stored_len
+            0,
+            "捕获带起点必须等于存储的工程帧，不能提前"
         );
     }
 
-    /// Hosts without a render lead (REAPER, first playback) keep the feed-domain values.
+    /// A start other than zero is published as it is, like the clip after stopping.
     #[test]
-    fn zero_offset_keeps_the_feed_domain() {
-        let published = capture_json(&span(), 0);
-        assert_eq!(published["positionFrame"].as_i64(), Some(528_000));
-        assert_eq!(published["runs"][0]["startFrame"].as_i64(), Some(480_000));
+    fn a_non_zero_capture_start_is_published_verbatim() {
+        let stored = CaptureSpan {
+            start_frame: 348_000,
+            end_frame: 396_000,
+            position_frame: 396_000,
+            block_frames: 848,
+            sample_rate: 48_000,
+            runs: vec![348_000..396_000],
+        };
+        let published = capture_json(&stored, None);
+        assert_eq!(published["startFrame"].as_i64(), Some(348_000));
+        assert_eq!(published["positionFrame"].as_i64(), Some(396_000));
+        assert_eq!(published["runs"][0]["startFrame"].as_i64(), Some(348_000));
+        assert_eq!(published["runs"][0]["endFrame"].as_i64(), Some(396_000));
+    }
+
+    /// `uiPlayheadFrame` is the presented frontier of the same snapshot (VEGAS: write head 48000,
+    /// cursor 31178). The write head and the runs don't change.
+    #[test]
+    fn ui_playhead_frame_is_the_presented_frontier_of_the_same_snapshot() {
+        let stored = span();
+        let published = capture_json(&stored, Some(31_178));
+        assert_eq!(published["positionFrame"].as_i64(), Some(48_000));
+        assert_eq!(published["uiPlayheadFrame"].as_i64(), Some(31_178));
+        assert_eq!(
+            published["positionFrame"].as_i64().unwrap()
+                - published["uiPlayheadFrame"].as_i64().unwrap(),
+            16_822,
+            "两者之差就是宿主的 ui_playhead_offset"
+        );
+        assert_eq!(
+            published["runs"][0]["endFrame"].as_i64(),
+            Some(48_000),
+            "写头不是光标：runs 的右缘仍在内容帧域"
+        );
+    }
+
+    /// Without a host offset both numbers are equal, also when the caller gives none.
+    #[test]
+    fn ui_playhead_frame_equals_the_write_head_without_a_host_offset() {
+        let stored = span();
+        let corrected = capture_json(&stored, Some(stored.position_frame));
+        assert_eq!(corrected["uiPlayheadFrame"], corrected["positionFrame"]);
+        let legacy = capture_json(&stored, None);
+        assert_eq!(legacy["uiPlayheadFrame"], legacy["positionFrame"]);
+    }
+
+    /// A negative frontier is clamped to 0.
+    #[test]
+    fn a_negative_ui_playhead_frame_is_clamped_to_zero() {
+        let published = capture_json(&span(), Some(-16_822));
+        assert_eq!(published["uiPlayheadFrame"].as_i64(), Some(0));
+        assert_eq!(published["positionFrame"].as_i64(), Some(48_000));
     }
 }

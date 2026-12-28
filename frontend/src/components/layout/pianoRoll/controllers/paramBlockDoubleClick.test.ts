@@ -1,17 +1,13 @@
 /**
- * Double-click on the param-block layer: a visible transition handle resets the
+ * Double-click on the param-block layer: a block seam resets the
  * transition (curve restore for pitch, transition width 0 otherwise); a block body only
  * consumes the pending click candidate.
  */
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { MouseEvent as ReactMouseEvent } from "react";
 
-import {
-    PARAM_BLOCK_TRANSITION_HANDLE_OUTSET_X_PX,
-    PARAM_BLOCK_TRANSITION_HANDLE_OUTSET_Y_PX,
-    type ParamBlock,
-    type ParamBlockState,
-} from "../paramBlocks";
+import type { ParamBlock, ParamBlockState } from "../paramBlocks";
+import { layoutParamBlockSeam } from "../paramBlockSeam";
 import type { ParamBlockView } from "../paramBlockTypes";
 import {
     handleParamBlockDoubleClick,
@@ -37,7 +33,7 @@ function block(id: string, startSec: number, endSec: number): ParamBlock {
 const left = block("a", 0, 1);
 const right = block("b", 1, 2);
 
-/** Hit rects as the kernel host reports them: `a` is selected, so its handle is live. */
+/** Hit rects as the kernel host reports them. */
 const hitRects = [
     {
         id: "a",
@@ -48,7 +44,6 @@ const hitRects = [
         averageValue: 60,
         centerYPx: 60,
         selected: true,
-        transitionHandle: { sec: 1, leftId: "a", rightId: "b", widthSec: 0.1 },
     },
     {
         id: "b",
@@ -61,11 +56,31 @@ const hitRects = [
     },
 ];
 
-/** Where the handle of `a` is drawn (right edge of `a`, above the higher block top). */
-const HANDLE_X = 1 * PX_PER_SEC + PARAM_BLOCK_TRANSITION_HANDLE_OUTSET_X_PX;
-const HANDLE_Y = 50 - PARAM_BLOCK_TRANSITION_HANDLE_OUTSET_Y_PX;
+const AXIS = {
+    pxPerSec: PX_PER_SEC,
+    scrollLeftPx: 0,
+    scrollTopPx: 0,
+    viewportWidthPx: 800,
+    dpr: 1,
+};
 
-function makeDeps(overrides: Partial<ParamBlockDoubleClickDeps> = {}) {
+/** The seam between `a` and `b`, laid out as the kernel host does. */
+function seamLayout(halfWidthSec: number) {
+    return layoutParamBlockSeam({
+        seam: { key: "a|1", leftId: "a", rightId: "b", boundarySec: 1, halfWidthSec },
+        left: hitRects[0],
+        right: hitRects[1],
+        axis: AXIS,
+        viewportHeightPx: 400,
+    });
+}
+
+const wideSeam = seamLayout(0.1);
+/** Centre of the left end cap of the seam. */
+const HANDLE_X = wideSeam.rail!.startX;
+const HANDLE_Y = wideSeam.rail!.y;
+
+function makeDeps(overrides: Partial<ParamBlockDoubleClickDeps> = {}, seams = [wideSeam]) {
     const persistBlockTransition = vi.fn(async () => {});
     const persistPitchTransitionCurve = vi.fn(async () => {});
     const invalidateParamBlockSpec = vi.fn();
@@ -76,14 +91,9 @@ function makeDeps(overrides: Partial<ParamBlockDoubleClickDeps> = {}) {
         suppressBlockDoubleClickUntilRef: { current: 0 },
         hostRef: {
             current: {
-                getAxis: () => ({
-                    pxPerSec: PX_PER_SEC,
-                    scrollLeftPx: 0,
-                    scrollTopPx: 0,
-                    viewportWidthPx: 800,
-                    dpr: 1,
-                }),
+                getAxis: () => AXIS,
                 getParamBlockHitRects: () => hitRects,
+                getParamBlockSeamLayouts: () => seams,
             } as unknown as NonNullable<ParamBlockDoubleClickDeps["hostRef"]["current"]>,
         },
         paramBlocksWithValues: [left, right],
@@ -144,7 +154,7 @@ test("swallows a double-click inside the suppression window", () => {
     expect(t.invalidateParamBlockSpec).not.toHaveBeenCalled();
 });
 
-test("a pitch transition handle restores the committed curve", () => {
+test("a pitch seam restores the committed curve", () => {
     const t = makeDeps();
     t.candidateRef.current = { blockId: "a", at: NOW };
     const { event, preventDefault } = dblClick(HANDLE_X, HANDLE_Y);
@@ -160,13 +170,25 @@ test("a pitch transition handle restores the committed curve", () => {
     expect(t.candidateRef.current).toBeNull();
 });
 
-test("a non-pitch handle without a block view resets the width locally and persists it", () => {
+test("a non-pitch seam without a block view resets the width locally and persists it", () => {
     const t = makeDeps({ editParam: "volume", paramBlockViewRef: { current: null } });
     const { event } = dblClick(HANDLE_X, HANDLE_Y);
     handleParamBlockDoubleClick(t.deps, event);
     expect(t.applyParamBlockEdit).toHaveBeenCalledOnce();
     expect(t.persistBlockTransition).toHaveBeenCalledWith(left, right, 0);
     expect(t.persistPitchTransitionCurve).not.toHaveBeenCalled();
+});
+
+test("a zero-width seam consumes the double-click without writing anything", () => {
+    const seam = seamLayout(0);
+    const t = makeDeps({}, [seam]);
+    t.candidateRef.current = { blockId: "a", at: NOW };
+    const { event, preventDefault } = dblClick(seam.anchorPX.x, seam.anchorPX.y);
+    handleParamBlockDoubleClick(t.deps, event);
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(t.candidateRef.current).toBeNull();
+    expect(t.persistPitchTransitionCurve).not.toHaveBeenCalled();
+    expect(t.persistBlockTransition).not.toHaveBeenCalled();
 });
 
 test("a block body only consumes a fresh click candidate", () => {

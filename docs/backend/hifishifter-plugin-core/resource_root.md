@@ -36,16 +36,21 @@ only the fallback of the installer build.
 
 ## `shared_programdata_root`
 
-`PROGRAMDATA` exists on a normal Windows, but a minimal environment (a test host, a stripped
-environment) may have no environment block. The kernel's `shared_data_dirs()` has a
-`SystemDrive` fallback for the same scenario; the plugin must match it verbatim, otherwise a
-CLAP installed to the shared directory could not find `frontend/` in such an environment and
-would give the host a blank window.
+The system folder API answers first. `PROGRAMDATA` can be missing or empty in a stripped environment (a
+test host, a service), and an empty `SystemDrive` would make a relative path, so both are only
+fallbacks. Without them a CLAP installed to the shared directory would give the host a blank window.
 
-## `resources_dir`
+## `resource_candidates`
 
-Order: sibling `<stem>-resources` (bundle / portable / manual copy), then the Windows
-machine-wide shared directory.
+Order: the module's own root (bundle, or sibling `<stem>-resources`), then the Windows machine-wide shared
+directory. `frontend/` and `models/` are resolved separately, and a failed lookup names every candidate
+and what was wrong with it.
+
+Only a successful lookup is cached: resources installed while the host is open then work without a
+restart.
+
+`HIFISHIFTER_PLUGIN_SHARED_RESOURCES` replaces the shared directory (absolute paths only), so the install
+check does not read the real ProgramData.
 
 ## Tests
 

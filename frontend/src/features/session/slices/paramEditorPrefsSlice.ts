@@ -52,8 +52,6 @@ export interface ParamEditorPrefsState {
     pitchSnapToleranceCents: number;
     /** 基准音阶键名，如 "C" "Db" 等 */
     pitchSnapScale: import("../../../utils/musicalScales").ScaleKey;
-    /** 新建块后把音高按原曲线形状归一化到音阶。 */
-    paramBlockFollowPitch: boolean;
     /**
      * 参数块图层是否**始终**显示（功能设置，随 UiSettings 落盘，默认关）。
      *
@@ -131,7 +129,6 @@ const initialParamEditorPrefsState: ParamEditorPrefsState = {
     pitchSnapUnit: "semitone",
     pitchSnapToleranceCents: 0,
     pitchSnapScale: "C",
-    paramBlockFollowPitch: false,
     alwaysShowParamBlocks: false,
     scaleHighlightMode: "off",
     paramEditorSeekPlayheadEnabled: true,
@@ -192,9 +189,6 @@ const paramEditorPrefsSlice = createSlice({
         },
         setPitchSnapToleranceCents(state, action: PayloadAction<number>) {
             state.pitchSnapToleranceCents = clamp(action.payload, 0, 1000);
-        },
-        setParamBlockFollowPitch(state, action: PayloadAction<boolean>) {
-            state.paramBlockFollowPitch = action.payload;
         },
         setScaleHighlightMode(state, action: PayloadAction<"always" | "off">) {
             state.scaleHighlightMode = action.payload;
@@ -310,7 +304,6 @@ export const {
     setPitchSnapUnit,
     setPitchSnapScale,
     setPitchSnapToleranceCents,
-    setParamBlockFollowPitch,
     setScaleHighlightMode,
     toggleLockParamLines,
     setVisibleReferenceRootTrackIds,

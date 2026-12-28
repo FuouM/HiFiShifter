@@ -17,12 +17,10 @@ import { armRightDragContextMenuGuard } from "../../../../../utils/rightDragCont
 import {
     clearParamBlockValues,
     hitTestParamBlockEdges,
-    hitTestParamBlockTransitionHandles,
     hitTestParamBlocksAtPoint,
-    PARAM_BLOCK_TRANSITION_HANDLE_OUTSET_X_PX,
-    PARAM_BLOCK_TRANSITION_HANDLE_OUTSET_Y_PX,
     sortParamBlocksByTime,
 } from "../../paramBlocks";
+import { hitTestParamBlockSeam } from "../../paramBlockSeam";
 import type { ParamBlockPressContext } from "./types";
 import type { ParamBlockPointerDownResult } from "../../gestures/pointerDeps";
 
@@ -75,19 +73,21 @@ export function handleParamBlockContextMenuPress(
                   secToX: (sec) => sec * axisForRight.pxPerSec - axisForRight.scrollLeftPx,
                   hitPx: 8,
               });
+    const rightSeamLayouts = hostRef.current?.getParamBlockSeamLayouts() ?? [];
     const rightTransition =
         axisForRight === undefined
             ? null
-            : hitTestParamBlockTransitionHandles({
-                  blocks: framedHits,
-                  clientX: hit.clientX - hit.captureTarget.getBoundingClientRect().left,
-                  localY: hit.localY,
-                  secToX: (sec) => sec * axisForRight.pxPerSec - axisForRight.scrollLeftPx,
-                  outsetPx: PARAM_BLOCK_TRANSITION_HANDLE_OUTSET_X_PX,
-                  outsetYPx: PARAM_BLOCK_TRANSITION_HANDLE_OUTSET_Y_PX,
-              });
+            : hitTestParamBlockSeam(
+                  {
+                      clientX: hit.clientX - hit.captureTarget.getBoundingClientRect().left,
+                      localY: hit.localY,
+                  },
+                  rightSeamLayouts.map((layout) => layout.seam),
+                  rightSeamLayouts,
+                  axisForRight,
+              );
     const rightBlockId =
-        rightHitRect?.id ?? rightEdgeHit?.block.id ?? rightTransition?.leftId ?? null;
+        rightHitRect?.id ?? rightEdgeHit?.block.id ?? rightTransition?.seam.leftId ?? null;
     const rightBlock =
         rightBlockId === null
             ? null

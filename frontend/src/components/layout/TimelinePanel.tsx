@@ -53,6 +53,8 @@ import { useGainAudition } from "./timeline/hooks/useGainAudition";
 import { useTimelineTrackActions } from "./timeline/hooks/useTimelineTrackActions";
 import { useTimelineRuler } from "./timeline/hooks/useTimelineRuler";
 import { useTimelineMidiActions } from "./timeline/hooks/useTimelineMidiActions";
+import { useTimelinePitchReference } from "./timeline/hooks/useTimelinePitchReference";
+import { TimelinePitchReferenceDialogHost } from "./timeline/TimelinePitchReferenceDialog";
 import { useTimelineFileDrop } from "./timeline/hooks/useTimelineFileDrop";
 import { useTimelineViewportController } from "./timeline/hooks/useTimelineViewportController";
 import { TimelineTransportBridge } from "./timeline/TimelineTransportBridge";
@@ -60,7 +62,6 @@ import { useTimelineDragDrop } from "./timeline/hooks/useTimelineDragDrop";
 import { useTimelineClipActions } from "./timeline/hooks/useTimelineClipActions";
 import { useTimelineEventHandlers } from "./timeline/hooks/useTimelineEventHandlers";
 import { useDebouncedPersist } from "../../hooks/useDebouncedPersist";
-import { ClipRateEditorDialog } from "./timeline/ClipRateEditorDialog";
 import { type ClipFormantMorph } from "../../features/session/sessionTypes";
 import { ClipFormantToolWindow } from "./timeline/clip/ClipFormantToolWindow";
 import { timelineViewportBus } from "../../utils/timelineViewportBus";
@@ -74,6 +75,7 @@ import { SameSourceReplaceConfirmDialog } from "./timelinePanel/SameSourceReplac
 import { TimelineClipContextMenu } from "./timelinePanel/TimelineClipContextMenu";
 import { TimelineImportMenus } from "./timelinePanel/TimelineImportMenus";
 import { TimelineMidiDialogs } from "./timelinePanel/TimelineMidiDialogs";
+import { TimelineRateEditor } from "./timelinePanel/TimelineRateEditor";
 import { useFadeShapeCycle } from "./timelinePanel/useFadeShapeCycle";
 import { useKernelAvailability } from "./timelinePanel/useKernelAvailability";
 import { useKernelClipPitchIntercept } from "./timelinePanel/useKernelClipPitchIntercept";
@@ -469,7 +471,9 @@ export const TimelinePanel: React.FC = () => {
         setReplaceMidiDialog,
         splitMidiDialog,
         setSplitMidiDialog,
+        t,
     });
+    const pitchReference = useTimelinePitchReference({ dispatch, sessionRef, t, tVars });
     const { tauriDraggedPathRef, tauriLastDropPathRef, tauriDropHandledAtRef } =
         useTimelineDragDrop({
             dispatch,
@@ -1146,6 +1150,7 @@ export const TimelinePanel: React.FC = () => {
                             normalizeClips={normalizeClips}
                             openReplaceMidiForClip={openReplaceMidiForClip}
                             openSplitMidiForClip={openSplitMidiForClip}
+                            pitchReference={pitchReference}
                             handleExportMidi={handleExportMidi}
                             setQuickExportDialog={setQuickExportDialog}
                             setSilenceDialogIds={setSilenceDialogIds}
@@ -1230,6 +1235,19 @@ export const TimelinePanel: React.FC = () => {
                         setSplitMidiDialog={setSplitMidiDialog}
                     />
 
+                    <TimelinePitchReferenceDialogHost
+                        dialog={pitchReference.dialog}
+                        busy={pitchReference.busy}
+                        theme={darkMode ? "dark" : "light"}
+                        onChange={pitchReference.setOptions}
+                        onConfirm={(options) => {
+                            void pitchReference.confirm(options);
+                        }}
+                        onClose={pitchReference.close}
+                        t={t}
+                        tVars={tVars}
+                    />
+
                     <SameSourceReplaceConfirmDialog
                         open={sameSourceConfirmOpen}
                         setSameSourceConfirmOpen={setSameSourceConfirmOpen}
@@ -1248,37 +1266,14 @@ export const TimelinePanel: React.FC = () => {
                         requestPlayheadRepaint={handleRequestPlayheadRepaint}
                     />
 
-                    {/* 右键播放速率角标 → 高级编辑（倍率 + BPM 换算，批量应用） */}
-                    <ClipRateEditorDialog
-                        open={rateEditorClipId != null && rateEditorPosition != null}
-                        clip={
-                            rateEditorClipId
-                                ? (s.clips.find((entry) => entry.id === rateEditorClipId) ?? null)
-                                : null
-                        }
-                        tempoMap={s.tempoMap}
+                    <TimelineRateEditor
+                        clipId={rateEditorClipId}
                         position={rateEditorPosition}
-                        projectBpm={s.bpm}
-                        targetCount={
-                            rateEditorClipId != null &&
-                            multiSelectedClipIds.length > 0 &&
-                            multiSelectedSet.has(rateEditorClipId)
-                                ? multiSelectedClipIds.length
-                                : 1
-                        }
+                        session={s}
+                        selectedClipIds={multiSelectedClipIds}
                         formatCtx={timeValueFormatCtx}
-                        onApply={(rate, adjustLength, durationSec) => {
-                            if (rateEditorClipId != null) {
-                                commitTrackLaneRate(rateEditorClipId, {
-                                    rate,
-                                    durationSec: durationSec ?? undefined,
-                                    autoLength: adjustLength,
-                                });
-                            }
-                        }}
-                        onOpenChange={(o) => {
-                            if (!o) setRateEditorClipId(null);
-                        }}
+                        commitRate={commitTrackLaneRate}
+                        onClose={() => setRateEditorClipId(null)}
                     />
 
                     <TimelineDisplaySettingsDialog

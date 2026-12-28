@@ -5,6 +5,7 @@
 import type { FlatInstance, Rgba } from "../../../renderKernel/instanceTypes";
 import { type GlClipBodySink, parseRgbaColor } from "../../runtime/timelineClipGlRenderer";
 import { TICK_WINDOW_LAG_PX } from "../../runtime/tickWindow";
+import type { CaptureBands } from "../../../../../features/capture/captureRange";
 import type { TimelineKernelDomSync } from "./hostTypes";
 import { resolveThemeColor } from "../../runtime/timelineCanvasStyle";
 
@@ -17,6 +18,9 @@ export function resolveDomSync(sync: TimelineKernelDomSync): {
     rulerPlayheadHead: HTMLElement | null;
     snapHighlightContent: HTMLElement | null;
     captureRangeContent: HTMLElement | null;
+    captureRangeBands: HTMLElement | null;
+    captureRangeHead: HTMLElement | null;
+    captureBands: CaptureBands | null;
     ghostContent: HTMLElement | null;
     dropPreviewContent: HTMLElement | null;
     newTrackDropContent: HTMLElement | null;
@@ -29,6 +33,9 @@ export function resolveDomSync(sync: TimelineKernelDomSync): {
         rulerPlayheadHead: sync.rulerPlayheadHead?.() ?? null,
         snapHighlightContent: sync.snapHighlightContent?.() ?? null,
         captureRangeContent: sync.captureRangeContent?.() ?? null,
+        captureRangeBands: sync.captureRangeBands?.() ?? null,
+        captureRangeHead: sync.captureRangeHead?.() ?? null,
+        captureBands: sync.captureBands?.() ?? null,
         ghostContent: sync.ghostContent?.() ?? null,
         dropPreviewContent: sync.dropPreviewContent?.() ?? null,
         newTrackDropContent: sync.newTrackDropContent?.() ?? null,

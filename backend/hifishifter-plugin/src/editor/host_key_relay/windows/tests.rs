@@ -42,6 +42,99 @@ fn a_focus_loan_is_refused_when_the_target_is_not_a_window() {
     assert!(FocusLoan::take(editor, target).is_none());
 }
 
+/// Invariant: a focus loan returns to the child window that had the focus, not to the outer editor
+/// window (that ended at the File menu button, see `focus_page`).
+#[test]
+fn a_focus_loan_returns_to_the_exact_previous_child_window() {
+    use windows::core::w;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, SetActiveWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    };
+
+    // SAFETY: windows created and destroyed on this test thread; no host window is touched.
+    let editor = unsafe {
+        CreateWindowExW(
+            Default::default(),
+            w!("STATIC"),
+            w!("focus-loan-editor"),
+            WS_OVERLAPPEDWINDOW,
+            0,
+            0,
+            320,
+            200,
+            None,
+            None,
+            None,
+            None,
+        )
+    }
+    .unwrap();
+    let child = unsafe {
+        CreateWindowExW(
+            Default::default(),
+            w!("STATIC"),
+            w!("focus-loan-webview-child"),
+            WS_CHILD | WS_VISIBLE,
+            0,
+            0,
+            80,
+            40,
+            Some(editor),
+            None,
+            None,
+            None,
+        )
+    }
+    .unwrap();
+    let host = unsafe {
+        CreateWindowExW(
+            Default::default(),
+            w!("STATIC"),
+            w!("focus-loan-host"),
+            WS_OVERLAPPEDWINDOW,
+            0,
+            0,
+            320,
+            200,
+            None,
+            None,
+            None,
+            None,
+        )
+    }
+    .unwrap();
+    let previous_active = unsafe { SetActiveWindow(editor) }.ok();
+    let can_activate = unsafe { GetActiveWindow() } == editor;
+    if !can_activate {
+        eprintln!("[focus_loan] 会话不允许激活窗口，跳过焦点归还断言");
+        unsafe {
+            let _ = DestroyWindow(host);
+            let _ = DestroyWindow(editor);
+        }
+        return;
+    }
+    unsafe {
+        let _ = SetFocus(Some(child));
+    }
+    assert_eq!(unsafe { GetFocus() }, child);
+    let loan = FocusLoan::take(editor, host).expect("焦点在插件子树内，租约应成立");
+    assert_eq!(unsafe { GetFocus() }, host, "借出期间焦点应在宿主目标");
+    drop(loan);
+    assert_eq!(
+        unsafe { GetFocus() },
+        child,
+        "归还必须回到借出前的子 HWND，而不是 editor 外围窗口"
+    );
+    unsafe {
+        let _ = DestroyWindow(host);
+        let _ = DestroyWindow(editor);
+        if let Some(previous) = previous_active {
+            let _ = SetActiveWindow(previous);
+        }
+    }
+}
+
 /// Invariant: the lParam bit fields are right bit by bit (one wrong bit makes the host read
 /// another key, shown only as "nothing happened").
 #[test]

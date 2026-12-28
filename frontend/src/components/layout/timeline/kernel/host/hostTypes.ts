@@ -2,6 +2,7 @@
  * Timeline kernel host · public data/handle types: the data mirror, DOM sync getters,
  * construction args, drag modifier snapshot, and the host handle.
  */
+import type { CaptureBands } from "../../../../../features/capture/captureRange";
 import type { ClipInfo, TrackInfo } from "../../../../../features/session/sessionTypes";
 import type { Keybinding } from "../../../../../features/keybindings/types";
 import type { TimelineAxis } from "../../../renderKernel/timelineAxis";
@@ -216,6 +217,20 @@ export interface TimelineKernelDomSync {
      * 数据上。整层平移把这个矛盾解掉：层内不重排，滚动只写一次 transform。
      */
     readonly captureRangeContent?: () => HTMLElement | null;
+    /** 捕获带的池子（`data-capture-range-bands`）：内核按段数增删子元素，React 不得放别的子节点。 */
+    readonly captureRangeBands?: () => HTMLElement | null;
+    /** 捕获带的**前沿线**元素（`data-capture-range-head`）：内核逐帧写左缘 / 宽 / 高。 */
+    readonly captureRangeHead?: () => HTMLElement | null;
+    /**
+     * 本帧的捕获带（已按呈现前沿裁过；`null` = 当前没有捕获）。
+     *
+     * 【为什么走 getter】它与播放头一样每帧变（录制推进时 60 Hz），不能放进 React
+     * state —— 那会让整个时间轴每帧重渲染。派生见 `captureBandsAt`：5 Hz 快照 +
+     * 视觉播放头，与光标线同源。
+     */
+    readonly captureBands?: () => CaptureBands | null;
+    /** 捕获带层的内容宽（CSS px）：内容坐标的裁剪视口 = 时间轴的内容宽。 */
+    readonly captureContentWidth?: () => number;
     /**
      * copy 拖拽 ghost 的内容层：整层写 `translate(-scrollLeft, -scrollTop)`。
      *

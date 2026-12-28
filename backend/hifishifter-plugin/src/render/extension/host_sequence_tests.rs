@@ -715,9 +715,8 @@ fn a_stop_measures_the_host_render_lead_and_the_next_rise_uses_it() {
         "UI 播放头修正量必须等于实测渲染领先量"
     );
 
-    // The geometry in capture status is a display value (the red capture band and the
-    // parameter editor ruler use it) and must share the playhead's domain. Tape bookkeeping
-    // stays in the feed domain; only the published JSON is checked here.
+    // The geometry in capture status stays in the project content domain, like the final clip. Only
+    // the live playhead is corrected by `lead` (view assertions above).
     let status = crate::capture::commands::handle(&owner, "capture_status", &serde_json::json!({}))
         .expect("capture_status");
     let published = &status["capture"];
@@ -728,24 +727,30 @@ fn a_stop_measures_the_host_render_lead_and_the_next_rise_uses_it() {
         .expect("armed capture must expose a span");
     assert_eq!(
         published["positionFrame"].as_i64(),
-        Some(stored.position_frame - lead),
-        "捕获当前位置必须平移到宿主光标域"
+        Some(stored.position_frame),
+        "捕获当前位置必须保持工程内容帧"
     );
     assert_eq!(
         published["startFrame"].as_i64(),
-        Some(stored.start_frame - lead),
-        "捕获带起点必须平移到宿主光标域"
+        Some(stored.start_frame),
+        "捕获带起点必须保持工程内容帧"
+    );
+    // The presented frontier: the host's UI cursor in the same snapshot (write head - lead).
+    assert_eq!(
+        published["uiPlayheadFrame"].as_i64(),
+        Some((stored.position_frame - lead).max(0)),
+        "uiPlayheadFrame 必须是内容写头减去实测 UI 修正量（同一份快照）"
     );
     for (index, run) in stored.runs.iter().enumerate() {
         assert_eq!(
             published["runs"][index]["startFrame"].as_i64(),
-            Some(run.start - lead),
-            "第 {index} 段捕获带起点必须平移到宿主光标域"
+            Some(run.start),
+            "第 {index} 段捕获带起点必须保持工程内容帧"
         );
         assert_eq!(
             published["runs"][index]["endFrame"].as_i64(),
-            Some(run.end - lead),
-            "第 {index} 段捕获带终点必须平移到宿主光标域"
+            Some(run.end),
+            "第 {index} 段捕获带终点必须保持工程内容帧"
         );
     }
 

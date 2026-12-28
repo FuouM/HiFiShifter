@@ -23,6 +23,7 @@ export interface AppCommandUi {
     importMidi: () => void;
     importProject: () => Promise<void>;
     openQuickSearch: () => void;
+    openCommandPalette: () => void;
     /** Tool modes as of the last committed render (mirrors the old `runtimeRef`). */
     getToolModes: () => { toolMode: ToolMode; drawToolMode: DrawToolMode };
     /**

@@ -10,6 +10,7 @@ import type {
 } from "../../sessionTypes";
 import { TOOL_MODES, normalizeSplitTransitionCurve } from "../../sessionTypes";
 import { normalizeSearchSettings } from "../../../search/searchSettings";
+import { normalizeCommandPaletteRecent } from "../../../commandPalette/commandRecent";
 import { isPlayheadTimePlacement, resolvePlayheadTimePlacement } from "../../playheadTimePlacement";
 import {
     migrateLegacyMediaOnly,
@@ -212,9 +213,6 @@ export function registerRuntime(builder: ActionReducerMapBuilder<SessionDrafts>)
                     1000,
                 );
             }
-            if (s.paramBlockFollowPitch != null) {
-                state.paramEditorPrefs.paramBlockFollowPitch = Boolean(s.paramBlockFollowPitch);
-            }
             if (s.alwaysShowParamBlocks != null) {
                 state.paramEditorPrefs.alwaysShowParamBlocks = Boolean(s.alwaysShowParamBlocks);
             }
@@ -290,6 +288,23 @@ export function registerRuntime(builder: ActionReducerMapBuilder<SessionDrafts>)
                 };
             }
             if (s.search != null) state.appPrefs.searchSettings = normalizeSearchSettings(s.search);
+            if (s.commandPaletteRecent != null) {
+                state.appPrefs.commandPaletteRecent = normalizeCommandPaletteRecent(
+                    s.commandPaletteRecent,
+                );
+            } else {
+                // 旧版把命令带最近使用放在 midiEditor.paletteRecent；升级时一次性搬到
+                // 应用级字段，不为旧名字另留一条运行期读写路径。
+                const legacy = (s.midiEditor as unknown as { paletteRecent?: unknown } | undefined)
+                    ?.paletteRecent;
+                if (Array.isArray(legacy)) {
+                    state.appPrefs.commandPaletteRecent = normalizeCommandPaletteRecent(
+                        legacy
+                            .filter((id): id is string => typeof id === "string" && id.length > 0)
+                            .map((id) => "midi." + id),
+                    );
+                }
+            }
             /*
              * 视图选项：先补一次旧 localStorage 的迁移，再归一化。
              *

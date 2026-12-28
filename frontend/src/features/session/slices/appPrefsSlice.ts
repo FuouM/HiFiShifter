@@ -13,6 +13,7 @@ import {
     DEFAULT_PEN_INPUT_SETTINGS,
     DEFAULT_RENDER_CACHE_SETTINGS,
 } from "../../../services/api/settings";
+import { pushCommandPaletteRecent } from "../../commandPalette/commandRecent";
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import type { StretchAlgorithmOption } from "../sessionSlice/types";
 
@@ -31,6 +32,8 @@ export interface AppPrefsState {
     silenceDetectOptions: SilenceDetectSettings;
     /** 搜索匹配设置（转写 / 宽严 / 各语言子开关，持久化到 UiSettings.search） */
     searchSettings: SearchSettings;
+    /** 应用级命令带的最近使用 command id (跨工程, 属于偏好而非工程)。 */
+    commandPaletteRecent: string[];
     /**
      * 「搜索与匹配设置」对话框是否打开。
      *
@@ -79,6 +82,7 @@ const initialAppPrefsState: AppPrefsState = {
     metronomeAccent: true,
     silenceDetectOptions: { ...SILENCE_DETECT_DEFAULTS },
     searchSettings: { ...DEFAULT_SEARCH_SETTINGS },
+    commandPaletteRecent: [],
     searchSettingsDialogOpen: false,
     quickSearchAutoNormalizeEnabled: false,
     saveUndoHistoryByDefault: false,
@@ -150,6 +154,13 @@ const appPrefsSlice = createSlice({
         setSearchSettingsDialogOpen(state, action: PayloadAction<boolean>) {
             state.searchSettingsDialogOpen = action.payload;
         },
+        /** 记录应用级命令带的最近使用（写入口只有 CommandPaletteHost 的调用成功路径）。 */
+        recordCommandPaletteRecent(state, action: PayloadAction<string>) {
+            state.commandPaletteRecent = pushCommandPaletteRecent(
+                state.commandPaletteRecent,
+                action.payload,
+            );
+        },
         toggleQuickSearchAutoNormalize(state) {
             state.quickSearchAutoNormalizeEnabled = !state.quickSearchAutoNormalizeEnabled;
         },
@@ -195,6 +206,7 @@ export const {
     setSilenceDetectOptions,
     setSearchSettings,
     setSearchSettingsDialogOpen,
+    recordCommandPaletteRecent,
     toggleQuickSearchAutoNormalize,
     setSaveUndoHistoryByDefault,
     setDefaultStretchAlgorithm,

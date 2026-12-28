@@ -103,7 +103,6 @@ export const SETTINGS_DEFAULTS = {
         preview_follows_channel_filter: true,
         snap_targets: null,
         ruler_unit: "barBeats",
-        palette_recent: [],
         extra: {},
     }),
     McpSettings: (): McpSettings => ({
@@ -240,7 +239,6 @@ export const SETTINGS_DEFAULTS = {
         pitch_snap_unit: "semitone",
         pitch_snap_tolerance_cents: 0,
         pitch_snap_scale: "C",
-        param_block_follow_pitch: false,
         param_blocks_visible: false,
         playhead_zoom: false,
         auto_scroll: false,
@@ -260,6 +258,7 @@ export const SETTINGS_DEFAULTS = {
         metronome_sound: "click",
         silence_detect_options: settingsDefault("SilenceDetectSettings"),
         search: settingsDefault("SearchSettings"),
+        command_palette_recent: [],
         file_browser: settingsDefault("FileBrowserViewSettings"),
         file_browser_favorites: [],
         folder_import: settingsDefault("FolderImportSettings"),

@@ -257,6 +257,16 @@ export function createPianoRollKernelHost(args: PianoRollKernelHostArgs): PianoR
             return state.blockHitRects;
         },
 
+        getParamBlockSeamLayouts() {
+            return state.blockSeamLayouts;
+        },
+
+        setHoveredSeamKey(key) {
+            if (state.hoveredSeamKey === key) return;
+            state.hoveredSeamKey = key;
+            invalidateFull();
+        },
+
         reclamp() {
             if (state.disposed) return;
             scroll.reclamp();
