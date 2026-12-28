@@ -84,11 +84,11 @@ fn every_version_source_agrees_with_the_plugin_crate() {
     );
 }
 
-/// The version manifest must cover every product version crate (`version-sources.json` is the
-/// single manifest for writing and checking). Members inheriting `version.workspace = true` still
+/// The version manifest must cover every workspace member (`version-sources.json` is the single
+/// manifest for writing and checking). All members inherit `version.workspace = true` but still
 /// have their own `Cargo.lock` entry; a missing one fails `--locked` builds after a bump.
 #[test]
-fn version_sources_cover_every_workspace_versioned_crate() {
+fn version_sources_cover_every_workspace_member() {
     let root = repo_root();
     let sources = read(&root.join("scripts/release/version-sources.json"));
     let workspace = read(&root.join("backend/Cargo.toml"));
@@ -97,16 +97,18 @@ fn version_sources_cover_every_workspace_versioned_crate() {
         .and_then(|(_, rest)| rest.split_once(']'))
         .expect("backend/Cargo.toml must list workspace members")
         .0;
-    let mut inheriting = 0;
+    let lock = read(&root.join("backend/Cargo.lock"));
+    let product_version = env!("CARGO_PKG_VERSION");
+    let mut covered = 0;
     for member in members.split(',').map(|m| m.trim().trim_matches('"')) {
         if member.is_empty() {
             continue;
         }
         let manifest = read(&root.join("backend").join(member).join("Cargo.toml"));
-        if !manifest.contains("version.workspace = true") {
-            continue;
-        }
-        inheriting += 1;
+        assert!(
+            manifest.contains("version.workspace = true"),
+            "backend/{member}/Cargo.toml 必须写 version.workspace = true（产品版本只有一份）"
+        );
         let name = manifest
             .lines()
             .find_map(|line| line.trim().strip_prefix("name = \""))
@@ -117,9 +119,12 @@ fn version_sources_cover_every_workspace_versioned_crate() {
             sources.contains(&id),
             "version-sources.json 缺少 {name} 的 Cargo.lock 条目；改版本后 --locked 构建会失败"
         );
+        let locked = format!("name = \"{name}\"\nversion = \"{product_version}\"\n");
+        assert!(
+            lock.replace("\r\n", "\n").contains(&locked),
+            "backend/Cargo.lock 的 {name} 版本必须等于产品版本 {product_version}"
+        );
+        covered += 1;
     }
-    assert!(
-        inheriting > 0,
-        "no workspace member inherits version.workspace"
-    );
+    assert!(covered >= 16, "workspace member list looks truncated");
 }

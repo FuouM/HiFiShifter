@@ -306,6 +306,14 @@ pub fn build_diagnostic_session(
     })
 }
 
+/// Whether a DirectML choice first attempts the strict (no CPU EP fallback) probe. Only an
+/// explicit GPU request pays for it: in `auto` the probe is expected to fail on graphs with
+/// CPU-only nodes, and ONNX Runtime prints that expected failure as a native error on stderr.
+#[cfg(target_os = "windows")]
+pub(super) fn should_probe_strict_directml(role: OrtSessionRole, choice: &str) -> bool {
+    role != OrtSessionRole::Game && choice != "auto"
+}
+
 /// The actual session build. `bypass_disable_latch` is only set by [`build_diagnostic_session`]:
 /// the render path must honor "this device hung before", the diagnostic path must re-verify it.
 fn build_session_inner(
@@ -349,8 +357,8 @@ fn build_session_inner(
         }
         // DirectML strict mode first, then with fallback. GAME's estimator deliberately places
         // some nodes on CPU and strict mode crashes ORT's partitioner natively, so that graph is
-        // built directly with CPU fallback (as HachiTune does).
-        if role != OrtSessionRole::Game {
+        // built directly with CPU fallback (as HachiTune does). `auto` skips the probe too.
+        if should_probe_strict_directml(role, &choice) {
             match build_dml_session_inner(onnx_path, role, &choice, true, device) {
                 Ok((session, ep)) => return Ok((session, ep, device)),
                 // Not ERROR: this is the result of a policy attempt, not a failure. Strict mode
@@ -360,6 +368,10 @@ fn build_session_inner(
                     "ort_session[{role:?}]: strict DirectML unavailable, using DirectML with CPU fallback: {e}"
                 ),
             }
+        } else if choice == "auto" {
+            log::debug!(
+                "ort_session[{role:?}]: auto: DirectML with CPU fallback (strict probe skipped; set HIFISHIFTER_ORT_EP=directml to try strict)"
+            );
         }
         // A smoke timeout marks the device unusable (see disable_directml): the second attempt
         // skips building and goes to CPU, avoiding a second timeout freeze.
@@ -488,7 +500,7 @@ fn build_gpu_session_finalize(
         .file_name()
         .map(|n| n.to_string_lossy())
         .unwrap_or_default();
-    log::warn!(
+    log::info!(
         "ort_session[{role:?}]: model={model_name} ep={ep_name} (global_env={})",
         env_ep_choice(),
     );
@@ -526,13 +538,13 @@ fn build_gpu_session_finalize(
     })?;
     let create_ms = t_create.elapsed().as_millis();
 
-    log::warn!(
+    log::info!(
         "ort_session[{role:?}]: created session ep={ep_name} intra_threads={threads} commit_ms={create_ms}",
     );
 
     // Log session I/O metadata
     for input in session.inputs() {
-        log::warn!(
+        log::info!(
             "ort_session[{:?}]:   input name='{}' dtype={:?}",
             role,
             input.name(),
@@ -540,7 +552,7 @@ fn build_gpu_session_finalize(
         );
     }
     for output in session.outputs() {
-        log::warn!(
+        log::info!(
             "ort_session[{:?}]:   output name='{}' dtype={:?}",
             role,
             output.name(),
@@ -673,7 +685,7 @@ pub(super) fn build_cpu_session_with_memory_reuse(
     let mut builder =
         Session::builder().map_err(|e| format!("create ort session builder failed: {e}"))?;
 
-    log::warn!(
+    log::info!(
         "ort_session[{role:?}]: model={} ep=cpu (choice={choice}, global_env={})",
         onnx_path
             .file_name()
@@ -717,7 +729,7 @@ pub(super) fn build_cpu_session_with_memory_reuse(
         .map_err(|e| format!("load onnx into ort session failed: {e}"))?;
     let create_ms = t_create.elapsed().as_millis();
 
-    log::warn!(
+    log::info!(
         "ort_session[{role:?}]: created session ep=cpu intra_threads={threads} commit_ms={create_ms}",
     );
 

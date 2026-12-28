@@ -845,6 +845,8 @@ pub fn import_vsp(data: &[u8], vsp_file_dir: &Path) -> Result<VspImportResult, S
         selected_track_id: None,
         selected_clip_id: None,
         bpm,
+        bar_offset_sec: 0.0,
+        pickup_beats: 0.0,
         playhead_sec: 0.0,
         project_sec: project_end,
         params_by_root_track,

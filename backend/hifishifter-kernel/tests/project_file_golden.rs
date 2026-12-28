@@ -88,6 +88,7 @@ fn snapshot(pf: &ProjectFile, missing: &[String]) -> Value {
         "missing_files": missing,
     });
     scrub_fixture_dir(&mut value);
+    compact_runs(&mut value);
     value
 }
 
@@ -103,6 +104,26 @@ fn scrub_fixture_dir(value: &mut Value) {
         }
         Value::Array(items) => items.iter_mut().for_each(scrub_fixture_dir),
         Value::Object(map) => map.values_mut().for_each(scrub_fixture_dir),
+        _ => {}
+    }
+}
+
+/// Parameter curves cover the whole project (thousands of frames): number arrays over 64 long
+/// are pinned as `{"runs": [[count, value], ...]}`.
+fn compact_runs(value: &mut Value) {
+    match value {
+        Value::Array(items) if items.len() > 64 && items.iter().all(Value::is_f64) => {
+            let mut runs: Vec<(usize, Value)> = Vec::new();
+            for item in items.drain(..) {
+                match runs.last_mut() {
+                    Some((count, last)) if *last == item => *count += 1,
+                    _ => runs.push((1, item)),
+                }
+            }
+            *value = json!({ "runs": runs });
+        }
+        Value::Array(items) => items.iter_mut().for_each(compact_runs),
+        Value::Object(map) => map.values_mut().for_each(compact_runs),
         _ => {}
     }
 }

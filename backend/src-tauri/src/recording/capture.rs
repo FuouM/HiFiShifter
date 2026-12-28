@@ -121,11 +121,11 @@ pub enum CapturePlan {
         sample_rate: u32,
         channels: u16,
     },
-    // dead_code is allowed on mobile: `Application` (capture another app's audio) has engines
-    // only on Windows (WASAPI process loopback) and Linux (PipeWire); mobile's
+    // dead_code is allowed off Windows/Linux: `Application` (capture another app's audio) has
+    // engines only there (WASAPI process loopback, PipeWire); elsewhere
     // `run_application_capture` returns `recording_error_app_capture_unsupported`, so the
     // payload is built but never read.
-    #[cfg_attr(mobile, allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "windows", target_os = "linux")), allow(dead_code))]
     Application {
         pid: u32,
         sample_rate: u32,

@@ -125,6 +125,7 @@ pub mod midi_preview;
 pub mod midi_take;
 pub mod tempo_integration;
 
+pub mod clip_render;
 pub mod mixdown;
 pub mod render_cache;
 pub mod render_key;
@@ -208,6 +209,7 @@ pub mod game_onnx;
 pub mod channel_decision;
 pub mod channel_mode;
 pub mod channel_policy;
+pub mod channel_scan;
 pub mod stereo_detect;
 
 pub mod take_geometry;
@@ -221,8 +223,10 @@ pub mod media_paths;
 pub mod note_blocks;
 pub mod notebook_assets;
 pub mod project;
+pub mod silence_detect;
 pub mod temp_manager;
 pub mod unicode_path;
+pub mod validation;
 
 // `target_arch` is required (see the docs page). This line must match `pub mod
 // vslib_processor;` in `renderer/mod.rs` and `pub(crate) use hifishifter_kernel::vslib;` in

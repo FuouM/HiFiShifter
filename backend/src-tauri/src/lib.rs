@@ -71,8 +71,6 @@ pub fn run_mcp_stdio_cli(args: &[String]) -> Result<(), String> {
 /// `cfg(target_os)` (see `scripts/checks/check-platform-boundary.py`).
 pub mod platform;
 mod recording;
-#[path = "audio/silence_detect.rs"]
-mod silence_detect;
 
 // ── Test-only allocation metering ───────────────────────────────────────────
 // The global allocator is replaced only in test builds; release pays nothing.

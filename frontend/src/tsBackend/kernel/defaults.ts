@@ -45,6 +45,8 @@ export function defaultTimelineState(): TimelineState {
         selected_track_id: trackId,
         selected_clip_id: null,
         bpm: 120.0,
+        bar_offset_sec: 0.0,
+        pickup_beats: 0.0,
         playhead_sec: 0.0,
         project_sec: 32.0,
         params_by_root_track: {},

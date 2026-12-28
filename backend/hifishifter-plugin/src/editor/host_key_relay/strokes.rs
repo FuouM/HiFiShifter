@@ -104,6 +104,7 @@ pub(crate) struct Stroke {
 impl Stroke {
     /// A bare key (no modifier). Reposted window messages do not update the thread's async key
     /// state, so `Ctrl+Home` would read as `Home`; a Win32 limit, not laziness.
+    #[cfg(windows)]
     pub(crate) fn is_bare(&self) -> bool {
         !self.ctrl && !self.shift && !self.alt && !self.meta
     }

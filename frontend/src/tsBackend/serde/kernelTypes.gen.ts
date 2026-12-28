@@ -274,6 +274,8 @@ export interface TimelineState {
     selected_track_id: string | null;
     selected_clip_id: string | null;
     bpm: number;
+    bar_offset_sec: number;
+    pickup_beats: number;
     playhead_sec: number;
     project_sec: number;
     params_by_root_track: Record<string, TrackParamsState>;

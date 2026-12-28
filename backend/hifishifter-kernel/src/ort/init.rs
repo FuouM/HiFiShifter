@@ -60,9 +60,9 @@ pub(crate) fn ensure_ort_init_logged() -> Result<(), String> {
     ensure_ort_init()?;
     static PROVIDERS_LOGGED: Once = Once::new();
     PROVIDERS_LOGGED.call_once(|| {
-        log::warn!("[ort] initialized: {}", ort::info());
+        log::info!("[ort] initialized: {}", ort::info());
         let providers = crate::vocoder_ort_session::diagnose_available_providers();
-        log::warn!("[ort] available providers: {providers:?}");
+        log::info!("[ort] available providers: {providers:?}");
     });
     Ok(())
 }

@@ -9,6 +9,7 @@ mod gain;
 mod host_pcm;
 mod mix_clip;
 mod options;
+mod pitch_report;
 mod pitch_stage;
 mod plan;
 mod progress;
@@ -17,8 +18,12 @@ mod segment;
 mod source;
 
 use crate::error_code::ErrorCode;
-pub use file_output::{render_mixdown_to_file, render_mixdown_to_file_with_pcm};
+pub use file_output::{
+    render_mixdown_to_file, render_mixdown_to_file_with_gain, render_mixdown_to_file_with_guard,
+    render_mixdown_to_file_with_pcm,
+};
 pub use options::{MixdownCacheStats, MixdownOptions, MixdownResult, ProgressCallback};
+pub use pitch_report::{MixdownRenderOutput, PitchEditApplicationReport, PitchEditUnprocessed};
 pub use resample::{
     build_loop_tiled_segment, linear_resample_interleaved, reverse_interleaved_frames,
 };
@@ -73,6 +78,21 @@ pub fn render_mixdown_interleaved(
     timeline: &TimelineState,
     opts: MixdownOptions,
 ) -> Result<(u32, u16, f64, Vec<f32>), String> {
+    let output = render_mixdown_internal(timeline, opts, None)?;
+    Ok((
+        output.sample_rate,
+        output.channels,
+        output.duration_sec,
+        output.samples,
+    ))
+}
+
+/// Detailed form of [`render_mixdown_interleaved`] carrying the truthful
+/// pitch-edit application report. Preview paths use this before writing files.
+pub fn render_mixdown_interleaved_detailed(
+    timeline: &TimelineState,
+    opts: MixdownOptions,
+) -> Result<MixdownRenderOutput, String> {
     render_mixdown_internal(timeline, opts, None)
 }
 
@@ -83,14 +103,20 @@ pub fn render_mixdown_with_pcm(
     opts: MixdownOptions,
     sources: &HashMap<String, MixdownPcm>,
 ) -> Result<(u32, u16, f64, Vec<f32>), String> {
-    render_mixdown_internal(timeline, opts, Some(sources))
+    let output = render_mixdown_internal(timeline, opts, Some(sources))?;
+    Ok((
+        output.sample_rate,
+        output.channels,
+        output.duration_sec,
+        output.samples,
+    ))
 }
 
 fn render_mixdown_internal(
     timeline: &TimelineState,
     opts: MixdownOptions,
     sources: Option<&HashMap<String, MixdownPcm>>,
-) -> Result<(u32, u16, f64, Vec<f32>), String> {
+) -> Result<MixdownRenderOutput, String> {
     if mixdown_cancelled(&opts) {
         return Err(ErrorCode::ExportCancelled.code().to_string());
     }
@@ -98,6 +124,7 @@ fn render_mixdown_internal(
     let debug = crate::log_policy::probes_enabled();
 
     let mut counters = MixCounters::default();
+    let mut pitch_report = PitchEditApplicationReport::new(opts.apply_pitch_edit);
 
     let bpm = timeline.bpm;
     if !(bpm.is_finite() && bpm > 0.0) {
@@ -122,6 +149,20 @@ fn render_mixdown_internal(
         if !*muted && *solo_ok {
             audible_tracks.insert(tid.clone());
         }
+    }
+
+    if !opts.apply_pitch_edit {
+        let project_has_edits = timeline.clips.iter().any(|clip| {
+            if clip.muted || !audible_tracks.contains(&clip.track_id) {
+                return false;
+            }
+            let clip_start = clip.start_sec.max(0.0);
+            let clip_end = clip_start + clip.length_sec.max(0.0);
+            clip_end > start_sec
+                && clip_start < end_sec
+                && crate::pitch_editing::does_clip_need_processor_render(timeline, clip, clip_start)
+        });
+        pitch_report.mark_bypassed(project_has_edits);
     }
 
     let mix_progress = MixdownProgress::new(timeline.clips.len(), opts.progress.as_ref());
@@ -191,6 +232,7 @@ fn render_mixdown_internal(
             source.channels as u16,
             &host_hashes,
             &mut counters,
+            &mut pitch_report,
             &timing,
             buf,
         )?;
@@ -228,7 +270,14 @@ fn render_mixdown_internal(
 
     mix_progress.finish();
 
-    Ok((out_rate, out_channels, duration_sec, mix))
+    pitch_report.finalize();
+    Ok(MixdownRenderOutput {
+        sample_rate: out_rate,
+        channels: out_channels,
+        duration_sec,
+        samples: mix,
+        pitch_edit_application: pitch_report,
+    })
 }
 
 /// Folds a peak into a whole-dBFS count (clamped to `0` above, silence is `-120`). Needed so the

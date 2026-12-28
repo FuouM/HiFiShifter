@@ -15,10 +15,12 @@ pub mod clip_analysis;
 pub mod clip_jobs;
 pub mod curve;
 pub mod dyn_analysis;
+pub mod ensure;
 pub mod schedule;
 pub mod syllable;
 
 // Public API for other modules in this crate.
+pub use ensure::{ensure_ready_for_root, ensure_ready_for_roots, ReadyStatus};
 pub use schedule::maybe_schedule_pitch_orig;
 
 // Assembly entries of the DYN (dynamics) original-level baseline.

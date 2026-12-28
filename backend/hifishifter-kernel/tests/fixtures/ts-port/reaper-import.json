@@ -215,7 +215,7 @@
           }
         ]
       },
-      "state_blake3": "03f69c0ee3b069dead5fd223f0ef7822bb8dc900346ed73c2001416a53a652b1",
+      "state_blake3": "67f3668c4239c0a0f71abd73e6ac437d7e263d9e552c404e130978cd3b4e5f21",
       "summary": {
         "bpm": 100.0,
         "clips": [
@@ -326,7 +326,7 @@
           }
         ]
       },
-      "state_blake3": "8989999fe6c712ff998165a5f84aa23aadeee662fce82494959c1b7d8d2dbd17",
+      "state_blake3": "de6a55eb573bcbed8e30d179d9b6aaf61be0ed1c0c8a4ad823cab607a0dee049",
       "summary": {
         "bpm": 100.0,
         "clips": [
@@ -375,7 +375,7 @@
         ],
         "tempo_map": null
       },
-      "state_blake3": "145dc37be3e76c9a2d5c1a469f20536709ef3424062dba59fa639d98fd7e7723",
+      "state_blake3": "552d6db18f1ad5c201a3de45ad03b01700d15d5eb60b89b50012a1bb26b84c3e",
       "summary": {
         "bpm": 120.0,
         "clips": [
@@ -409,7 +409,7 @@
         ],
         "tempo_map": null
       },
-      "state_blake3": "ad80225980e10ef300e66ef3ea3738b29e0e17e876c72d7a3d855004b4bdf8e9",
+      "state_blake3": "0649e34cf1431a9826e0a6c837700239a237508cc16838c7c454c7775395ac45",
       "summary": {
         "bpm": 120.0,
         "clips": [
@@ -443,7 +443,7 @@
         ],
         "tempo_map": null
       },
-      "state_blake3": "96a04e387356d5d5324522484c7ab4e4781755ad6bac51f53eff687b71bc4062",
+      "state_blake3": "a2aea3892920a2255ddeaff5fd3dad9d421156337e8e68e8c488f85b25c92aff",
       "summary": {
         "bpm": 120.0,
         "clips": [
@@ -479,7 +479,7 @@
         ],
         "tempo_map": null
       },
-      "state_blake3": "92ed48d5c2049f097c430feaf0a46ec2b6e39677ff8321d062f9d25a9e979550",
+      "state_blake3": "fbe5d0057c7c172ceca4381b7ac64de3d4bde95cc85bbfe0e397d507e528cefa",
       "summary": {
         "bpm": 120.0,
         "clips": [
@@ -506,7 +506,7 @@
         "skipped_files": [],
         "tempo_map": null
       },
-      "state_blake3": "dfb25350a3c3aa707bd68ef255d73a055a54ba69ad0abe8c1c6333f2c1ee9b06",
+      "state_blake3": "31f6d8f29b3c255c7893b560dd1b4dc17dc8503c171b3d6ccf195c0a0a7428e8",
       "summary": {
         "bpm": 90.0,
         "clips": [
@@ -530,7 +530,7 @@
         "skipped_files": [],
         "tempo_map": null
       },
-      "state_blake3": "eb41194ac989fc4976850c5b098ee87cc43b912ae86160779f84f35b05aca324",
+      "state_blake3": "3e140bf85b7cefed86825beb3550a0d4791021f628998d060c21ee240f89127c",
       "summary": {
         "bpm": 0.0,
         "clips": [
@@ -551,7 +551,7 @@
       "result": {
         "error": "Empty data"
       },
-      "state_blake3": "eb41194ac989fc4976850c5b098ee87cc43b912ae86160779f84f35b05aca324",
+      "state_blake3": "3e140bf85b7cefed86825beb3550a0d4791021f628998d060c21ee240f89127c",
       "summary": null
     }
   ]

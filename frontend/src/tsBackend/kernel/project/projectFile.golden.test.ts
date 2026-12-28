@@ -27,7 +27,7 @@ import v8Resaved from "../../../../../backend/hifishifter-kernel/tests/fixtures/
 import tsSavedText from "../../../../../backend/hifishifter-kernel/tests/fixtures/ts-port/ts-saved-projects.json?raw";
 import { encode, jsonToSer } from "../../serde/codec.ts";
 import type { ProjectFile } from "../../serde/kernelSchema.gen.ts";
-import { ser, toJsonText, toMsgpack, type Ser } from "../../serde/ser.ts";
+import { ser, toJsonText, toMsgpack, type Ser, type SerFloat } from "../../serde/ser.ts";
 import { parseJsonWire } from "../../serde/wire.ts";
 import { memoryFs } from "../memoryFs.ts";
 import {
@@ -100,7 +100,7 @@ function snapshot(pf: ProjectFile, missing: string[]): string {
         ["clip_projections", projections],
         ["missing_files", [...missing]],
     ]);
-    return `${toJsonText(scrub(value), { pretty: true, asValue: true })}\n`;
+    return `${toJsonText(compactRuns(scrub(value)), { pretty: true, asValue: true })}\n`;
 }
 
 /** `scrub_fixture_dir`: resolved paths embed the fixture folder; replace it. */
@@ -112,6 +112,24 @@ function scrub(s: Ser): Ser {
     if (Array.isArray(s)) return s.map(scrub);
     if (s !== null && typeof s === "object" && "entries" in s)
         return ser.map(s.entries.map(([k, v]) => [k, scrub(v)] as const));
+    return s;
+}
+
+/** `compact_runs`: number arrays over 64 long become `{"runs": [[count, value], ...]}`. */
+function compactRuns(s: Ser): Ser {
+    if (Array.isArray(s)) {
+        if (s.length <= 64 || !s.every((v) => typeof v === "object" && v !== null && "f" in v))
+            return s.map(compactRuns);
+        const runs: Array<{ count: number; value: SerFloat }> = [];
+        for (const value of s as SerFloat[]) {
+            const last = runs[runs.length - 1];
+            if (last !== undefined && Object.is(last.value.v, value.v)) last.count++;
+            else runs.push({ count: 1, value });
+        }
+        return ser.map([["runs", runs.map((r) => [ser.int(r.count), r.value])]]);
+    }
+    if (s !== null && typeof s === "object" && "entries" in s)
+        return ser.map(s.entries.map(([k, v]) => [k, compactRuns(v)] as const));
     return s;
 }
 

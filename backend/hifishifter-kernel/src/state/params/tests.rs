@@ -111,3 +111,56 @@ fn muting_a_clip_invalidates_the_projection() {
     timeline.clips[1].muted = true;
     assert_eq!(timeline.invalidate_pitch_caches_for_projection_change(), 1);
 }
+
+#[test]
+fn shortening_project_length_preserves_user_curve_storage() {
+    let mut timeline = TimelineState::default();
+    timeline.project_sec = 0.08; // 16 frames at 5 ms
+    timeline.params_by_root_track.insert(
+        "track_main".to_string(),
+        TrackParamsState {
+            frame_period_ms: 5.0,
+            pitch_orig: vec![1.0; 12],
+            pitch_edit: vec![2.0; 20],
+            tension_orig: vec![3.0; 12],
+            tension_edit: vec![4.0; 20],
+            pitch_edit_user_modified: true,
+            ..Default::default()
+        },
+    );
+    timeline.ensure_params_for_root("track_main");
+    let entry = &timeline.params_by_root_track["track_main"];
+    assert_eq!(entry.pitch_edit.len(), 20);
+    assert_eq!(
+        entry.pitch_orig.len(),
+        20,
+        "analysis baseline pads to the user window"
+    );
+    assert_eq!(&entry.pitch_orig[..12], &[1.0; 12]);
+    assert!(entry.pitch_orig[12..].iter().all(|value| *value == 0.0));
+    assert_eq!(entry.tension_edit.len(), 20);
+    assert_eq!(entry.tension_orig.len(), 20);
+
+    timeline.project_sec = 0.04; // shrink to 8 frames; user data must survive
+    timeline.ensure_params_for_root("track_main");
+    let entry = &timeline.params_by_root_track["track_main"];
+    assert_eq!(entry.pitch_edit.len(), 20);
+    assert_eq!(entry.pitch_orig.len(), 20);
+    assert_eq!(entry.tension_edit.len(), 20);
+    assert_eq!(entry.tension_orig.len(), 20);
+
+    // A raw legacy mismatch is a normalizable diagnostic, never an error.
+    let mut legacy = timeline.clone();
+    legacy
+        .params_by_root_track
+        .get_mut("track_main")
+        .unwrap()
+        .pitch_orig
+        .truncate(12);
+    let report = crate::validation::validate_timeline(&legacy);
+    assert_eq!(report.summary.errors, 0);
+    assert!(report.findings.iter().any(|finding| {
+        finding.code == "CURVE_WINDOW_NORMALIZED"
+            && finding.severity == crate::validation::Severity::Warning
+    }));
+}

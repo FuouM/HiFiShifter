@@ -189,7 +189,6 @@ pub(super) struct LinuxHost {
     /// Case B only: commands go to the private GTK thread; case A runs inline.
     control: Option<Sender<Control>>,
     fidelity: GuiFidelity,
-    link: Arc<crate::editor::routing::EditorLink>,
 }
 
 impl EditorHost for LinuxHost {
@@ -708,7 +707,6 @@ pub(super) fn create(
             owner: std::thread::current().id(),
             control: None,
             fidelity,
-            link,
         }));
     }
     // Case B: our own GTK thread. A bet: if the host already initialized GTK this is strictly UB,
@@ -754,7 +752,6 @@ pub(super) fn create(
                 owner: thread.owner,
                 control: Some(thread.control.clone()),
                 fidelity,
-                link,
             }))
         }
         Ok(Err(error)) => Err(error),

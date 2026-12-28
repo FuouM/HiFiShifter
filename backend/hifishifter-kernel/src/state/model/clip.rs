@@ -661,10 +661,10 @@ impl Clip {
     /// Promotes a legacy project's single gain layer to the item layer (one-time, idempotent).
     /// Only when the item layer is still 1.0 and all take gains are equal: moving G to the item
     /// and setting each take to 1 leaves `clip_gain * take.gain` bit-identical. Differing take
-    /// gains cannot be represented by one number and stay as they are.
-    pub fn migrate_legacy_gain_split(&mut self) {
+    /// gains cannot be represented by one number and stay as they are. Returns whether it changed.
+    pub fn migrate_legacy_gain_split(&mut self) -> bool {
         if self.takes.is_empty() || (self.clip_gain - 1.0).abs() > f32::EPSILON {
-            return;
+            return false;
         }
         let first = self.takes[0].gain;
         if !self
@@ -672,16 +672,17 @@ impl Clip {
             .iter()
             .all(|take| (take.gain - first).abs() < 1e-6)
         {
-            return;
+            return false;
         }
         if (first - 1.0).abs() < 1e-6 {
-            return;
+            return false;
         }
         self.clip_gain = crate::gain::clamp_gain(first);
         for take in &mut self.takes {
             take.gain = 1.0;
         }
         self.gain = 1.0;
+        true
     }
 
     /// Channel mode of the active take (Normal when `takes` is empty; no projection needed).

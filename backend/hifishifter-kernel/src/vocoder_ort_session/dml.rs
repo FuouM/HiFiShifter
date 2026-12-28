@@ -60,7 +60,7 @@ pub(super) fn resolve_dml_device_id() -> Option<i32> {
         .ok()
         .and_then(|g| *g)
     {
-        log::warn!("ort_session: DirectML device_id={id} (from the stored adapter key)");
+        log::info!("ort_session: DirectML device_id={id} (from the stored adapter key)");
         return Some(id);
     }
     // 2. Env var — explicit override, honoured for every choice.
@@ -72,7 +72,7 @@ pub(super) fn resolve_dml_device_id() -> Option<i32> {
     let adapters = crate::dml_adapters::enumerate_dml_adapters().adapters;
     if let Some(best) = adapters.first() {
         let device_id = best.device_id as i32;
-        log::warn!(
+        log::info!(
             "ort_session: auto-detected DML device_id={device_id} name='{}' vram={}MB",
             best.name,
             best.dedicated_video_memory_mb
@@ -108,7 +108,7 @@ pub fn dml_device_index_for_key(key: &str) -> Option<i32> {
         let adapters = crate::dml_adapters::enumerate_dml_adapters().adapters;
         match adapters.iter().find(|a| a.stable_key() == key) {
             Some(adapter) => {
-                log::warn!(
+                log::info!(
                     "ort_session: stored DirectML adapter {key} ('{}') is device_id={} in this process",
                     adapter.name,
                     adapter.device_id
@@ -116,7 +116,7 @@ pub fn dml_device_index_for_key(key: &str) -> Option<i32> {
                 Some(adapter.device_id as i32)
             }
             None => {
-                log::warn!(
+                log::info!(
                     "ort_session: stored DirectML adapter {key} is not present on this system — falling back to auto-detect"
                 );
                 None
@@ -142,11 +142,11 @@ fn try_register_directml_ep(
     // The device index is resolved by the caller: the disable latch is per device, so both must
     // be the same value.
     let dml = if let Some(id) = device_id {
-        log::warn!("ort_session[{role:?}]: DirectML device_id={id} (old API)");
+        log::info!("ort_session[{role:?}]: DirectML device_id={id} (old API)");
         ort::ep::DirectML::default().with_device_id(id).build()
     } else {
         // Last resort: no DXGI adapters found, fall back to DML2
-        log::warn!("ort_session[{role:?}]: DirectML auto-select (DML2 fallback)");
+        log::info!("ort_session[{role:?}]: DirectML auto-select (DML2 fallback)");
         ort::ep::DirectML::default()
             .with_performance_preference(ort::ep::directml::PerformancePreference::HighPerformance)
             .with_device_filter(ort::ep::directml::DeviceFilter::Gpu)
@@ -206,12 +206,12 @@ pub(super) fn build_dml_session_inner(
     };
 
     // ── Detailed diagnostic logging ────────────────────────────────────
-    log::warn!(
+    log::info!(
         "ort_session[{role:?}]: created session ep={selected} strict={strict} intra_threads={threads} commit_ms={create_ms}",
     );
     // Log session I/O metadata (names, shapes, types)
     for input in session.inputs() {
-        log::warn!(
+        log::info!(
             "ort_session[{:?}]:   input name='{}' dtype={:?}",
             role,
             input.name(),
@@ -219,7 +219,7 @@ pub(super) fn build_dml_session_inner(
         );
     }
     for output in session.outputs() {
-        log::warn!(
+        log::info!(
             "ort_session[{:?}]:   output name='{}' dtype={:?}",
             role,
             output.name(),
@@ -232,7 +232,7 @@ pub(super) fn build_dml_session_inner(
     // layer, while real inputs partition fine. Same as HachiTune's DirectML path: register the
     // provider and use real model inputs, with no synthetic smoke test for such multi-graph models.
     if role == OrtSessionRole::Game {
-        log::warn!(
+        log::info!(
             "ort_session[{role:?}]: skipping synthetic DirectML smoke test; validation uses the GAME graph's real inputs"
         );
         return Ok((session, selected.to_string()));
@@ -265,7 +265,7 @@ fn create_dml_session(
     let (builder, selected) = try_register_directml_ep(builder, role, device)?;
 
     let device_desc = describe_dml_device(device);
-    log::warn!(
+    log::info!(
         "ort_session[{role:?}]: model={} ep={selected} device={device_desc} strict={strict} (choice={choice}, global_env={})",
         onnx_path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(),
         env_ep_choice(),

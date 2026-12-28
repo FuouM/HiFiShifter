@@ -452,7 +452,7 @@ pub struct TempoPointPayload {
 
 // -- silence detection payloads --
 
-/// Silence detection options (one-to-one with SilenceDetectOptions in audio/silence_detect.rs).
+/// Silence detection options (one-to-one with SilenceDetectOptions in silence_detect.rs).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SilenceDetectOptionsPayload {

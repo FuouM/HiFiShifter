@@ -64,8 +64,43 @@ export function targetParamFrames(tl: TimelineState, frameMs: number): number {
 }
 
 /**
- * `ensure_params_for_root`: the entry exists, `*_orig` match the project length exactly and
- * `*_edit` grow to it (never shrink). The `HFS_PITCH_KEY_INVALIDATE_ON_READ` escape hatch is
+ * `normalize_curve_pair`: `edit` (user data) only grows; `orig` (a cache) is made exactly as
+ * long as the storage window, padded with 0 (no value).
+ */
+function normalizeCurvePair(orig: number[], edit: number[], target: number): void {
+    while (edit.length < target) edit.push(0);
+    const window = Math.max(target, edit.length);
+    while (orig.length < window) orig.push(0);
+    orig.length = window;
+}
+
+/**
+ * `curve_window_frames_for_root`: frames stored for a root's curves. The project length is a
+ * view over them; longer user curves keep their tail.
+ */
+export function curveWindowFramesForRoot(
+    tl: TimelineState,
+    rootTrackId: string,
+    frameMs: number,
+): number {
+    const target = targetParamFrames(tl, frameMs);
+    const entry = tl.params_by_root_track[rootTrackId];
+    if (entry === undefined) return target;
+    return Math.max(target, entry.pitch_edit.length, entry.tension_edit.length);
+}
+
+/** `normalize_curve_storage_windows`: every root's curve pairs padded to their window. */
+export function normalizeCurveStorageWindows(tl: TimelineState): void {
+    for (const [root, entry] of Object.entries(tl.params_by_root_track)) {
+        const target = curveWindowFramesForRoot(tl, root, framePeriodMs());
+        normalizeCurvePair(entry.pitch_orig, entry.pitch_edit, target);
+        normalizeCurvePair(entry.tension_orig, entry.tension_edit, target);
+    }
+}
+
+/**
+ * `ensure_params_for_root`: the entry exists and its curve pairs cover the project length
+ * (see {@link normalizeCurvePair}). The `HFS_PITCH_KEY_INVALIDATE_ON_READ` escape hatch is
  * a native diagnostic and is not ported.
  */
 export function ensureParamsForRoot(tl: TimelineState, rootTrackId: string): TrackParamsState {
@@ -79,17 +114,8 @@ export function ensureParamsForRoot(tl: TimelineState, rootTrackId: string): Tra
     }
     migrateLegacyCommonCurvesInEntry(entry);
     entry.frame_period_ms = fp;
-    const grow = (v: number[]) => {
-        while (v.length < target) v.push(0);
-    };
-    const exact = (v: number[]) => {
-        grow(v);
-        v.length = target;
-    };
-    exact(entry.pitch_orig);
-    grow(entry.pitch_edit);
-    exact(entry.tension_orig);
-    grow(entry.tension_edit);
+    normalizeCurvePair(entry.pitch_orig, entry.pitch_edit, target);
+    normalizeCurvePair(entry.tension_orig, entry.tension_edit, target);
     return entry;
 }
 

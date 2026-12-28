@@ -662,6 +662,8 @@ export function vspTimeline(
         selected_track_id: null,
         selected_clip_id: null,
         bpm,
+        bar_offset_sec: 0,
+        pickup_beats: 0,
         playhead_sec: 0,
         project_sec: projectEnd,
         params_by_root_track: params,
