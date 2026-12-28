@@ -564,7 +564,7 @@
   "trace": [
     {
       "result": null,
-      "state_blake3": "4faf859109f136e860f72f74df6eb932b18fbe5eeb51697c8ce8bbb4d3332d80",
+      "state_blake3": "85ca203ee833201ba404b0a68416c8ea7ffc7f62953b0605123e413a970afe15",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -595,7 +595,7 @@
     },
     {
       "result": null,
-      "state_blake3": "3143e5f6a08d80121ae416a9745ffb7446a6df5c75fd537fdf45f758da69f744",
+      "state_blake3": "15f3678f1094b83a085907ee89952fa960f075ebdbeca520090979d87e57af4a",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -626,7 +626,7 @@
     },
     {
       "result": null,
-      "state_blake3": "f264912292237c432f3b777fb1012a31944bb3a7f753e9a1ebbf71f369ed259b",
+      "state_blake3": "5b605824c9b1f67d6a5efe6d3907658a56e63c829dbc56e73b7cf7bfa0d0443f",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -657,7 +657,7 @@
     },
     {
       "result": null,
-      "state_blake3": "4d26b29b8f336ec53e2e681d65424c2475d041bc83c68419e17ffc845fa796eb",
+      "state_blake3": "84d541090edfbce0c8f8171ae9c352100a833641bc0ff2e93233b92344448bc9",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -688,7 +688,7 @@
     },
     {
       "result": null,
-      "state_blake3": "8e38aceda958a2e6ac65e9dce78063b57543e0474197cf3fb292e7ab65127c1a",
+      "state_blake3": "5398ba25d33fdf1415ec49ed065f9b0a6d99503ed54f8136f7d916a4b1cea8af",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -719,12 +719,12 @@
     },
     {
       "result": null,
-      "state_blake3": "a146ff23c6709a87f6d1b3d68fbb3a610fc3f5855162f493a57960bf66761e83",
+      "state_blake3": "48c069db80d82ccdd384b40394fe5a36688e03e82934aee1cf8cecfc5cf80b8b",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "84bbe6da2c01ec2a3557a63130701b3954439b77c44795253e8cb1cdc136f01d",
+      "state_blake3": "d15f010198ebc0daf34312b703a2af2b2480e789fa332d681485b03624515088",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -755,7 +755,7 @@
     },
     {
       "result": null,
-      "state_blake3": "24e59bbde8b76ca574c2af489dc37c7aea69abb6130751f522b2773ce43ac476",
+      "state_blake3": "bfbb5045239f1608f098dc6e0e40a4ac67c2c526bfe475107db2970d505ae94b",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -786,7 +786,7 @@
     },
     {
       "result": null,
-      "state_blake3": "64b2c6f349bc303297f1c7ca7e4c7df254feb19a8c4d8143325e3dabc9b50bf2",
+      "state_blake3": "863f00cf7d89a63c8b47b579ec2a32c14609f2331dec02742c9d07d94e6d53e4",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -817,7 +817,7 @@
     },
     {
       "result": null,
-      "state_blake3": "bb8c3692d2142cccbbb8c369cd307f0e980b6d85693efeaa5bc66c3ed34e7440",
+      "state_blake3": "082a53229ec20e141e2813da9066a85ce14c2d0d77d489da6286091377318aae",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -848,7 +848,7 @@
     },
     {
       "result": null,
-      "state_blake3": "85770b89065803523273298543dc1ed1138b91b7f768afabe4905cc78bb0e054",
+      "state_blake3": "5a07e53e9a9ef76d3441a0b637d8d6f25c8c8f45c2d005a4fded91eeceb0c5c3",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -879,7 +879,7 @@
     },
     {
       "result": null,
-      "state_blake3": "8d7b630abc6ebee525ca505b6b4ad430fd6dd7d2b054ef3395e2cf5a7cf36fcd",
+      "state_blake3": "b49273417212fdb1137dbfc458781757da3534c94012745fd24d18f6b4961e89",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=4 group=- fade=[0.2, 0.4] src=[0, 4] rate=1 rev=false loop=false takes=1",
@@ -910,12 +910,12 @@
     },
     {
       "result": null,
-      "state_blake3": "8d7b630abc6ebee525ca505b6b4ad430fd6dd7d2b054ef3395e2cf5a7cf36fcd",
+      "state_blake3": "b49273417212fdb1137dbfc458781757da3534c94012745fd24d18f6b4961e89",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "985dc6a0cfc87c61f6964d240a3e1efcd4fd32086d03c9a0c016be8c23307406",
+      "state_blake3": "4d19e6f1746dc8195cd08b4780337e34198bec94ffe5ba81683fd15dd9d44e14",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=6 group=- fade=[0.2, 0.4] src=[0.5, 4] rate=1 rev=false loop=false takes=1",
@@ -946,12 +946,12 @@
     },
     {
       "result": null,
-      "state_blake3": "5c11e5c7b9c8d6c6b0199c136e8e72b116847de2e2f7f9d77148b742cac026b0",
+      "state_blake3": "505309c81b1daff8a0d7d95de6a01cf4213df5fda1a7bc4845262cbfb599eda8",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "1bc579efad313ae5b6f041a707d1eb27c31f1a960892d76c9ec6ce78e3edd5b8",
+      "state_blake3": "f91a6af93e22043a0a225e36e92489a4fcb45d319daadccda8320c5297693981",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=6 group=- fade=[0.2, 0.4] src=[0.5, 4] rate=1 rev=false loop=false takes=1",
@@ -982,22 +982,22 @@
     },
     {
       "result": false,
-      "state_blake3": "1bc579efad313ae5b6f041a707d1eb27c31f1a960892d76c9ec6ce78e3edd5b8",
+      "state_blake3": "f91a6af93e22043a0a225e36e92489a4fcb45d319daadccda8320c5297693981",
       "summary": null
     },
     {
       "result": true,
-      "state_blake3": "1bc579efad313ae5b6f041a707d1eb27c31f1a960892d76c9ec6ce78e3edd5b8",
+      "state_blake3": "f91a6af93e22043a0a225e36e92489a4fcb45d319daadccda8320c5297693981",
       "summary": null
     },
     {
       "result": false,
-      "state_blake3": "1bc579efad313ae5b6f041a707d1eb27c31f1a960892d76c9ec6ce78e3edd5b8",
+      "state_blake3": "f91a6af93e22043a0a225e36e92489a4fcb45d319daadccda8320c5297693981",
       "summary": null
     },
     {
       "result": "clip#1",
-      "state_blake3": "70b25837ed283463df42e9e47d8a55903634e9c0e13f7d5a93e1284891934ee4",
+      "state_blake3": "541b87a91fe5f130ee84a9d17bdc00227ee1e6ab977de597837e3c5833085b45",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=6 group=- fade=[0.2, 0.4] src=[0.5, 4] rate=1 rev=false loop=false takes=1",
@@ -1029,7 +1029,7 @@
     },
     {
       "result": "clip#2",
-      "state_blake3": "2c77a41b56a41feb8136dd41a3b2ae22522621aca1f2f012161b05f52a4b56f8",
+      "state_blake3": "3deadf9d2ca970eff227219af1d96318fff69462d75596ac0182c5e3a47cb736",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=6 group=- fade=[0.2, 0.4] src=[0.5, 4] rate=1 rev=false loop=false takes=1",
@@ -1062,7 +1062,7 @@
     },
     {
       "result": "clip#3",
-      "state_blake3": "b02e150e845cc37eed8bad2d9ca28c77923dc93ced2a571d33f491eaae7d0829",
+      "state_blake3": "4bba325c75bfb931896ce32130ff7304312aff7b3f9a65c86d6a091e42f61096",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1096,7 +1096,7 @@
     },
     {
       "result": "clip#4",
-      "state_blake3": "a707d7f96888d0f5edaecab50d4a71c5847fe6d0b40f481d7888913e29b9c527",
+      "state_blake3": "e338e21b2c19951cb9762aaa085aa9cf53bd4de3e657d1ce3730e5cee661fbcb",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1131,7 +1131,7 @@
     },
     {
       "result": "clip#5",
-      "state_blake3": "37caa8f2d087162f253e0c11ab8b6c13db186e12b4017b0943f966ac9278d088",
+      "state_blake3": "bbdd035ffcff3f04435b599cb12221ca38985c9c2aa1e630125386eaa686ee91",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1167,12 +1167,12 @@
     },
     {
       "result": null,
-      "state_blake3": "37caa8f2d087162f253e0c11ab8b6c13db186e12b4017b0943f966ac9278d088",
+      "state_blake3": "bbdd035ffcff3f04435b599cb12221ca38985c9c2aa1e630125386eaa686ee91",
       "summary": null
     },
     {
       "result": "clip#6",
-      "state_blake3": "80bc2b76ab09fc481bce5c11cc8873b92cfa6f58e5ab9762143786137ff0ec0c",
+      "state_blake3": "f2985daa3c5177935933f159b7fec852a9e807acc8ac7aef3a8f8d43a65bcfb1",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1209,7 +1209,7 @@
     },
     {
       "result": null,
-      "state_blake3": "a7ad3c8041588605738d5f5cdc92861e29c5704caec7caa06560093851730502",
+      "state_blake3": "75f348364b46a30334768294c2f15e6da1017ac3f3138e5ff9de6e5dbf0db341",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1246,7 +1246,7 @@
     },
     {
       "result": null,
-      "state_blake3": "b35fe255b2d3bbe2c884fc2c427184f41244648f7137d34330d48ccb51c11b6b",
+      "state_blake3": "03fb473002d0912e7c41e3657d04478f271c41c79479dbb153057dc3d6db4d03",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1283,7 +1283,7 @@
     },
     {
       "result": null,
-      "state_blake3": "aea4a426ec610054071bde455ef4bd194a52b9dbffe0fc2b6c629c5f8e41c1d6",
+      "state_blake3": "2eb84947a0247a62f5b089a42350807ce7ba4f6e51348bfb2b52fdd7986dc883",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1321,17 +1321,17 @@
     },
     {
       "result": null,
-      "state_blake3": "aea4a426ec610054071bde455ef4bd194a52b9dbffe0fc2b6c629c5f8e41c1d6",
+      "state_blake3": "2eb84947a0247a62f5b089a42350807ce7ba4f6e51348bfb2b52fdd7986dc883",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "aea4a426ec610054071bde455ef4bd194a52b9dbffe0fc2b6c629c5f8e41c1d6",
+      "state_blake3": "2eb84947a0247a62f5b089a42350807ce7ba4f6e51348bfb2b52fdd7986dc883",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "edc6628b63639c7c77d2fcf4c80881f7d224c515facdbfbfdbbadd76d8a19a8e",
+      "state_blake3": "e839848f9bdcd9eca570e7f674ceca3a488486d7abc4e4e625129394c62f40a3",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1369,7 +1369,7 @@
     },
     {
       "result": null,
-      "state_blake3": "d0943b025b5c144eedf7332485ee0d90332b3155ac6dd0940121be8e93186e1f",
+      "state_blake3": "f3510ecd26b53be34beb805b3c247e4a7a638e2e2aaf09be22fb8b069e21fd53",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1410,7 +1410,7 @@
         "clip#8",
         "clip#9"
       ],
-      "state_blake3": "0e9993a5e479f90dc851a2c8817a9274b2e9675b8b3b7306bbc7243140014a96",
+      "state_blake3": "56575094933c0024a08414ef1ec8e9a26e9502b5d8d6f76b917ef38d8b5fe61e",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1453,7 +1453,7 @@
         "clip#10",
         "clip#11"
       ],
-      "state_blake3": "67a2f4648d7a8a97a0a7cd1c5691aad2f5a227174411819857855f9c9a195441",
+      "state_blake3": "471fac8b169974fd2c3976314d2012f40b63a972373b8579b29cf356837977ee",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1497,7 +1497,7 @@
       "result": [
         "clip#12"
       ],
-      "state_blake3": "f962f34c4b39112b47dfd473f939d10ddf7c36d91af4c18fc9656a88e8d0ad82",
+      "state_blake3": "37fdbf20c3018f5feb67f75f13faa608f88d41b7706fe52d80d680f20d4eefd9",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1543,7 +1543,7 @@
         "clip#13",
         "clip#14"
       ],
-      "state_blake3": "4ca9497001fbb25710e0c5819effad56a724b5a4964fada8bbcad669d178d34b",
+      "state_blake3": "7d7d56c4548c2095ff0461a3965ddbf8ebaa0f932f074fd1f15949d42072e65d",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1592,7 +1592,7 @@
         "clip#16",
         "clip#17"
       ],
-      "state_blake3": "e0f8b8223c367348526f9c6c47323acafcba33fc9d2a2de7dd8cd989a87ee8f0",
+      "state_blake3": "b31906aecad3e45dfb2f237827af282821183514b93fc3c711336162969d891b",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1643,7 +1643,7 @@
     },
     {
       "result": null,
-      "state_blake3": "c8107a9134729a020b6a50196b25d5b7303853a69a8edd6008643ce790521dd5",
+      "state_blake3": "0f55e308c6f3a9978d545efc5772a05f48810b8c231cc220d334c68394a52d8f",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1698,7 +1698,7 @@
         "clip#19",
         "clip#20"
       ],
-      "state_blake3": "b4ebfe8131e4c2c7574809ac3eaa3bc8406cee63df1d9ce5b09699a4d40a534c",
+      "state_blake3": "39c8ac8fb9413585c8a5c805e92e47affca8ed9e7e6964ca06c87870fa6eff08",
       "summary": {
         "clips": [
           "clip_ref 'melody.mid' track=track_ref start=0 length=1.5 group=- fade=[0.2, 0] src=[0.5, 2] rate=1 rev=false loop=false takes=1",
@@ -1753,7 +1753,7 @@
     },
     {
       "result": [],
-      "state_blake3": "b4ebfe8131e4c2c7574809ac3eaa3bc8406cee63df1d9ce5b09699a4d40a534c",
+      "state_blake3": "39c8ac8fb9413585c8a5c805e92e47affca8ed9e7e6964ca06c87870fa6eff08",
       "summary": null
     }
   ]

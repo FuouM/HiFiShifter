@@ -14,13 +14,16 @@ slot of `ProcessingPass::end_run` + `take_pending_end_log`.
 | `[capture] feed begin kind=pinned ...` | `note_stream_geometry_probed` | info |
 | `[capture] feed end ... reason=transport` | `note_stream_geometry_probed` | info |
 | `[capture] feed end ... reason=reset` | `reset_transport_session` | info |
-| `[capture] anchor probe: ...` | `note_anchor_probe` | info |
+| `[capture] tape alignment: ...` | `feed_anchor`, `log_alignment_state` | info |
+| `[capture] tape alignment contradiction: ...` | `feed_anchor` | info |
+| `[capture] anchor confirm: ...` | `feed_anchor` | info |
 | `[capture] pass begin ... kind=offline` | `ProcessingPass::note_offline_block` | debug |
 | `[capture] pass begin ... kind=frozen` | `ProcessingPass::note_preview_block` | debug |
 | `[capture] render run N reached M passes ...` | `ProcessingPass::begin` | warn |
 | `[capture] no project mapping for this block ...` | `capture_stage` | debug / warn |
 
-Text and level are unchanged, and so is the `log` target of the original call site. Values that
+Except for the alignment lines, which replaced the former `anchor probe` line, text and level are
+unchanged, and so is the `log` target of the original call site. Values that
 only the formatter needs (mapping mode, anchor policy) are read at drain time; they are process-wide
 switches.
 

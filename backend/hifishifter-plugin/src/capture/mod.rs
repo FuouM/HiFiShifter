@@ -8,6 +8,7 @@ pub(crate) mod commands;
 use crate::render::snapshot::PlaybackSnapshot;
 use hifishifter_ara::mapping::AraPlaybackRegion;
 use hifishifter_capture::{CaptureRegion, CaptureTape};
+use std::sync::Arc;
 
 /// [`CaptureTape`] to the render side's immutable playback snapshot (a pure field move; the
 /// budget reservation travels with the data).
@@ -22,9 +23,10 @@ pub(crate) fn snapshot_from_tape(tape: CaptureTape) -> PlaybackSnapshot {
     }
 }
 
-/// Lets content probing read the published samples (see `hifishifter_capture::anchor_probe`).
-/// Four fields suffice: origin, two planes and the coverage table.
-impl hifishifter_capture::anchor_probe::TapeSamples for PlaybackSnapshot {
+/// Lets the tape index read the published samples (`hifishifter_capture::tape_index`). The adapter
+/// is here because `PlaybackSnapshot` belongs to the render pipeline and `TapeSamples` to the
+/// capture runtime, as for `snapshot_from_tape` above.
+impl hifishifter_capture::tape_index::TapeSamples for PlaybackSnapshot {
     fn origin(&self) -> i64 {
         self.origin_sample
     }
@@ -40,6 +42,13 @@ impl hifishifter_capture::anchor_probe::TapeSamples for PlaybackSnapshot {
     fn covered(&self) -> &[std::ops::Range<i64>] {
         &self.covered
     }
+}
+
+/// Builds the content index of a published raw-tape snapshot (not on the audio thread).
+pub(crate) fn tape_probe_from_snapshot(
+    snapshot: Arc<PlaybackSnapshot>,
+) -> Option<Arc<hifishifter_capture::tape_index::TapeProbe>> {
+    hifishifter_capture::tape_index::TapeProbe::new(snapshot).map(Arc::new)
 }
 /// Captured 1:1 regions to ARA-shaped playback regions; fields have identical semantics, so the
 /// render entry's geometry validation need not fork for capture.

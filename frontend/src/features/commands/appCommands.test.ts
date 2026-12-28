@@ -47,6 +47,8 @@ vi.mock("../session/thunks/toolModeThunks", () => ({
 
 import type { AppDispatch, RootState } from "../../app/store";
 import { SYNTHETIC_DISPATCH } from "../keybindings/dispatchContext";
+import type { Action } from "@reduxjs/toolkit";
+import { recordCommandPaletteRecent } from "../session/slices/appPrefsSlice";
 import type { ActionId } from "../keybindings/types";
 import { runAppCommand, type AppCommandDeps, type AppCommandUi } from "./appCommands";
 
@@ -61,8 +63,13 @@ interface FakeTrack {
 
 function makeDeps(session: Record<string, unknown> = {}, ui: Partial<AppCommandUi> = {}) {
     const dispatched: unknown[] = [];
+    /** Recently used commands go to their own list: every command records one. */
+    const recent: unknown[] = [];
     const dispatch = vi.fn((action: unknown) => {
-        dispatched.push(action);
+        const isRecent = recordCommandPaletteRecent.match(action as Action);
+        if (isRecent) recent.push((action as { payload: unknown }).payload);
+        // The thunk that stores the recent list.
+        else if (typeof action !== "function") dispatched.push(action);
         return action;
     }) as unknown as AppDispatch;
     const state = {
@@ -86,13 +93,14 @@ function makeDeps(session: Record<string, unknown> = {}, ui: Partial<AppCommandU
             importMidi: vi.fn(),
             importProject: vi.fn(async () => {}),
             openQuickSearch: vi.fn(),
+            openCommandPalette: vi.fn(),
             getToolModes: () => ({ toolMode: "draw", drawToolMode: "line" }),
             paramShiftBusy: { current: false },
             processorParamCache: new Map(),
             ...ui,
         },
     };
-    return { deps, dispatched };
+    return { deps, dispatched, recent };
 }
 
 /** Synthetic dispatch: never arms hold-repeat, so no keybinding state is needed. */
@@ -223,5 +231,19 @@ describe("workspace commands", () => {
         const { deps } = makeDeps();
         run(deps, "project.export");
         expect(dialogs).toEqual([{ dialog: "exportAudio" }]);
+    });
+});
+
+describe("recently used commands", () => {
+    it("a command outside the palette is recorded, a palette command is not", () => {
+        const { deps, recent } = makeDeps();
+        run(deps, "mode.toggle");
+        expect(recent).toEqual(["app.mode.toggle"]);
+        // The palette records its own choice (it knows the exact entry).
+        runAppCommand(deps, "mode.toggle", STROKE, "timeline", {
+            source: "commandPalette",
+            repeat: false,
+        });
+        expect(recent).toEqual(["app.mode.toggle"]);
     });
 });

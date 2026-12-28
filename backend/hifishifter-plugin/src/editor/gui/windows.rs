@@ -15,9 +15,9 @@ use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
     AddScriptToExecuteOnDocumentCreatedCompletedHandler, CoTaskMemPWSTR,
     CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler,
-    CreateCoreWebView2EnvironmentCompletedHandler, NavigationCompletedEventHandler,
-    NavigationStartingEventHandler, NewWindowRequestedEventHandler, ProcessFailedEventHandler,
-    WebMessageReceivedEventHandler,
+    CreateCoreWebView2EnvironmentCompletedHandler, ExecuteScriptCompletedHandler,
+    NavigationCompletedEventHandler, NavigationStartingEventHandler,
+    NewWindowRequestedEventHandler, ProcessFailedEventHandler, WebMessageReceivedEventHandler,
 };
 use windows::core::{w, Interface, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
@@ -1241,8 +1241,8 @@ unsafe extern "system" fn window_proc(
                 let client = (*pointer).client.clone();
                 try_update(&client, |client| client.note_previous_focus(wparam.0));
             } else if message == WM_SETFOCUS {
-                // Move into the HTML control (MoveFocus may call the host; hold no borrow) and
-                // clear the "host handles this key" bookkeeping (see the design notes).
+                // Let the page restore its own DOM focus (ExecuteScript may call the host; hold no
+                // borrow) and clear the "host handles this key" bookkeeping (see the design notes).
                 let client = (*pointer).client.clone();
                 // Re-entry safe: see `try_update`.
                 try_update(&client, |client| client.note_focus_regained());
@@ -1487,10 +1487,28 @@ impl WindowsPort {
         }
     }
 
+    /// The host gave this window the focus: the page's focus manager picks the DOM target (last
+    /// edited element, active editor surface, neutral anchor). Not `MoveFocus(NEXT)`: that selects
+    /// the first tabbable, the File menu button, and the next Space opens it (seen in VEGAS).
     fn focus_page(&self) {
         let controller = self.controller.borrow().clone();
-        if let Some(controller) = controller {
-            let _ = unsafe { controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_NEXT) };
+        let Some(controller) = controller else {
+            return;
+        };
+        let Ok(browser) = (unsafe { controller.CoreWebView2() }) else {
+            return;
+        };
+        let script = wide(
+            "window.hfsFocus && typeof window.hfsFocus.restore === 'function' ? window.hfsFocus.restore() : (function () { var attempts = 40; function attempt() { if (window.hfsFocus && typeof window.hfsFocus.restore === 'function') { window.hfsFocus.restore(); return true; } var anchor = document.getElementById('hs-app-focus-anchor'); if (anchor) { anchor.focus({ preventScroll: true }); return true; } return false; } if (attempt()) { return true; } var timer = setInterval(function () { attempts -= 1; if (attempt() || attempts <= 0) { clearInterval(timer); } }, 50); return true; })()",
+        );
+        let handler = ExecuteScriptCompletedHandler::create(Box::new(|result, _| {
+            if let Err(error) = result {
+                log::warn!("[gui] focus restore script failed: {error}");
+            }
+            Ok(())
+        }));
+        if let Err(error) = unsafe { browser.ExecuteScript(PCWSTR(script.as_ptr()), &handler) } {
+            log::warn!("[gui] focus restore script could not be started: {error}");
         }
     }
 
@@ -1631,12 +1649,8 @@ fn configure_browser(
             controller.SetIsVisible(true)?;
         }
     }
-    // Only continue focus the host already gave this window; never steal it.
-    if unsafe { GetFocus() } == hwnd {
-        unsafe {
-            controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_NEXT)?;
-        }
-    }
+    // No `MoveFocus(NEXT)` here either (see `focus_page`). The page isn't loaded yet; if this
+    // window has the focus, `NavigationCompleted` restores it.
     let browser = unsafe { controller.CoreWebView2()? };
     // Dropped files arrive via OLE as AdditionalObjects/File.Path.
     if let Ok(external) = controller.cast::<ICoreWebView2Controller4>() {
@@ -1729,6 +1743,7 @@ fn configure_browser(
             &mut token,
         )?;
     }
+    let focus_port = port.clone();
     let weak = Rc::downgrade(state);
     unsafe {
         browser.add_NavigationCompleted(
@@ -1742,6 +1757,11 @@ fn configure_browser(
                     PAGE_REBUILDS.with(|count| count.set(0));
                     if let Some(state) = weak.upgrade() {
                         state.borrow_mut().on_page_ready();
+                    }
+                    // Loaded: if the keyboard focus was already ours, the page places the DOM
+                    // focus.
+                    if GetFocus() == focus_port.hwnd.get() {
+                        focus_port.focus_page();
                     }
                 } else {
                     // Log failures: the status separates "missing resource" from "renderer gone".

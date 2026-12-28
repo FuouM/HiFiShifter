@@ -283,11 +283,6 @@ export function buildOptionsMenu(
             separatorBefore: true,
             onSelect: () => openDialog("snapSettings"),
         },
-        {
-            key: "param-block-settings",
-            label: tf("param_block_settings_title"),
-            onSelect: () => openDialog("paramBlockSettings"),
-        },
         // 分割过渡设置：与工具栏按钮的右键同一个对话框。放在「参数块设置」旁边是因为
         // 二者都是「编辑行为」类设置 —— 用户在找「分割之后发生什么」时不会先去工具栏右键猜。
         {

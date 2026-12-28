@@ -163,6 +163,7 @@ pub fn initialize_process_state() {
 /// so both module entries call it early.
 pub fn initialize_resources() {
     crate::editor::resources::initialize_models();
+    crate::editor::resources::log_frontend_directory_once();
 }
 
 /// Write one diagnostic line (through `log`, not `println!`). Shells use it too, so the

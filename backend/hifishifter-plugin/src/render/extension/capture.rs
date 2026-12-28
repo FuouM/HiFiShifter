@@ -609,8 +609,7 @@ impl ExtensionOwner {
         let _ = hifishifter_capture::transport::capture_map_mode();
         let _ = hifishifter_capture::transport::capture_anchor_mode();
         let _ = hifishifter_capture::transport::pinned_feed_enabled();
-        let _ = hifishifter_capture::anchor_probe::probe_enabled();
-        let _ = hifishifter_capture::anchor_probe::probe_min_score();
+        let _ = hifishifter_capture::tape_index::alignment_enabled();
         let _ = pass_kind_enabled();
         let _ = render_run_enabled();
     }

@@ -12,7 +12,7 @@ import { beginCrossfadeGripGesture } from "./crossfade";
 import { beginFadeGesture } from "./fade";
 import { beginMoveGesture } from "./move";
 import { beginSnapOffsetGesture } from "./snapOffset";
-import { isWithinDragThreshold, pendingDragThresholdPx } from "./thresholds";
+import { DRAG_THRESHOLD_PX, isWithinDragThreshold, pendingDragThresholdPx } from "./thresholds";
 import { beginTrimGesture } from "./trim";
 
 /** Gesture dispatch operations. */
@@ -100,6 +100,12 @@ export function createGesturePointerOps(h: TimelineHostContext): GesturePointerO
 
     /** 左键手势的移动处理（中键平移由 onPanPointerMove 单独负责）。 */
     function onGesturePointerMove(event: PointerEvent): void {
+        const seek = state.gesture;
+        if (seek.kind === "seek" && !seek.dragging) {
+            const dx = event.clientX - seek.startClientX;
+            const dy = event.clientY - seek.startClientY;
+            seek.dragging = !isWithinDragThreshold(dx, dy, DRAG_THRESHOLD_PX);
+        }
         // 记录指针位置并确保边缘自动滚屏循环在跑（仅横向位置类手势，见
         // `shouldAutoScrollForGesture`）。必须在分派**之前**调用：循环用的是
         // 最近一次指针事件，晚记录会让本帧按旧位置判定边缘。

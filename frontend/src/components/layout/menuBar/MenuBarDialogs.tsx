@@ -14,7 +14,6 @@ import { DockLayoutDialogs } from "../../dock/DockLayoutMenu";
 import { AboutDialog } from "../AboutDialog";
 import { AutoBackupDialog } from "../AutoBackupDialog";
 import { ChannelImportDialog } from "../ChannelImportDialog";
-import { ParamBlockSettingsDialog } from "../ParamBlockSettingsDialog";
 import { PenInputDialog } from "../PenInputDialog";
 import { RecordingSettingsDialog } from "../RecordingSettingsDialog";
 import { SearchSettingsDialog } from "../SearchSettingsDialog";
@@ -82,7 +81,6 @@ export function MenuBarDialogs({
 
             <SnapGridSettingsDialog {...dialogProps("snapSettings")} />
             <SplitTransitionSettingsDialog {...dialogProps("splitTransitionSettings")} />
-            <ParamBlockSettingsDialog {...dialogProps("paramBlockSettings")} />
 
             {isOpen("exportAudio") ? (
                 <Suspense fallback={null}>

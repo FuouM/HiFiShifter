@@ -92,6 +92,9 @@ export function normalizeMidiEditor(s: MidiEditorSettings): void {
 
 const DEFAULT_UI = () => typeDefault("UiSettings") as UiSettings;
 
+/** Recent command ids kept by `UiSettings::normalize_command_palette_recent`. */
+const COMMAND_PALETTE_RECENT_MAX = 8;
+
 /**
  * `UiSettings::normalize_split_transition`: the entry point of the whole `UiSettings`
  * normalization (despite its name).
@@ -127,6 +130,9 @@ export function normalizeUiSettings(s: UiSettings): void {
         s.ripple_enabled === null ? legacyScope !== null : s.ripple_enabled && legacyScope !== null;
     s.ripple_mode = legacyScope ?? d.ripple_mode;
     if (!["scroll", "page"].includes(s.auto_scroll_mode)) s.auto_scroll_mode = d.auto_scroll_mode;
+    s.command_palette_recent = [...new Set(s.command_palette_recent)]
+        .filter((id) => id.length > 0)
+        .slice(0, COMMAND_PALETTE_RECENT_MAX);
 }
 
 function splitCurve(curve: string, fallback: string): string {

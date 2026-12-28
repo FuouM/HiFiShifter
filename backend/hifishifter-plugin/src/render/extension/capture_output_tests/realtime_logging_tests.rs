@@ -104,7 +104,11 @@ fn a_transport_jump_after_a_pinned_feed_logs_only_through_the_drain() {
         "{}",
         begin.text
     );
-    assert!(begin.text.ends_with(" first_raw=1000"), "{}", begin.text);
+    assert!(
+        begin.text.contains(" first_raw=1000 alignment_ready="),
+        "{}",
+        begin.text
+    );
 
     let geometry = &owner.streams[ProcessStream::Realtime.index()];
     let blocks = geometry.feed_blocks.load(Ordering::Acquire);

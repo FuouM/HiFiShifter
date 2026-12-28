@@ -563,15 +563,13 @@ capture store's one has only geometry. Render uses the former's curves and the l
 
 ## `feed_anchor`, `publish_tape_probe`, `publish_project_map`
 
-`hint` in `feed_anchor` is the position the host reported on **this block**; how far to trust it
-depends on what the host is doing (see `ProjectMapCell::anchor`): in preview it is the playhead,
-in Render As it is the previous playhead. The criterion is a single observable question: does it
-fall inside the clip's project window. With no mapping `None` is returned and the caller passes
-through instead of guessing a position.
+`hint` in `feed_anchor` is the position the host reported on **this block**. In preview it is the
+playhead, in Render As the previous playhead, so `Auto` does not anchor a pinned stream at it (see
+`ProjectMapCell::anchor`). With no mapping `None` is returned and the caller passes through instead of
+guessing a position.
 
-`feed_anchor_probed` makes the block optional because only blocks of pinned feed streams are
-worth comparing; in normal playback the host reports a position on every block and that position
-is authoritative, so comparing against the whole material only burns budget.
+`feed_anchor_alignment_probe` makes the block optional because only blocks of pinned feed streams are
+worth looking up; in normal playback the host position is authoritative.
 
 `publish_tape_probe` hangs the locator on the map because it belongs to the "tape to project
 frame" table, which lives in `project_map`. With it attached to the table, the audio thread

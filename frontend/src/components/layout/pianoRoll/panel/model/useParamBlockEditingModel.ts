@@ -538,12 +538,6 @@ export function useParamBlockEditingModel(
                     themeMode === "dark" ? "rgba(219,246,255,0.92)" : "rgba(0,94,156,0.90)",
                 ),
             ),
-            transitionPointRgba: parseRgbaColor(
-                normalizeCssColor(
-                    themeMode === "dark" ? "rgba(255,255,255,1)" : "rgba(0,66,112,1)",
-                ),
-            ),
-            transitionPointRadiusPx: 2.5,
             selectedRgba: parseRgbaColor(
                 normalizeCssColor(
                     themeMode === "dark" ? "rgba(210,242,255,1)" : "rgba(0,72,128,1)",
@@ -634,6 +628,7 @@ export function useParamBlockEditingModel(
                     selected: dragged !== undefined,
                     grouped: block.kind === "grouped",
                     transitionSec: block.transitionSec,
+                    sourceKey: block.sourceKey,
                     centerPolicy: dragged === undefined ? "live" : "locked",
                 };
             });

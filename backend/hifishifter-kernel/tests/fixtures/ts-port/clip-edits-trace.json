@@ -442,7 +442,7 @@
   "trace": [
     {
       "result": null,
-      "state_blake3": "7028e0fc501aa0d40d161f8d2c254bcc5b1d94ed6722f77e3cf0c5231a47efbf",
+      "state_blake3": "28df8c30cd8218bda3dc58a70e94399792debfd9324fce6cea1523aa821ca432",
       "summary": {
         "clips": [
           "clip_ref track=track_ref start=0 length=4 group=- auto_fade=[0, 0]",
@@ -463,7 +463,7 @@
     },
     {
       "result": null,
-      "state_blake3": "70c20e732bc8bf57ea44d6aeccedbc8855653e6c45a1b9a525a85487b8468b0f",
+      "state_blake3": "eec60bb16319cde56b7a69ee33b1211c292d08e13d017b1d3c64a4689a21cfc1",
       "summary": {
         "clips": [
           "clip_ref track=track_ref start=0 length=4 group=- auto_fade=[0, 0]",
@@ -484,7 +484,7 @@
     },
     {
       "result": null,
-      "state_blake3": "94f6d64da8538bcbe592fe9a3d46a73078ba0c2ac19cc883eba14a8bae1a758e",
+      "state_blake3": "e573414a5d5d413976d95701694a180ade811f52f59fcca433c872700943d322",
       "summary": {
         "clips": [
           "clip_ref track=track_ref start=0 length=4 group=- auto_fade=[0, 0]",
@@ -505,7 +505,7 @@
     },
     {
       "result": null,
-      "state_blake3": "4bd2a48ce2830bf0f9094ed5b47f728502215c7d02a170e0f7151bb55370567b",
+      "state_blake3": "c85c33d6358c4435fe69f0f930258e3a2e2723561bf8d3c5849883df4ec0849e",
       "summary": {
         "clips": [
           "clip_ref track=track_ref start=0 length=4 group=- auto_fade=[0, 0]",
@@ -526,7 +526,7 @@
     },
     {
       "result": null,
-      "state_blake3": "bf5a4c94985860a2b894f48920c835cc970ef6f3fa4422f7e836d00952370869",
+      "state_blake3": "5ae120a90ac53685f1533a20e4e0008ba050d490beb96837d00dd1835abada9e",
       "summary": {
         "clips": [
           "clip_ref track=track_ref start=0 length=4 group=- auto_fade=[0, 0]",
@@ -547,7 +547,7 @@
     },
     {
       "result": null,
-      "state_blake3": "8573df74356ba73f3e707c024b89eee7ac400573489f6107376e0b5165d0f52e",
+      "state_blake3": "8e3ef11baca09907246ad5f1c5f1b51bb5d3b1a69822806b41c7a9a656c1db33",
       "summary": {
         "clips": [
           "clip_ref track=track_ref start=0 length=4 group=- auto_fade=[0, 0]",
@@ -568,7 +568,7 @@
     },
     {
       "result": null,
-      "state_blake3": "b48fe3f224958368139e12dcf70eb88384f8eb669b3eaf9ab89b5f2012da6d72",
+      "state_blake3": "b2229b96732064a65f8ab52c468b9d1b057f2a6fd39b037e4e5fb993ad4acd20",
       "summary": {
         "clips": [
           "clip_ref track=track_ref start=0 length=4 group=- auto_fade=[0, 0]",
@@ -1804,12 +1804,12 @@
           0.0
         ]
       },
-      "state_blake3": "b48fe3f224958368139e12dcf70eb88384f8eb669b3eaf9ab89b5f2012da6d72",
+      "state_blake3": "b2229b96732064a65f8ab52c468b9d1b057f2a6fd39b037e4e5fb993ad4acd20",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "b48fe3f224958368139e12dcf70eb88384f8eb669b3eaf9ab89b5f2012da6d72",
+      "state_blake3": "b2229b96732064a65f8ab52c468b9d1b057f2a6fd39b037e4e5fb993ad4acd20",
       "summary": null
     },
     {
@@ -2217,7 +2217,7 @@
           0.0
         ]
       },
-      "state_blake3": "72139ead262fd5e6b2b43842d1fc1e165b6fbf3ac73dae431ef94a0bfdf965ba",
+      "state_blake3": "a2e0e7622bfad262383f2dc66d85005a2e6dd39a017ec3e036f21c6fd3bd661b",
       "summary": {
         "clips": [
           "clip_ref track=track_ref start=0 length=4 group=- auto_fade=[0, 0]",
@@ -2239,7 +2239,7 @@
     },
     {
       "result": true,
-      "state_blake3": "28ea0a696cbec8a8079b1c3a4551f64127ad1b4c4008d568d103ee26b8a020fd",
+      "state_blake3": "9a68c0950e9e04374c7a653ae70223e2b4c5edefb83b9e5db138a4b127ab4eb7",
       "summary": {
         "clips": [
           "clip_ref track=track_ref start=0 length=4 group=- auto_fade=[0, 0]",
@@ -2263,7 +2263,7 @@
     },
     {
       "result": true,
-      "state_blake3": "ee30be195afaf8dc13e4a2928a45ade53b4f6f8476b0b3fce07955ea2c5948a6",
+      "state_blake3": "21fbd189dcfe3981b861d98ff2d6fbfb6c28fcec585039d652c3f6189c93fd21",
       "summary": {
         "clips": [
           "clip_ref track=track_ref start=0 length=4 group=- auto_fade=[0, 0]",
@@ -2287,12 +2287,12 @@
     },
     {
       "result": false,
-      "state_blake3": "ee30be195afaf8dc13e4a2928a45ade53b4f6f8476b0b3fce07955ea2c5948a6",
+      "state_blake3": "21fbd189dcfe3981b861d98ff2d6fbfb6c28fcec585039d652c3f6189c93fd21",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "cda1238dfc5178830845e2890df12fdb270c3b784bbae42912f6565fb3267257",
+      "state_blake3": "38fc9a99b2c51b2dc77494053044eec3f85f36b0ba761f4c7c462aead2ee85a3",
       "summary": {
         "clips": [
           "clip_ref track=track_ref start=0 length=4 group=- auto_fade=[0, 0]",
@@ -2316,7 +2316,7 @@
     },
     {
       "result": null,
-      "state_blake3": "c7796923aa69136db4c7ac11b73910832cef778026d8d7ddc5af31efa08aeb74",
+      "state_blake3": "89d9c2ad5506643530218d954ed0eb89d882e8814423652fc7dd302765614731",
       "summary": {
         "clips": [
           "clip_ref track=track_ref start=0 length=4 group=- auto_fade=[0, 0]",
@@ -2343,7 +2343,7 @@
       "result": [
         "track_bus"
       ],
-      "state_blake3": "a159dd617f9a348f4e5d084501ba51007520bc41802d264dec31267e96cf0615",
+      "state_blake3": "827b755ac10a9ec9e79491929a91285d282500b274deb07a6d820f94446c0237",
       "summary": {
         "clips": [
           "clip_ref track=track_ref start=0 length=4 group=- auto_fade=[0, 0]",
@@ -2368,7 +2368,7 @@
     },
     {
       "result": null,
-      "state_blake3": "77720226a09a38f79ce1e3464a635bc8b25fec1f7223dea2f03c08142ed31310",
+      "state_blake3": "8f3fafa96d4ae426925ededb2f5a789f355b58fe83b6495cd67b3a8798d29c6f",
       "summary": {
         "clips": [
           "clip_ref track=track_ref start=30 length=4 group=- auto_fade=[0, 0]",
@@ -2393,7 +2393,7 @@
     },
     {
       "result": null,
-      "state_blake3": "c487897ec34ad567331a887f3bedb680815768ec5749168a8906a548e5b4a8aa",
+      "state_blake3": "8b83b977f01e56e221555409a04eda13fe01e557cd698b7f424cc1d4e33afc6c",
       "summary": {
         "clips": [
           "clip_ref track=track_ref start=30 length=4 group=- auto_fade=[0, 0]",
@@ -2420,7 +2420,7 @@
       "result": [
         "track_bus"
       ],
-      "state_blake3": "aa35f0c144894204f5ed180b4971c0a104f11509a554af35e0c9cb9a4354a44f",
+      "state_blake3": "d06aca0f6f9f1cfb6f41a6f0189e73edfa218ae19e61714c31aa1ff24a678e02",
       "summary": {
         "clips": [
           "clip_ref track=track_ref start=30 length=4 group=- auto_fade=[0, 0]",
@@ -2449,7 +2449,7 @@
         "track_orphan",
         "track_ref"
       ],
-      "state_blake3": "103e9b98ee0a89f63337b5dac90faa1bd562cbb55a0ac6331870a78faa4c100f",
+      "state_blake3": "f984cbe31045daf75cd7912536fab3f662c34830fe815110fde1426505bc11a9",
       "summary": {
         "clips": [
           "clip_ref track=track_ref start=31.5 length=4 group=- auto_fade=[0, 0]",

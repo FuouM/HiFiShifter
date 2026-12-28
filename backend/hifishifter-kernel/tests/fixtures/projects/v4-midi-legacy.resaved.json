@@ -450,6 +450,10 @@
                   2.0,
                   2.0
                 ],
+                "pitch_target": {
+                  "clip_id": "clip_ref",
+                  "kind": "clip"
+                },
                 "preview": {
                   "channels": 65535,
                   "enabled": true,

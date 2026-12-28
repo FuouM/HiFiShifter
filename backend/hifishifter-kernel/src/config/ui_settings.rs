@@ -73,8 +73,6 @@ pub struct UiSettings {
     #[serde(default = "default_pitch_snap_scale")]
     pub pitch_snap_scale: String,
     #[serde(default)]
-    pub param_block_follow_pitch: bool,
-    #[serde(default)]
     pub param_blocks_visible: bool,
     #[serde(default)]
     pub playhead_zoom: bool,
@@ -131,6 +129,11 @@ pub struct UiSettings {
     /// a field here (see the docs page).
     #[serde(default)]
     pub search: SearchSettings,
+
+    /// Recents of the app-wide command palette: command ids, at most 8 (the frontend drops
+    /// removed commands on read); must be a field here, like `search`.
+    #[serde(default)]
+    pub command_palette_recent: Vec<String>,
 
     /// File browser view options (sort / density / hidden files / detail column ...); must be a
     /// field here, like `search`.
@@ -444,7 +447,6 @@ impl Default for UiSettings {
             pitch_snap_unit: default_pitch_snap_unit(),
             pitch_snap_tolerance_cents: 0,
             pitch_snap_scale: default_pitch_snap_scale(),
-            param_block_follow_pitch: false,
             param_blocks_visible: false,
             playhead_zoom: false,
             auto_scroll: false,
@@ -465,6 +467,7 @@ impl Default for UiSettings {
             metronome_sound: default_metronome_sound(),
             silence_detect_options: SilenceDetectSettings::default(),
             search: SearchSettings::default(),
+            command_palette_recent: Vec::new(),
             file_browser: FileBrowserViewSettings::default(),
             file_browser_favorites: Vec::new(),
             folder_import: FolderImportSettings::default(),
@@ -569,6 +572,16 @@ impl UiSettings {
         self.midi_editor.normalize();
         self.normalize_ripple_mode();
         self.normalize_auto_scroll_mode();
+        self.normalize_command_palette_recent();
+    }
+
+    /// Drops empty and repeated palette recents and keeps the first 8. Whether a command still
+    /// exists is the frontend's to say.
+    fn normalize_command_palette_recent(&mut self) {
+        let mut seen = std::collections::HashSet::new();
+        self.command_palette_recent
+            .retain(|id| !id.is_empty() && seen.insert(id.clone()));
+        self.command_palette_recent.truncate(8);
     }
 
     /// Normalizes ripple editing and migrates the old three-valued `rippleMode` to "switch +

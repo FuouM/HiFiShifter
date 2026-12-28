@@ -4,7 +4,7 @@
  */
 import { store } from "../../../app/store";
 import { openCaptureSettings } from "../../../features/capture/captureSettingsBus";
-import { openPanelById, togglePanelVisible } from "../../../features/dock/dockApi";
+import { togglePanelVisible } from "../../../features/dock/dockApi";
 import { openCalibration } from "../../../features/voicebank/library";
 import { persistUiSettings, refreshRuntime } from "../../../features/session/thunks/runtimeThunks";
 import {
@@ -28,12 +28,7 @@ import type {
     ThemeModeSetting,
 } from "../../../theme/themeTypes";
 import type { AppMenuItemSpec } from "../../../ui";
-import {
-    PANEL_APPEARANCE,
-    PANEL_HOST_LINK,
-    PANEL_MIDI_EDITOR,
-    PANEL_PARAM_EDITOR,
-} from "../../dock/registerBuiltinPanels";
+import { PANEL_APPEARANCE, PANEL_HOST_LINK } from "../../dock/registerBuiltinPanels";
 import { TIME_UNITS, TIME_UNIT_CHOICES } from "../timeline/timeFormat";
 import type { MenuBuildContext } from "./menuContext";
 import { timeUnitLabelKey, withCheck } from "./menuModel";
@@ -52,14 +47,16 @@ export interface ThemeMenuState {
 export interface ViewMenuInputs {
     /** Dock "Windows" / "Layout" submenus (`useDockLayoutMenuItems`). */
     dockLayoutItems: AppMenuItemSpec[];
+    /** 打开应用级命令带（菜单是键盘之外的发现入口）。 */
+    onOpenCommandPalette: () => void;
     theme: ThemeMenuState;
 }
 
 export function buildViewMenu(
     ctx: MenuBuildContext,
-    { dockLayoutItems, theme }: ViewMenuInputs,
+    { dockLayoutItems, onOpenCommandPalette, theme }: ViewMenuInputs,
 ): AppMenuItemSpec[] {
-    const { t, tf, s, dispatch, openDialog } = ctx;
+    const { t, tf, s, dispatch, openDialog, shortcut } = ctx;
     /** Toggle a persisted display flag. */
     const toggleAndPersist = (toggle: () => { type: string }) => () => {
         dispatch(toggle());
@@ -70,22 +67,20 @@ export function buildViewMenu(
         // 操作收进「布局」二级菜单 —— 两个子菜单的停靠订阅都在 DockLayoutMenu 模块内部。
         ...dockLayoutItems,
         /*
-         * 两个编辑器**成对出现**，而且挨着（S-13）。
-         *
-         * 【为什么参数编辑器此前没有菜单入口】它靠默认布局"反正已经开着"——
-         * 用户一旦把那个标签关掉，就只能从「布局」里找。而 MIDI 编辑器有直达项，
-         * 于是同一类窗口里"一个有名字、一个没有"。
+         * 「命令带」紧跟在「布局」之后。它此前排在菜单最顶上、还带一条分隔线，
+         * 于是「视图」菜单一展开先是孤立的一条分隔线（用户反馈的"顶上多了个
+         * 分隔符"）。移到「布局」下方后自然归入这一组，也不再需要前导分隔线。
          */
         {
-            key: "view-param-editor",
-            label: t("menu_view_param_editor"),
-            onSelect: () => openPanelById(dispatch, store.getState, PANEL_PARAM_EDITOR),
+            key: "view-command-palette",
+            label: t("command_palette_title"),
+            shortcut: shortcut("commandPalette.open"),
+            onSelect: onOpenCommandPalette,
         },
-        {
-            key: "view-midi-editor",
-            label: t("menu_view_midi_editor"),
-            onSelect: () => openPanelById(dispatch, store.getState, PANEL_MIDI_EDITOR),
-        },
+        /*
+         * 「参数编辑器」「MIDI 编辑器」不在这里：它们已经出现在「窗口」二级菜单
+         * （停靠面板显隐的唯一清单）。一级菜单里再放一份直达入口是冗余的。
+         */
         {
             key: "view-tempo-map",
             label: withCheck(s.tempoMapVisible, tf("menu_view_tempo_map")),

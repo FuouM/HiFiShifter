@@ -329,43 +329,71 @@ fn modifier_key(key: VIRTUAL_KEY) -> VirtualKey {
 /// A scope that lends the keyboard to the host (RAII: always returned on drop).
 struct FocusLoan {
     editor: HWND,
-    attached: Option<u32>,
+    /// The window that really had the focus (usually a WebView2 child), not the outer editor.
+    saved: HWND,
+}
+
+/// Focuses `target` and verifies it. For another thread's window the input queues are attached only
+/// around the call and the check: after detaching, `GetFocus` answers for this thread's queue.
+unsafe fn set_focus_verified(target: HWND) -> bool {
+    let current = GetCurrentThreadId();
+    let target_thread = GetWindowThreadProcessId(target, None);
+    if target_thread == 0 {
+        return false;
+    }
+    let attached =
+        target_thread != current && AttachThreadInput(current, target_thread, true).as_bool();
+    let landed = {
+        let _ = SetFocus(Some(target));
+        let focused = GetFocus();
+        !focused.0.is_null() && (focused == target || IsChild(target, focused).as_bool())
+    };
+    if attached {
+        let _ = AttachThreadInput(current, target_thread, false);
+    }
+    landed
 }
 
 impl FocusLoan {
     fn take(editor: HWND, target: HWND) -> Option<Self> {
         // SAFETY: Win32 focus/thread queries and calls; handles come from this process's tree.
         unsafe {
-            let current = GetCurrentThreadId();
-            let target_thread = GetWindowThreadProcessId(target, None);
-            if target_thread == 0 {
+            let saved = GetFocus();
+            // Only a focus inside our own subtree can be lent: anything else could not be given
+            // back.
+            let own_focus = !saved.0.is_null()
+                && IsWindow(Some(saved)).as_bool()
+                && (saved == editor || IsChild(editor, saved).as_bool());
+            if !own_focus {
                 return None;
             }
-            let attached = (target_thread != current
-                && AttachThreadInput(current, target_thread, true).as_bool())
-            .then_some(target_thread);
-            let _ = SetFocus(Some(target));
-            let focused = GetFocus();
-            let landed =
-                !focused.0.is_null() && (focused == target || IsChild(target, focused).as_bool());
-            if !landed {
-                if let Some(thread) = attached {
-                    let _ = AttachThreadInput(current, thread, false);
-                }
+            if !set_focus_verified(target) {
                 return None;
             }
-            Some(Self { editor, attached })
+            Some(Self { editor, saved })
         }
     }
 }
 
 impl Drop for FocusLoan {
     fn drop(&mut self) {
-        // SAFETY: as in `take`; no remedy on failure (a click in the plugin restores focus).
+        // SAFETY: as in `take`. Give the focus back to the exact child window, so WebView2 keeps
+        // its DOM focus history. Only when that window is gone, fall back to the editor, whose
+        // `WM_SETFOCUS` restores the page focus.
         unsafe {
-            let _ = SetFocus(Some(self.editor));
-            if let Some(thread) = self.attached.take() {
-                let _ = AttachThreadInput(GetCurrentThreadId(), thread, false);
+            if set_focus_verified(self.saved) {
+                return;
+            }
+            log::warn!(
+                "[relay] focus restore failed: saved_hwnd={:#x} editor={:#x}; falling back to editor",
+                self.saved.0 as usize,
+                self.editor.0 as usize
+            );
+            if !set_focus_verified(self.editor) {
+                log::warn!(
+                    "[relay] focus restore failed again: editor={:#x} could not take focus",
+                    self.editor.0 as usize
+                );
             }
         }
     }

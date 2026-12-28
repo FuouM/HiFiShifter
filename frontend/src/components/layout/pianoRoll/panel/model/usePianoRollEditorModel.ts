@@ -8,6 +8,7 @@ import type { PianoRollCoreStateResult } from "./usePianoRollCoreState";
 import type { PianoRollViewportStateResult } from "./usePianoRollViewportState";
 import type { PianoRollCurveStateResult } from "./usePianoRollCurveState";
 import type { PianoRollInteractionStateResult } from "./usePianoRollInteractionState";
+import type { ParamBlockStateModelResult } from "./useParamBlockStateModel";
 import type { ParamBlockGestureModelResult } from "./useParamBlockGestureModel";
 
 export function usePianoRollEditorModel(
@@ -15,6 +16,7 @@ export function usePianoRollEditorModel(
     viewport: PianoRollViewportStateResult,
     curves: PianoRollCurveStateResult,
     interaction: PianoRollInteractionStateResult,
+    blockState: ParamBlockStateModelResult,
     blockGestures: ParamBlockGestureModelResult,
 ) {
     const {
@@ -30,6 +32,7 @@ export function usePianoRollEditorModel(
         editParamAxisUnit,
         effectiveProjectScale,
         formatParamValuePreview,
+        paramBlockToolActive,
         paramValuePreview,
         resolvedVibratoPresets,
         s,
@@ -70,7 +73,13 @@ export function usePianoRollEditorModel(
         interactions,
         onScrollerScroll,
     } = interaction;
-    const { onCanvasDoubleClick, onCanvasPointerMoveForBlocks } = blockGestures;
+    const { paramBlocksLayerVisible } = blockState;
+    const {
+        onCanvasDoubleClick,
+        onCanvasPointerMoveForBlocks,
+        paramBlockSeamA11yItems,
+        setParamBlockSeamHalfWidth,
+    } = blockGestures;
 
     // 标尺刻度 / 时间格式 / 复制播放头时间整块在 `useTimelineDisplayControls` 里
     // （见该文件头）。它们只依赖会话切片与刻度轴。
@@ -160,6 +169,10 @@ export function usePianoRollEditorModel(
             onScrollerScroll,
             onCanvasDoubleClick,
             onCanvasPointerMoveForBlocks,
+            paramBlockSeamA11yItems,
+            paramBlockToolActive,
+            paramBlocksLayerVisible,
+            setParamBlockSeamHalfWidth,
             orderedProcessorParams,
             paddedContentWidth,
             paramValuePreview,
@@ -217,6 +230,10 @@ export function usePianoRollEditorModel(
             handleTempoMapCommit,
             onCanvasDoubleClick,
             onCanvasPointerMoveForBlocks,
+            paramBlockSeamA11yItems,
+            paramBlockToolActive,
+            paramBlocksLayerVisible,
+            setParamBlockSeamHalfWidth,
             onScrollerScroll,
             orderedProcessorParams,
             paddedContentWidth,

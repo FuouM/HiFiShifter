@@ -167,18 +167,17 @@ must not change the realtime stream's reading. The writer is the thread solving 
 (the audio thread) and the reader is the output arbitration of the same block: reads and
 writes happen inside one block, so there is no cross-block stale window.
 
-### `anchor_score` (content probe readings)
+### `alignment_candidate_*` (the alignment tracker)
 
-The latest content-probe reading of this feed stream (f32 bit pattern): the main candidate
-correlation. Why in the geometry: the `feed begin` line reports `probe=0.997/0.121@720000`,
-which only matters when `anchor_source == Content`. The three have the same lifetime:
-computed once on the first block, read across blocks, cleared by `feed end`.
+The atomic form of `alignment_tracker::AlignmentTracker`. It has the lifetime of the feed stream: loaded
+and stored by the audio thread on every undecided block, cleared by `feed end` and by
+`reset_transport_session`. The tracker itself stays a pure value.
 
-### `anchor_probe_logged`
+### `alignment_*` readings
 
-A bitmap because one probe may give `silent` several times before settling, while each feed
-stream should leave only one `silent` line and one final verdict line. Bucketing by verdict
-neither spams repeats nor swallows "why it was not decided by content".
+Counters for the capture diagnostics: how many blocks were looked up, how many had candidates, how many
+were ambiguous. They separate "the index was not ready" from "the material repeats" and "the content is
+not on the tape", which all look like `anchor=none` otherwise.
 
 ### `continuous_anchor` / `music_anchor`
 

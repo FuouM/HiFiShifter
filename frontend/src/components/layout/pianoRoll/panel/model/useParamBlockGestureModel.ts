@@ -2,7 +2,7 @@
  * Param-block gesture section of the piano-roll model: pointer-down handler,
  * block edit ops, double-click/hover handlers, render spec and block drawing.
  */
-import React, { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { paramBlockLogicalFrameRanges, paramBlockRestoreRanges } from "../../paramBlockSelection";
 import { useParamBlockDragHandoff } from "../../useParamBlockDragHandoff";
 import { useLatestRefValue } from "../../useLatestRef";
@@ -33,6 +33,7 @@ import {
     type ParamBlockMenuOp,
     type ParamBlockOpHandlers,
 } from "../paramBlockEditOps";
+import type { ParamBlockSeamA11yItem } from "../../a11y/ParamBlockSeamA11y";
 import type { PianoRollCoreStateResult } from "./usePianoRollCoreState";
 import type { PianoRollViewportStateResult } from "./usePianoRollViewportState";
 import type { PianoRollCurveStateResult } from "./usePianoRollCurveState";
@@ -60,6 +61,7 @@ export function useParamBlockGestureModel(
         s,
         store,
         tf,
+        tVars,
     } = core;
     const {
         kernelDataRef,
@@ -95,7 +97,7 @@ export function useParamBlockGestureModel(
         deleteSelectedParamBlocksRef,
         groupSelectedParamBlocksRef,
         hoveredParamBlockIdRef,
-        hoveredTransitionLeftIdRef,
+        hoveredSeamKeyRef,
         interactions,
         invalidateParamBlockSpec,
         latestParamBlockSpecRef,
@@ -232,6 +234,7 @@ export function useParamBlockGestureModel(
         store,
         suppressBlockDoubleClickUntilRef,
         tf,
+        tVars,
         valueToY,
         yToValue,
     });
@@ -405,7 +408,7 @@ export function useParamBlockGestureModel(
                     paramBlocksWithValues,
                     hostRef,
                     hoveredParamBlockIdRef,
-                    hoveredTransitionLeftIdRef,
+                    hoveredSeamKeyRef,
                     isCreateGesture: () => paramBlockResizeRef.current?.blockId === "__create__",
                     getDefaultCanvasCursor: interactions.getDefaultCanvasCursor,
                     setCanvasCursor,
@@ -416,7 +419,7 @@ export function useParamBlockGestureModel(
         [
             hostRef,
             hoveredParamBlockIdRef,
-            hoveredTransitionLeftIdRef,
+            hoveredSeamKeyRef,
             interactions.getDefaultCanvasCursor,
             invalidate,
             paramBlockHitSlopPx,
@@ -485,6 +488,62 @@ export function useParamBlockGestureModel(
         curveOwned: paramBlockViewRef.current !== null,
         buildDragSnapshotSpec: paramBlockSpecForDragSnapshot,
     });
+    const paramBlockSeamA11yItems = useMemo<ParamBlockSeamA11yItem[]>(() => {
+        if (paramBlockSpec === null) return [];
+        const fp = Math.max(
+            1,
+            paramView?.framePeriodMs ?? paramBlockStateRef.current.framePeriodMs,
+        );
+        const blockById = new Map(paramBlockSpec.blocks.map((block) => [block.id, block]));
+        const framesOf = (block: (typeof paramBlockSpec.blocks)[number] | undefined): number =>
+            block === undefined
+                ? 1
+                : Math.max(1, Math.round(((block.endSec - block.startSec) * 1000) / fp));
+        return paramBlockSpec.seams.map((seam) => {
+            const left = blockById.get(seam.leftId);
+            const right = blockById.get(seam.rightId);
+            return {
+                key: seam.key,
+                leftId: seam.leftId,
+                rightId: seam.rightId,
+                leftLabel: left?.label ?? seam.leftId,
+                rightLabel: right?.label ?? seam.rightId,
+                halfWidthSec: seam.halfWidthSec,
+                leftFrames: framesOf(left),
+                rightFrames: framesOf(right),
+                framePeriodMs: fp,
+            };
+        });
+    }, [paramBlockSpec, paramBlockStateRef, paramView?.framePeriodMs]);
+
+    const setParamBlockSeamHalfWidth = useCallback(
+        (item: ParamBlockSeamA11yItem, frames: number) => {
+            const left = paramBlocksWithValues.find((block) => block.id === item.leftId);
+            const right = paramBlocksWithValues.find((block) => block.id === item.rightId);
+            if (left === undefined || right === undefined) return;
+            const fp = Math.max(1, item.framePeriodMs);
+            const maxFrames = Math.max(
+                1,
+                Math.floor(Math.min(item.leftFrames, item.rightFrames) / 2),
+            );
+            const nextFrames = Math.max(0, Math.min(maxFrames, Math.round(frames)));
+            const currentFrames = Math.max(0, Math.round((item.halfWidthSec * 1000) / fp));
+            if (nextFrames === currentFrames) return;
+            const widthSec = (nextFrames * fp) / 1000;
+            if (editParam === "pitch") {
+                void persistPitchTransitionCurve(
+                    left,
+                    right,
+                    widthSec,
+                    nextFrames === 0 ? { restoreOriginal: true } : undefined,
+                );
+            } else {
+                void persistBlockTransition(left, right, widthSec);
+            }
+        },
+        [editParam, paramBlocksWithValues, persistBlockTransition, persistPitchTransitionCurve],
+    );
+
     /*
      * 视觉事务收尾：**唯一**判据是「这次提交产生的权威已经可见」。
      *
@@ -675,22 +734,20 @@ export function useParamBlockGestureModel(
     const drawParamBlocks = useCallback(
         (spec: PianoRollParamBlockSpec | null) => {
             const hoveredBlockId = hoveredParamBlockIdRef.current;
-            const hoveredTransitionId = hoveredTransitionLeftIdRef.current;
+            const hoveredSeamKey = hoveredSeamKeyRef.current;
             kernelDataRef.current.paramBlocks =
                 spec === null
                     ? spec
                     : {
                           ...spec,
                           curveOwned: paramBlockViewRef.current !== null,
+                          hoveredSeamKey,
                           blocks:
-                              hoveredBlockId === null && hoveredTransitionId === null
+                              hoveredBlockId === null
                                   ? spec.blocks
                                   : spec.blocks.map((block) => ({
                                         ...block,
                                         hovered: block.id === hoveredBlockId,
-                                        transitionHovered:
-                                            hoveredTransitionId !== null &&
-                                            block.id === hoveredTransitionId,
                                     })),
                       };
             /*
@@ -720,7 +777,7 @@ export function useParamBlockGestureModel(
         [
             editParam,
             hoveredParamBlockIdRef,
-            hoveredTransitionLeftIdRef,
+            hoveredSeamKeyRef,
             invalidate,
             kernelDataRef,
             liveEditOverrideRef,
@@ -757,6 +814,18 @@ export function useParamBlockGestureModel(
     useLayoutEffect(() => {
         hostRef.current?.invalidate();
     }, [hostRef, paramBlockToolActive, paramBlocksLayerVisible]);
+    useEffect(() => {
+        if (paramBlockToolActive && paramBlocksLayerVisible) return;
+        hoveredParamBlockIdRef.current = null;
+        hoveredSeamKeyRef.current = null;
+        hostRef.current?.setHoveredSeamKey?.(null);
+    }, [
+        hostRef,
+        hoveredParamBlockIdRef,
+        hoveredSeamKeyRef,
+        paramBlockToolActive,
+        paramBlocksLayerVisible,
+    ]);
     useLayoutEffect(() => {
         // 类型/参数切换时，参数窗口要等下一次取数才回来。块高依赖这窗口；
         // 先清掉，避免上一参数的块轮廓停在新标尺上。
@@ -769,7 +838,9 @@ export function useParamBlockGestureModel(
         canSplitParamBlockAtPlayhead,
         onCanvasDoubleClick,
         onCanvasPointerMoveForBlocks,
+        paramBlockSeamA11yItems,
         runParamBlockOp,
+        setParamBlockSeamHalfWidth,
     };
 }
 

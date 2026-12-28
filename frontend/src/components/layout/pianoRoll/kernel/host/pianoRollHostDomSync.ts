@@ -12,7 +12,8 @@ import {
     rulerLayerTranslatePx,
 } from "../../../renderKernel/timelineAxis";
 import { invokeGridRedrawHandler } from "../../../timeline/gridRedrawBridge";
-import { captureBandGeometry } from "../scene/captureBandGeometry";
+import { syncCaptureBandElements } from "../../../../../features/capture/captureBandDom";
+import { gateCaptureBands } from "../../../../../features/capture/captureRange";
 import { scrollbarGeometries } from "./pianoRollHostScrollbars";
 import { horizontalOffsetPx, shouldWrite, type PianoRollHostContext } from "./pianoRollHostState";
 
@@ -59,59 +60,12 @@ export function updateScrollbars(ctx: PianoRollHostContext, view: TimelineViewpo
     }
 }
 
-/**
- * 把捕获带写进容器：**逐段**一个 div，池化复用。
- *
- * 【为什么要池化而不是每帧重建】这条路径在**每一帧提交**里都会跑（录制推进时带子
- * 必须跟着走）。每帧 `innerHTML = ""` + 重建会让 DOM 抖动、也让浏览器反复分配。
- * 池子只在段数变化时增删，稳定时只写 transform / width。
- *
- * 【为什么只写 transform】宽度与位移分开写（transform + width）与播放头线同一约定：
- * 位移走合成层，不触发重排。
- */
-function syncCaptureBands(
-    ctx: PianoRollHostContext,
-    container: HTMLElement,
-    bands: readonly { readonly startSec: number; readonly endSec: number }[] | null,
-    view: TimelineViewportState,
-    drawingScrollLeft: number,
-): void {
-    const viewportWidthPx = ctx.state.viewportWidthPx;
-    const rects =
-        bands === null || viewportWidthPx <= 0
-            ? []
-            : bands
-                  .map((band) =>
-                      captureBandGeometry({
-                          startSec: band.startSec,
-                          endSec: band.endSec,
-                          pxPerSec: view.pxPerSec,
-                          scrollLeftPx: drawingScrollLeft,
-                          viewportWidthPx,
-                          dpr: readDevicePixelRatio(),
-                      }),
-                  )
-                  .filter((rect) => rect.visible);
-    const children = container.children;
-    while (children.length < rects.length) {
-        const band = document.createElement("div");
-        band.setAttribute("data-capture-band", "");
-        band.style.cssText =
-            "position:absolute;left:0;bottom:0;height:4px;background:var(--qt-danger-border);opacity:0.55;pointer-events:none;will-change:transform;";
-        container.appendChild(band);
-    }
-    while (children.length > rects.length) {
-        children[children.length - 1].remove();
-    }
-    for (let index = 0; index < rects.length; index += 1) {
-        const element = children[index] as HTMLElement;
-        const rect = rects[index];
-        const transform = "translateX(" + rect.left + "px)";
-        if (element.style.transform !== transform) element.style.transform = transform;
-        const width = rect.width + "px";
-        if (element.style.width !== width) element.style.width = width;
-    }
-}
+/** 参数编辑器标尺里一段捕获带的外观（几何由共享写入器给出）。 */
+const CAPTURE_BAND_STYLE = {
+    attribute: "data-capture-band",
+    baseStyle:
+        "position:absolute;left:0;bottom:0;height:4px;background:var(--qt-danger-border);opacity:0.55;pointer-events:none;will-change:transform;",
+};
 
 /**
  * 把视口写到需要跟随的 DOM（标尺内容层 / 背景网格）。
@@ -160,12 +114,18 @@ export function syncDom(ctx: PianoRollHostContext, view: TimelineViewportState):
     // 的播放帧），所以录制推进时带子也会跟着走，不需要额外的失效入口。
     const captureBands = sync?.captureBands?.() ?? null;
     if (captureBands !== null) {
-        syncCaptureBands(
-            ctx,
+        // 几何与池化同时间轴共用一份实现；闸门保证视觉时钟纠偏时右缘不回退。
+        const bands = ctx.data().overlay?.captureBands ?? null;
+        syncCaptureBandElements(
             captureBands,
-            ctx.data().overlay?.captureBands ?? null,
-            view,
-            drawingScrollLeft,
+            gateCaptureBands(s.captureBandGate, bands)?.bands ?? null,
+            {
+                pxPerSec: view.pxPerSec,
+                scrollLeftPx: drawingScrollLeft,
+                viewportWidthPx: s.viewportWidthPx,
+                dpr: readDevicePixelRatio(),
+            },
+            CAPTURE_BAND_STYLE,
         );
     }
 

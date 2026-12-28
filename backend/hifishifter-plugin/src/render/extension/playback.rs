@@ -5,9 +5,19 @@
 use super::host_clock::{ClockDomain, ClockInput};
 use super::timebase::TimebaseKind;
 use super::*;
+use hifishifter_capture::alignment_tracker::AlignmentTracker;
 use hifishifter_capture::recorder::InputBlock;
 use hifishifter_capture::store::CaptureBlockOutcome;
 use hifishifter_capture::transport::{FeedKind, SessionInput, SessionPhase, TransportSession};
+
+/// What a feed stream's position comes from.
+#[derive(Clone, Copy, Debug)]
+enum ResolvedAnchor {
+    /// The content index: valid for as long as the segment table covers the frame.
+    Origin(hifishifter_capture::project_map::AnchorOrigin),
+    /// A forced position rule: one segment, up to its end.
+    Positional(hifishifter_capture::project_map::FeedAnchor),
+}
 impl ExtensionOwner {
     /// Takes the "re-synthesize once" intent (non-audio thread; see [`Self::render_wanted`]).
     pub(crate) fn take_render_wanted(&self) -> bool {
@@ -125,8 +135,8 @@ impl ExtensionOwner {
         )
     }
 
-    /// Same as [`Self::note_stream_block_at`], but also hands over this block's samples. A
-    /// separate entry because `probe` (content location input) has only one production path
+    /// Same as [`Self::note_stream_block_at`], but also hands over this block's samples. A separate
+    /// entry because `probe` (content index input) has only one production path
     /// (`capture_observe_block`); a required parameter would force `None` at five test call sites.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn note_stream_block_at_probed(
@@ -137,7 +147,7 @@ impl ExtensionOwner {
         playing_rising: bool,
         recording_rising: bool,
         effective_position: Option<i64>,
-        probe: Option<hifishifter_capture::anchor_probe::ProbeBlock<'_>>,
+        probe: Option<hifishifter_capture::tape_index::ProbeBlock<'_>>,
     ) -> StreamBlock {
         let context = context.into();
         let rate = if context.sample_rate.is_finite() && context.sample_rate > 0.0 {
@@ -266,9 +276,9 @@ impl ExtensionOwner {
         }
     }
 
-    /// Same as [`Self::note_stream_geometry_probed`] without samples. Test builds only: a
-    /// non-test `None` variant would let callers forget the samples, making content location
-    /// silently never run (same shape as "ran but found nothing").
+    /// Same as [`Self::note_stream_geometry_probed`] without samples. Test builds only: a non-test
+    /// `None` variant would let callers forget the samples, and the content index would silently
+    /// never run (looks like "ran but found nothing").
     #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn note_stream_geometry(
@@ -320,7 +330,7 @@ impl ExtensionOwner {
         playing_rising: bool,
         recording_rising: bool,
         playing: bool,
-        probe: Option<hifishifter_capture::anchor_probe::ProbeBlock<'_>>,
+        probe: Option<hifishifter_capture::tape_index::ProbeBlock<'_>>,
     ) -> StreamBlock {
         let geometry = &self.streams[stream.index()];
         geometry.blocks.fetch_add(1, Ordering::Relaxed);
@@ -819,9 +829,9 @@ impl ExtensionOwner {
         let mut anchor_absence = AnchorAbsence::None;
         if feed_local {
             let tape_position = i64::try_from(decision.tape_frames_before).unwrap_or(i64::MAX);
-            // `frames_before` is this block's feed-domain start: the `ProbeBlock` from
-            // `capture_observe_block` knows samples only, and this is the `TapeCursor` count before this block.
-            let probe = probe.map(|probe| hifishifter_capture::anchor_probe::ProbeBlock {
+            // The caller's `ProbeBlock` has only the samples; this block's start in the feed domain
+            // is known here (the `TapeCursor` count before the block).
+            let probe = probe.map(|probe| hifishifter_capture::tape_index::ProbeBlock {
                 frames_before: tape_position,
                 ..probe
             });
@@ -980,9 +990,7 @@ impl ExtensionOwner {
                         frames: frames as u64,
                         project_position,
                         anchor_source: geometry.anchor_source.load(Ordering::Acquire),
-                        score_bits: geometry.anchor_score.load(Ordering::Acquire),
-                        second_bits: geometry.anchor_second.load(Ordering::Acquire),
-                        probe_offset: geometry.anchor_probe_offset.load(Ordering::Acquire),
+                        index_ready: geometry.alignment_index_ready.load(Ordering::Acquire),
                         first_raw: session.tape.first_raw,
                     });
                 } else {
@@ -994,18 +1002,9 @@ impl ExtensionOwner {
                         last_raw: raw_start,
                         passes: geometry.pass.load(Ordering::Acquire),
                     });
-                    // Feed stream ended: its anchor is voided, else the next stream would read a zero
-                    // point of the previous stream before its first block.
-                    geometry.anchor_source.store(0, Ordering::Release);
-                    geometry.anchor_feed_end.store(0, Ordering::Release);
-                    geometry
-                        .anchor_first_raw
-                        .store(NO_POSITION, Ordering::Release);
-                    // Probe readouts are voided too: they describe the previous feed stream.
-                    geometry.anchor_score.store(0, Ordering::Release);
-                    geometry.anchor_second.store(0, Ordering::Release);
-                    geometry.anchor_probe_offset.store(0, Ordering::Release);
-                    geometry.anchor_probe_logged.store(0, Ordering::Release);
+                    // Feed stream ended: its anchor and alignment readings are voided with it, else the
+                    // next stream would start from the previous stream's zero point.
+                    clear_alignment_feed_state(geometry);
                 }
             } else if decision.feed == FeedKind::Pinned {
                 geometry.feed_blocks.fetch_add(1, Ordering::Relaxed);
@@ -1013,6 +1012,12 @@ impl ExtensionOwner {
                     .feed_frames
                     .fetch_add(frames as u64, Ordering::Relaxed);
             }
+        }
+
+        // Candidates belong to the feed stream that made them. A candidate phase can end without a
+        // `feed end`, which would keep them until the next playback start.
+        if !feed_local && geometry.alignment_candidate_count.load(Ordering::Acquire) > 0 {
+            clear_alignment_tracker(geometry);
         }
 
         // -- UI playhead correction (`playhead_offset`) --
@@ -1246,13 +1251,9 @@ impl ExtensionOwner {
                 .feed_first_raw
                 .store(NO_POSITION, Ordering::Release);
             geometry.feed_promoted.store(false, Ordering::Release);
-            // The anchor belongs to this feed stream: after the boundary keep none, else the next first block reads by the old zero point.
-            geometry.anchor_source.store(0, Ordering::Release);
-            geometry.anchor_feed_end.store(0, Ordering::Release);
-            geometry.anchor_revision.store(0, Ordering::Release);
-            geometry
-                .anchor_first_raw
-                .store(NO_POSITION, Ordering::Release);
+            // Anchor and alignment state belong to this feed stream: void beyond the session
+            // boundary.
+            clear_alignment_feed_state(geometry);
             geometry
                 .timebase_kind
                 .store(TimebaseKind::Unknown.code(), Ordering::Release);
@@ -1310,14 +1311,15 @@ impl ExtensionOwner {
         self.project_position_for_stream_probed(stream, tape_frame, first_raw, hint, None)
     }
 
-    /// Same as [`Self::project_position_for_stream`], but hands this block's samples to the content probe.
+    /// Same as [`Self::project_position_for_stream`], but hands this block's samples to the content
+    /// index.
     pub(super) fn project_position_for_stream_probed(
         &self,
         stream: ProcessStream,
         tape_frame: i64,
         first_raw: i64,
         hint: i64,
-        probe: Option<hifishifter_capture::anchor_probe::ProbeBlock<'_>>,
+        probe: Option<hifishifter_capture::tape_index::ProbeBlock<'_>>,
     ) -> i64 {
         use hifishifter_capture::transport::{capture_map_mode, CaptureMapMode};
         let geometry = &self.streams[stream.index()];
@@ -1326,7 +1328,13 @@ impl ExtensionOwner {
         let (position, absence) = match capture_map_mode() {
             CaptureMapMode::Clip => {
                 let (anchor, absence) = self.feed_anchor(stream, first_raw, hint, probe);
-                match anchor.and_then(|anchor| anchor.project(tape_frame)) {
+                let position = anchor.and_then(|anchor| match anchor {
+                    ResolvedAnchor::Origin(origin) => {
+                        self.capture().project_frame_for_origin(&origin, tape_frame)
+                    }
+                    ResolvedAnchor::Positional(anchor) => anchor.project(tape_frame),
+                });
+                match position {
                     Some(position) => (position, AnchorAbsence::None),
                     // Anchor present but the fed frames passed this segment's end: a prefetch block after the tail.
                     None if absence == AnchorAbsence::None => (NO_POSITION, AnchorAbsence::PastEnd),
@@ -1348,141 +1356,349 @@ impl ExtensionOwner {
         position
     }
 
-    /// Anchor of this feed stream: chosen once at the first block, afterwards atomics only. It
-    /// must be constant for the whole stream: recomputing mid-way would make the position jitter
-    /// with host readings ("every block jumps"). The first block's `hint` is the only trustworthy
-    /// reading, since the host pins the position afterwards. Re-chosen when the feed stream changes
-    /// (`first_raw` changed) or the map was republished (projection rebuilt); both are atomic
-    /// comparisons, no locks.
+    /// Anchor of this feed stream: it locks when the tape index leaves exactly one candidate and is
+    /// constant for the whole stream (recomputing would make the position jitter with host
+    /// readings). After locking, every block is still checked against the tape; a contradiction
+    /// voids the anchor and the search starts again. Also chosen again when the feed stream
+    /// (`first_raw`) or the published map changes.
     fn feed_anchor(
         &self,
         stream: ProcessStream,
         first_raw: i64,
         hint: i64,
-        probe: Option<hifishifter_capture::anchor_probe::ProbeBlock<'_>>,
-    ) -> (
-        Option<hifishifter_capture::project_map::FeedAnchor>,
-        AnchorAbsence,
-    ) {
-        use hifishifter_capture::anchor_probe::{ProbeOutcome, ProbeReason};
-        use hifishifter_capture::project_map::{AnchorSource, FeedAnchor};
+        probe: Option<hifishifter_capture::tape_index::ProbeBlock<'_>>,
+    ) -> (Option<ResolvedAnchor>, AnchorAbsence) {
+        use hifishifter_capture::alignment_tracker::{
+            AlignmentAction, AlignmentContinuation, ALIGNMENT_MIN_NCC, MAX_ALIGNMENT_CANDIDATES,
+        };
+        use hifishifter_capture::project_map::{AnchorOrigin, AnchorSource, FeedAnchor};
         let capture = self.capture();
         let revision = capture.project_map_revision();
         let geometry = &self.streams[stream.index()];
-        let cached = AnchorSource::from_code(geometry.anchor_source.load(Ordering::Acquire));
-        if let Some(source) = cached {
+        let cached_source = AnchorSource::from_code(geometry.anchor_source.load(Ordering::Acquire));
+        if let Some(source) = cached_source {
             if geometry.anchor_revision.load(Ordering::Acquire) == revision
                 && geometry.anchor_first_raw.load(Ordering::Acquire) == first_raw
             {
-                // Never re-anchor after finalizing: changing the anchor mid-way cuts the product in two.
-                return (
-                    Some(FeedAnchor {
+                if source == AnchorSource::Content {
+                    let zero = geometry.anchor_project_zero.load(Ordering::Acquire);
+                    if let Some(block) = probe {
+                        if let Some(ncc) = capture.alignment_continuation(&block, zero) {
+                            if ncc < ALIGNMENT_MIN_NCC {
+                                geometry
+                                    .alignment_contradictions
+                                    .fetch_add(1, Ordering::Relaxed);
+                                self.note_rt_event(RtLogEvent::AlignmentContradiction {
+                                    stream: stream.index() as i32,
+                                    zero,
+                                    frames_before: block.frames_before,
+                                    ncc_bits: ncc.to_bits(),
+                                });
+                                geometry.anchor_source.store(0, Ordering::Release);
+                                geometry.anchor_feed_end.store(0, Ordering::Release);
+                                geometry.anchor_revision.store(0, Ordering::Release);
+                                geometry
+                                    .anchor_first_raw
+                                    .store(NO_POSITION, Ordering::Release);
+                                geometry
+                                    .alignment_locked_zero
+                                    .store(NO_POSITION, Ordering::Release);
+                            } else {
+                                let origin = AnchorOrigin {
+                                    project_zero: zero,
+                                    take: geometry.anchor_take.load(Ordering::Acquire),
+                                    source,
+                                };
+                                return (Some(ResolvedAnchor::Origin(origin)), AnchorAbsence::None);
+                            }
+                        } else {
+                            let origin = AnchorOrigin {
+                                project_zero: zero,
+                                take: geometry.anchor_take.load(Ordering::Acquire),
+                                source,
+                            };
+                            return (Some(ResolvedAnchor::Origin(origin)), AnchorAbsence::None);
+                        }
+                    } else {
+                        let origin = AnchorOrigin {
+                            project_zero: zero,
+                            take: geometry.anchor_take.load(Ordering::Acquire),
+                            source,
+                        };
+                        return (Some(ResolvedAnchor::Origin(origin)), AnchorAbsence::None);
+                    }
+                } else {
+                    let positional = FeedAnchor {
                         project_zero: geometry.anchor_project_zero.load(Ordering::Acquire),
                         feed_end: geometry.anchor_feed_end.load(Ordering::Acquire),
                         take: geometry.anchor_take.load(Ordering::Acquire),
                         source,
-                    }),
-                    AnchorAbsence::None,
-                );
-            }
-        }
-        let outcome = capture.feed_anchor_probed(
-            hint,
-            hifishifter_capture::transport::capture_anchor_mode(),
-            probe,
-        );
-        if let Some(verdict) = outcome.probe {
-            self.note_anchor_probe(stream, verdict, hint);
-            // Silent / too short does not spend this chance (see `ProbeReason::Silent`): a silent
-            // block outputs silence under any anchor, so neither anchor nor finalize; wait for the next
-            // block with signal. This block falls back to passthrough (it is silent anyway).
-            if let ProbeOutcome::Undecided(reason) = verdict.outcome {
-                if matches!(reason, ProbeReason::Silent | ProbeReason::Short) {
-                    return (None, AnchorAbsence::from_reason(reason));
+                    };
+                    return (
+                        Some(ResolvedAnchor::Positional(positional)),
+                        AnchorAbsence::None,
+                    );
                 }
             }
         }
-        let Some(anchor) = outcome.anchor else {
-            // Table empty / being written: no answer this round, retry next block (not finalized).
-            // The reason is carried out (see [`AnchorAbsence`]): a silent block and "table not here yet"
-            // are the same on output (passthrough) but different in the log.
-            return (
-                None,
-                match outcome.probe.map(|verdict| verdict.outcome) {
-                    Some(ProbeOutcome::Undecided(reason)) => AnchorAbsence::from_reason(reason),
-                    // Content located a position but the table lacks that segment: table and material are from different generations.
-                    Some(ProbeOutcome::Content) => AnchorAbsence::Unmapped,
-                    None => AnchorAbsence::Mapping,
-                },
-            );
+
+        let mut tracker = load_alignment_tracker(geometry);
+        let _ = tracker.expire(revision, first_raw);
+        let mut zeros = [0i64; MAX_ALIGNMENT_CANDIDATES];
+        let mut zero_count = 0usize;
+        for candidate in tracker.candidates().iter().flatten() {
+            zeros[zero_count] = candidate.zero;
+            zero_count += 1;
+        }
+        let outcome = capture.feed_anchor_alignment_probe(
+            hint,
+            hifishifter_capture::transport::capture_anchor_mode(),
+            probe,
+            hifishifter_capture::project_map::AnchorPositionDomain::Pinned,
+            &zeros[..zero_count],
+        );
+        if outcome.position_anchor_suppressed {
+            geometry
+                .anchor_position_suppressed
+                .fetch_add(1, Ordering::Relaxed);
+        }
+        geometry
+            .alignment_index_ready
+            .store(outcome.index_ready, Ordering::Release);
+        if let Some(block) = probe {
+            geometry
+                .alignment_lookup_blocks
+                .fetch_add(1, Ordering::Relaxed);
+            let set = outcome.block_candidates;
+            geometry
+                .alignment_window_hits
+                .fetch_add(set.window_hits(), Ordering::Relaxed);
+            let observed = if set.overflowed() {
+                MAX_ALIGNMENT_CANDIDATES as u64 + 1
+            } else {
+                set.candidate_count() as u64
+            };
+            geometry
+                .alignment_max_candidates
+                .fetch_max(observed, Ordering::Relaxed);
+            if !set.is_empty() || set.overflowed() {
+                geometry
+                    .alignment_candidate_blocks
+                    .fetch_add(1, Ordering::Relaxed);
+                geometry
+                    .alignment_evidence_frames
+                    .fetch_add(block.frames() as u64, Ordering::Relaxed);
+            }
+            if set.is_ambiguous() {
+                let before = geometry
+                    .alignment_ambiguous_blocks
+                    .fetch_add(1, Ordering::Relaxed);
+                if before == 0 {
+                    self.note_rt_event(RtLogEvent::TapeAlignment {
+                        stream: stream.index() as i32,
+                        state: AlignmentLogState::Ambiguous,
+                        candidates: set.candidate_count() as u32,
+                        zeros: AlignmentZeros::default(),
+                        support_frames: 0,
+                        frames_before: block.frames_before,
+                    });
+                }
+            }
+        }
+        let mut continuations =
+            [AlignmentContinuation { zero: 0, ncc: None }; MAX_ALIGNMENT_CANDIDATES];
+        for index in 0..zero_count {
+            continuations[index] = AlignmentContinuation {
+                zero: zeros[index],
+                ncc: outcome.continuations[index],
+            };
+        }
+        let previous_state = tracker.state();
+        let action = match probe {
+            Some(block) => tracker.observe(
+                &outcome.block_candidates,
+                &continuations[..zero_count],
+                block.frames_before,
+                block.frames() as u32,
+                revision,
+                first_raw,
+            ),
+            None => AlignmentAction::None,
         };
-        geometry
-            .anchor_project_zero
-            .store(anchor.project_zero, Ordering::Release);
-        geometry
-            .anchor_feed_end
-            .store(anchor.feed_end, Ordering::Release);
-        geometry.anchor_take.store(anchor.take, Ordering::Release);
-        geometry.anchor_revision.store(revision, Ordering::Release);
-        geometry
-            .anchor_first_raw
-            .store(first_raw, Ordering::Release);
-        geometry
-            .anchor_source
-            .store(anchor.source.code(), Ordering::Release);
-        (Some(anchor), AnchorAbsence::None)
+        match action {
+            AlignmentAction::CandidateDropped { candidate, ncc } => {
+                geometry
+                    .alignment_contradictions
+                    .fetch_add(1, Ordering::Relaxed);
+                self.note_rt_event(RtLogEvent::AlignmentContradiction {
+                    stream: stream.index() as i32,
+                    zero: candidate.zero,
+                    frames_before: probe.map_or(0, |block| block.frames_before),
+                    ncc_bits: ncc.to_bits(),
+                });
+            }
+            AlignmentAction::Contradiction { candidate, ncc } => {
+                geometry
+                    .alignment_contradictions
+                    .fetch_add(1, Ordering::Relaxed);
+                self.note_rt_event(RtLogEvent::AlignmentContradiction {
+                    stream: stream.index() as i32,
+                    zero: candidate.zero,
+                    frames_before: probe.map_or(0, |block| block.frames_before),
+                    ncc_bits: ncc.to_bits(),
+                });
+            }
+            _ => {}
+        }
+        store_alignment_tracker(geometry, &tracker);
+        if let AlignmentAction::Locked {
+            candidate,
+            latency_frames,
+        } = action
+        {
+            geometry
+                .alignment_locked_zero
+                .store(candidate.zero, Ordering::Release);
+            geometry
+                .alignment_lock_latency_frames
+                .store(latency_frames, Ordering::Release);
+            self.log_alignment_state(
+                stream,
+                &tracker,
+                AlignmentLogState::Locked,
+                probe.map_or(0, |block| block.frames_before),
+                candidate.support_frames,
+            );
+            let ncc = probe
+                .and_then(|block| capture.alignment_continuation(&block, candidate.zero))
+                .unwrap_or(1.0);
+            self.note_rt_event(RtLogEvent::AnchorConfirm {
+                stream: stream.index() as i32,
+                zero: candidate.zero,
+                support_blocks: candidate.support_blocks,
+                support_frames: candidate.support_frames,
+                frames_before: probe.map_or(0, |block| block.frames_before),
+                frames: probe.map_or(0, |block| block.frames()) as u64,
+                ncc_bits: ncc.to_bits(),
+                first_before: candidate.first_before,
+            });
+            let origin = AnchorOrigin {
+                project_zero: candidate.zero,
+                take: candidate.take,
+                source: AnchorSource::Content,
+            };
+            return self.commit_feed_anchor(
+                stream,
+                ResolvedAnchor::Origin(origin),
+                revision,
+                first_raw,
+            );
+        }
+        let state = tracker.state();
+        if state != previous_state {
+            self.log_alignment_state(
+                stream,
+                &tracker,
+                state.into(),
+                probe.map_or(0, |block| block.frames_before),
+                tracker
+                    .candidates()
+                    .iter()
+                    .flatten()
+                    .map(|candidate| candidate.support_frames)
+                    .max()
+                    .unwrap_or(0),
+            );
+        }
+        if tracker.candidate_count() > 0 || tracker.overflowed() {
+            return (None, AnchorAbsence::Unconfirmed);
+        }
+        if let Some(anchor) = outcome.anchor {
+            return self.commit_feed_anchor(
+                stream,
+                ResolvedAnchor::Positional(anchor),
+                revision,
+                first_raw,
+            );
+        }
+        let absence = match probe {
+            None => AnchorAbsence::Mapping,
+            Some(block) => {
+                if block.frames() < hifishifter_capture::tape_index::TAPE_WINDOW {
+                    AnchorAbsence::Short
+                } else if block.rms() < hifishifter_capture::tape_index::WINDOW_MIN_RMS {
+                    AnchorAbsence::Silent
+                } else {
+                    AnchorAbsence::Unconfirmed
+                }
+            }
+        };
+        (None, absence)
     }
 
-    /// Records one content-probe readout and writes the log line that must appear once per feed
-    /// stream. Bucketed by verdict: a probe may report `silent` several times before finalizing
-    /// (a render starting before the segment), while each stream keeps one `silent` line and one
-    /// final verdict; the bitmap neither spams nor hides "why it was not judged by content".
-    fn note_anchor_probe(
+    fn log_alignment_state(
         &self,
         stream: ProcessStream,
-        verdict: hifishifter_capture::anchor_probe::ProbeVerdict,
-        hint: i64,
+        tracker: &AlignmentTracker,
+        state: AlignmentLogState,
+        frames_before: i64,
+        support_frames: u32,
     ) {
-        use hifishifter_capture::anchor_probe::{ProbeOutcome, ProbeReason};
-        let geometry = &self.streams[stream.index()];
-        geometry
-            .anchor_score
-            .store(verdict.score.to_bits(), Ordering::Release);
-        geometry
-            .anchor_second
-            .store(verdict.second.to_bits(), Ordering::Release);
-        geometry
-            .anchor_probe_offset
-            .store(verdict.offset, Ordering::Release);
-        let bit = match verdict.outcome {
-            ProbeOutcome::Content => 1_u32 << 5,
-            ProbeOutcome::Undecided(reason) => match reason {
-                ProbeReason::Silent => 1,
-                ProbeReason::Short => 1 << 1,
-                ProbeReason::NoMaterial => 1 << 2,
-                ProbeReason::Ambiguous => 1 << 3,
-                ProbeReason::Busy => 1 << 4,
-            },
-        };
-        if geometry.anchor_probe_logged.fetch_or(bit, Ordering::AcqRel) & bit != 0 {
-            return;
-        }
-        // This line must be written unconditionally: it is the only answer to "why not judged by
-        // content"; without it `anchor=playhead` could mean either "content says here" or "the probe never ran".
-        // Queued; the heartbeat formats it (`rt_events`).
-        self.note_rt_event(RtLogEvent::AnchorProbe {
+        self.note_rt_event(RtLogEvent::TapeAlignment {
             stream: stream.index() as i32,
-            frames: verdict.frames as u64,
-            undecided: match verdict.outcome {
-                ProbeOutcome::Content => None,
-                ProbeOutcome::Undecided(reason) => Some(reason),
-            },
-            offset: verdict.offset,
-            score_bits: verdict.score.to_bits(),
-            second_bits: verdict.second.to_bits(),
-            second_offset: verdict.second_offset,
-            hint,
+            state,
+            candidates: tracker
+                .candidate_count()
+                .max(usize::from(tracker.locked().is_some())) as u32,
+            zeros: AlignmentZeros::of(tracker),
+            support_frames,
+            frames_before,
         });
+    }
+
+    /// Stores a final anchor.
+    fn commit_feed_anchor(
+        &self,
+        stream: ProcessStream,
+        anchor: ResolvedAnchor,
+        revision: u64,
+        first_raw: i64,
+    ) -> (Option<ResolvedAnchor>, AnchorAbsence) {
+        let geometry = &self.streams[stream.index()];
+        match anchor {
+            ResolvedAnchor::Origin(origin) => {
+                geometry
+                    .anchor_project_zero
+                    .store(origin.project_zero, Ordering::Release);
+                geometry.anchor_feed_end.store(0, Ordering::Release);
+                geometry.anchor_take.store(origin.take, Ordering::Release);
+                geometry.anchor_revision.store(revision, Ordering::Release);
+                geometry
+                    .anchor_first_raw
+                    .store(first_raw, Ordering::Release);
+                geometry
+                    .anchor_source
+                    .store(origin.source.code(), Ordering::Release);
+            }
+            ResolvedAnchor::Positional(anchor) => {
+                geometry
+                    .anchor_project_zero
+                    .store(anchor.project_zero, Ordering::Release);
+                geometry
+                    .anchor_feed_end
+                    .store(anchor.feed_end, Ordering::Release);
+                geometry.anchor_take.store(anchor.take, Ordering::Release);
+                geometry.anchor_revision.store(revision, Ordering::Release);
+                geometry
+                    .anchor_first_raw
+                    .store(first_raw, Ordering::Release);
+                geometry
+                    .anchor_source
+                    .store(anchor.source.code(), Ordering::Release);
+            }
+        }
+        clear_alignment_tracker(geometry);
+        (Some(anchor), AnchorAbsence::None)
     }
 
     /// Whether the host really is advancing the project position (lock-free, no allocation,
@@ -1737,11 +1953,10 @@ impl ExtensionOwner {
             self.note_processing_block(stream, context, block.frames, processing)
         } else {
             self.capture().set_preview_active(false);
-            // This block's samples go to content location; only a pinned feed stream is worth
-            // comparing (see `CaptureStore::feed_anchor_probed`), and `feed_local` on the `playback`
-            // side decides that. An empty plane is silence (hosts give empty input planes in pre-roll);
-            // `&[]` makes the probe answer "too short / no signal", both meaning "do not finalize this round".
-            let probe = hifishifter_capture::anchor_probe::ProbeBlock {
+            // Samples for the content index; `playback` decides (`feed_local`) whether they are
+            // worth comparing. An empty plane is silence (normal in the pre-roll): the index finds
+            // nothing, so nothing is decided on this block.
+            let probe = hifishifter_capture::tape_index::ProbeBlock {
                 left: block.planes[0].unwrap_or(&[]),
                 right: block.planes[1].unwrap_or(&[]),
                 frames_before: 0,
@@ -2478,6 +2693,148 @@ pub(super) fn live_monitor_allowed(
     }
     let host_is_live = evidence.is_none_or(|evidence| evidence.playing || evidence.start_window);
     host_is_live && (pass_kind == CapturePassKind::Realtime || !pass_kind_enabled())
+}
+
+/// Clears the alignment candidates of a stream.
+fn clear_alignment_tracker(geometry: &StreamGeometry) {
+    geometry
+        .alignment_candidate_count
+        .store(0, Ordering::Release);
+    geometry
+        .alignment_candidate_overflow
+        .store(false, Ordering::Release);
+    geometry
+        .alignment_candidate_revision
+        .store(0, Ordering::Release);
+    geometry
+        .alignment_candidate_first_raw
+        .store(NO_POSITION, Ordering::Release);
+    for index in 0..hifishifter_capture::alignment_tracker::MAX_ALIGNMENT_CANDIDATES {
+        geometry.alignment_candidate_zero[index].store(0, Ordering::Release);
+        geometry.alignment_candidate_take[index].store(0, Ordering::Release);
+        geometry.alignment_candidate_support_blocks[index].store(0, Ordering::Release);
+        geometry.alignment_candidate_support_frames[index].store(0, Ordering::Release);
+        geometry.alignment_candidate_first_before[index].store(0, Ordering::Release);
+        geometry.alignment_candidate_last_end[index].store(0, Ordering::Release);
+    }
+}
+
+/// Clears the alignment readings of a stream (at feed end and on reset).
+fn clear_alignment_diagnostics(geometry: &StreamGeometry) {
+    geometry
+        .alignment_index_ready
+        .store(false, Ordering::Release);
+    geometry.alignment_lookup_blocks.store(0, Ordering::Release);
+    geometry.alignment_window_hits.store(0, Ordering::Release);
+    geometry
+        .alignment_candidate_blocks
+        .store(0, Ordering::Release);
+    geometry
+        .alignment_ambiguous_blocks
+        .store(0, Ordering::Release);
+    geometry
+        .alignment_max_candidates
+        .store(0, Ordering::Release);
+    geometry
+        .alignment_evidence_frames
+        .store(0, Ordering::Release);
+    geometry
+        .alignment_locked_zero
+        .store(NO_POSITION, Ordering::Release);
+    geometry
+        .alignment_lock_latency_frames
+        .store(0, Ordering::Release);
+    geometry
+        .alignment_contradictions
+        .store(0, Ordering::Release);
+    geometry
+        .anchor_position_suppressed
+        .store(0, Ordering::Release);
+}
+
+/// A feed stream ended: anchor, candidates and readings are void.
+fn clear_alignment_feed_state(geometry: &StreamGeometry) {
+    geometry.anchor_source.store(0, Ordering::Release);
+    geometry.anchor_feed_end.store(0, Ordering::Release);
+    geometry.anchor_revision.store(0, Ordering::Release);
+    geometry
+        .anchor_first_raw
+        .store(NO_POSITION, Ordering::Release);
+    geometry.anchor_project_zero.store(0, Ordering::Release);
+    geometry.anchor_take.store(0, Ordering::Release);
+    clear_alignment_tracker(geometry);
+    clear_alignment_diagnostics(geometry);
+}
+
+/// Reads the alignment tracker from the stream's atomics.
+fn load_alignment_tracker(
+    geometry: &StreamGeometry,
+) -> hifishifter_capture::alignment_tracker::AlignmentTracker {
+    use hifishifter_capture::alignment_tracker::{
+        AlignmentCandidate, AlignmentTracker, MAX_ALIGNMENT_CANDIDATES,
+    };
+    let count = (geometry.alignment_candidate_count.load(Ordering::Acquire) as usize)
+        .min(MAX_ALIGNMENT_CANDIDATES);
+    let mut candidates = [AlignmentCandidate::default(); MAX_ALIGNMENT_CANDIDATES];
+    for (index, candidate) in candidates.iter_mut().take(count).enumerate() {
+        *candidate = AlignmentCandidate {
+            zero: geometry.alignment_candidate_zero[index].load(Ordering::Acquire),
+            take: geometry.alignment_candidate_take[index].load(Ordering::Acquire),
+            support_blocks: geometry.alignment_candidate_support_blocks[index]
+                .load(Ordering::Acquire),
+            support_frames: geometry.alignment_candidate_support_frames[index]
+                .load(Ordering::Acquire),
+            first_before: geometry.alignment_candidate_first_before[index].load(Ordering::Acquire),
+            last_end: geometry.alignment_candidate_last_end[index].load(Ordering::Acquire),
+        };
+    }
+    AlignmentTracker::from_snapshot(
+        &candidates[..count],
+        geometry
+            .alignment_candidate_overflow
+            .load(Ordering::Acquire),
+        geometry
+            .alignment_candidate_revision
+            .load(Ordering::Acquire),
+        geometry
+            .alignment_candidate_first_raw
+            .load(Ordering::Acquire),
+    )
+}
+
+/// Writes the alignment tracker back to the stream's atomics.
+fn store_alignment_tracker(
+    geometry: &StreamGeometry,
+    tracker: &hifishifter_capture::alignment_tracker::AlignmentTracker,
+) {
+    let mut count = 0usize;
+    for candidate in tracker.candidates().iter().flatten() {
+        if count >= hifishifter_capture::alignment_tracker::MAX_ALIGNMENT_CANDIDATES {
+            break;
+        }
+        geometry.alignment_candidate_zero[count].store(candidate.zero, Ordering::Release);
+        geometry.alignment_candidate_take[count].store(candidate.take, Ordering::Release);
+        geometry.alignment_candidate_support_blocks[count]
+            .store(candidate.support_blocks, Ordering::Release);
+        geometry.alignment_candidate_support_frames[count]
+            .store(candidate.support_frames, Ordering::Release);
+        geometry.alignment_candidate_first_before[count]
+            .store(candidate.first_before, Ordering::Release);
+        geometry.alignment_candidate_last_end[count].store(candidate.last_end, Ordering::Release);
+        count += 1;
+    }
+    geometry
+        .alignment_candidate_count
+        .store(count as u8, Ordering::Release);
+    geometry
+        .alignment_candidate_overflow
+        .store(tracker.overflowed(), Ordering::Release);
+    geometry
+        .alignment_candidate_revision
+        .store(tracker.revision(), Ordering::Release);
+    geometry
+        .alignment_candidate_first_raw
+        .store(tracker.first_raw(), Ordering::Release);
 }
 
 /// HostClock domain -> diagnostic time-base code.

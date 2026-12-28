@@ -367,7 +367,7 @@
   "trace": [
     {
       "result": null,
-      "state_blake3": "c16af51c38679397d4d22cfbccedd49e3996790a02652d60fcb97b28477bb612",
+      "state_blake3": "d198c1f9e287c1580af6730249be2b2eb989c0dce0747e2bfb46ec20cb078e00",
       "summary": {
         "clips": [
           "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 loop=false takes=[melody.mid::None:None:0]",
@@ -398,14 +398,14 @@
         "bin",
         "m4a"
       ],
-      "state_blake3": "c16af51c38679397d4d22cfbccedd49e3996790a02652d60fcb97b28477bb612",
+      "state_blake3": "d198c1f9e287c1580af6730249be2b2eb989c0dce0747e2bfb46ec20cb078e00",
       "summary": null
     },
     {
       "result": {
         "takes": 2
       },
-      "state_blake3": "0eb4d37f64fdd7c29c5b673af09120861b6bb85bd50a6938d0bb9f6c5361b9df",
+      "state_blake3": "86c603e2c62577c91c762e1e5cf23499600f560122b9d4c826a4735ab362a4fc",
       "summary": {
         "clips": [
           "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 loop=false takes=[melody.mid::None:None:0, mono.wav:mono.wav:None:None:0]",
@@ -425,7 +425,7 @@
       "result": {
         "takes": 3
       },
-      "state_blake3": "e1f49ad6157d15fe6360a2e98b3ad7b2e183a9d40578e7765c4711fc8bf6e93c",
+      "state_blake3": "272bb83912e38880fbd3bff5e858d45d10a59bfcac27dfcbed78b70697490e71",
       "summary": {
         "clips": [
           "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 loop=false takes=[melody.mid::None:None:0, mono.wav:mono.wav:None:None:0, Named:fake.wav:None:None:2]",
@@ -445,7 +445,7 @@
       "result": {
         "takes": 3
       },
-      "state_blake3": "575c32f58dd96d61cd627735680b86dd6e0a25d1b5cee859716da4227cd07a9a",
+      "state_blake3": "5721a4226f03ea3c8bc17833dbfffa8ba3ad2204a23e0ba2fed1bf2c2cf5e38d",
       "summary": {
         "clips": [
           "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 loop=false takes=[melody.mid::None:None:0, mono.wav:mono.wav:None:None:0, Named:fake.wav:None:None:2]",
@@ -465,40 +465,40 @@
       "result": {
         "error": "clip not found: no_such_clip"
       },
-      "state_blake3": "575c32f58dd96d61cd627735680b86dd6e0a25d1b5cee859716da4227cd07a9a",
+      "state_blake3": "5721a4226f03ea3c8bc17833dbfffa8ba3ad2204a23e0ba2fed1bf2c2cf5e38d",
       "summary": null
     },
     {
       "result": {
         "error": "unreadable or unsupported media: <media>/junk.wav"
       },
-      "state_blake3": "575c32f58dd96d61cd627735680b86dd6e0a25d1b5cee859716da4227cd07a9a",
+      "state_blake3": "5721a4226f03ea3c8bc17833dbfffa8ba3ad2204a23e0ba2fed1bf2c2cf5e38d",
       "summary": null
     },
     {
       "result": {
         "error": "unreadable or unsupported media: <media>/nope.wav"
       },
-      "state_blake3": "575c32f58dd96d61cd627735680b86dd6e0a25d1b5cee859716da4227cd07a9a",
+      "state_blake3": "5721a4226f03ea3c8bc17833dbfffa8ba3ad2204a23e0ba2fed1bf2c2cf5e38d",
       "summary": null
     },
     {
       "result": {
         "error": "unreadable or unsupported media: "
       },
-      "state_blake3": "575c32f58dd96d61cd627735680b86dd6e0a25d1b5cee859716da4227cd07a9a",
+      "state_blake3": "5721a4226f03ea3c8bc17833dbfffa8ba3ad2204a23e0ba2fed1bf2c2cf5e38d",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "575c32f58dd96d61cd627735680b86dd6e0a25d1b5cee859716da4227cd07a9a",
+      "state_blake3": "5721a4226f03ea3c8bc17833dbfffa8ba3ad2204a23e0ba2fed1bf2c2cf5e38d",
       "summary": null
     },
     {
       "result": {
         "takes": 3
       },
-      "state_blake3": "cca1b92b7a952741eb687d644b654917a9530f2232236e6201e8c5320bb9bd42",
+      "state_blake3": "b0a5807eb7df562b21646a1a99223ebe4fc69bc3deed9806e2f38a6be8b0b9e8",
       "summary": {
         "clips": [
           "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 loop=false takes=[melody.mid::None:None:0, mono.wav:mono.wav:None:None:0, Named:fake.wav:None:None:2]",
@@ -516,7 +516,7 @@
     },
     {
       "result": null,
-      "state_blake3": "cca1b92b7a952741eb687d644b654917a9530f2232236e6201e8c5320bb9bd42",
+      "state_blake3": "b0a5807eb7df562b21646a1a99223ebe4fc69bc3deed9806e2f38a6be8b0b9e8",
       "summary": null
     },
     {
@@ -528,7 +528,7 @@
         ],
         "pitch_root": "track_bus"
       },
-      "state_blake3": "c8a5f633357de40d4d5f3f3cbba438ed844dfd37ea7018b747da1ec2f2f516c9",
+      "state_blake3": "90feb15c2e50139d3fda94c5ca8216e093476badc32077fa56183e248c910999",
       "summary": {
         "clips": [
           "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 loop=false takes=[melody.mid::None:None:0, mono.wav:mono.wav:None:None:0, Named:fake.wav:None:None:2]",
@@ -551,7 +551,7 @@
         "missing": null,
         "pitch_root": "track_bus"
       },
-      "state_blake3": "2018fc7ac8aa706cb23049053a5d334f091a746e92fc12e97a59613c76b477b7",
+      "state_blake3": "4c558eb93b9f46e6e5d3703b1f951607d91c03868a8a61afdef19d60fb0be96b",
       "summary": {
         "clips": [
           "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 loop=false takes=[melody.mid::None:None:0, mono.wav:mono.wav:None:None:0, Named:fake.wav:None:None:2]",
@@ -575,7 +575,7 @@
         "missing": null,
         "pitch_root": "track_bus"
       },
-      "state_blake3": "a0baf7a2b4c212c59b67ec71e50d4853a9bcee9eaa956b421f77eb747286f54a",
+      "state_blake3": "c70944885f4207cd1e72c5942337f84841ff0ec7a4f5223d79184f702cd5b8b4",
       "summary": {
         "clips": [
           "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 loop=false takes=[melody.mid::None:None:0, mono.wav:mono.wav:None:None:0, Named:fake.wav:None:None:2]",
@@ -602,7 +602,7 @@
           "<media>/junk.wav"
         ]
       },
-      "state_blake3": "a0baf7a2b4c212c59b67ec71e50d4853a9bcee9eaa956b421f77eb747286f54a",
+      "state_blake3": "c70944885f4207cd1e72c5942337f84841ff0ec7a4f5223d79184f702cd5b8b4",
       "summary": null
     },
     {
@@ -610,12 +610,12 @@
         "error": "no readable media file for takes",
         "missing": []
       },
-      "state_blake3": "a0baf7a2b4c212c59b67ec71e50d4853a9bcee9eaa956b421f77eb747286f54a",
+      "state_blake3": "c70944885f4207cd1e72c5942337f84841ff0ec7a4f5223d79184f702cd5b8b4",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "a0baf7a2b4c212c59b67ec71e50d4853a9bcee9eaa956b421f77eb747286f54a",
+      "state_blake3": "c70944885f4207cd1e72c5942337f84841ff0ec7a4f5223d79184f702cd5b8b4",
       "summary": null
     },
     {
@@ -624,7 +624,7 @@
         "missing": null,
         "pitch_root": "track_orphan"
       },
-      "state_blake3": "84d1fa70e89c8aa4945dc12d77d3fdbbe66d13d243e7503d8304624d88382e22",
+      "state_blake3": "5d6e64466602809abac877657b523b69e8683246adea88a229c2b28df2ceb7fb",
       "summary": {
         "clips": [
           "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 loop=false takes=[melody.mid::None:None:0, mono.wav:mono.wav:None:None:0, Named:fake.wav:None:None:2]",
@@ -646,12 +646,12 @@
     },
     {
       "result": null,
-      "state_blake3": "84d1fa70e89c8aa4945dc12d77d3fdbbe66d13d243e7503d8304624d88382e22",
+      "state_blake3": "5d6e64466602809abac877657b523b69e8683246adea88a229c2b28df2ceb7fb",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "84d1fa70e89c8aa4945dc12d77d3fdbbe66d13d243e7503d8304624d88382e22",
+      "state_blake3": "5d6e64466602809abac877657b523b69e8683246adea88a229c2b28df2ceb7fb",
       "summary": null
     },
     {
@@ -665,7 +665,7 @@
         "start": 500.0,
         "track": "track_vox"
       },
-      "state_blake3": "f26eb210506d008a5492aa3e701b54dacbaa48f762408bd980ce4ec9fe9fce7c",
+      "state_blake3": "d25374c7b40f27d3ece9a26c47d368463085e0face0cd8914864615904f2bf53",
       "summary": {
         "clips": [
           "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 loop=false takes=[melody.mid::None:None:0, mono.wav:mono.wav:None:None:0, Named:fake.wav:None:None:2]",
@@ -696,7 +696,7 @@
         "start": 2.0,
         "track": "track#1"
       },
-      "state_blake3": "079d538376bb39748c66bf07a0ea9060a4f3bfbebae8207991b898fe1fb790b1",
+      "state_blake3": "5598a147d1f275f780bbd67c4b9a4ca8c5d24aa0ee18fdd434f58c9137deb976",
       "summary": {
         "clips": [
           "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 loop=false takes=[melody.mid::None:None:0, mono.wav:mono.wav:None:None:0, Named:fake.wav:None:None:2]",
@@ -727,7 +727,7 @@
         "start": 0.0,
         "track": "track_vox"
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": {
         "clips": [
           "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 loop=false takes=[melody.mid::None:None:0, mono.wav:mono.wav:None:None:0, Named:fake.wav:None:None:2]",
@@ -749,7 +749,7 @@
     },
     {
       "result": null,
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
@@ -763,110 +763,110 @@
         "start": 0.0,
         "track": "track_ref"
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
       "result": {
         "error": "media_has_no_audio_or_unsupported_codec: <media>/proj/song_media/import_*.wav"
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
       "result": {
         "error": "decoded audio payload is empty"
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
       "result": {
         "error": "base64 decode failed: Invalid padding"
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
       "result": {
         "error": "media_has_no_audio_or_unsupported_codec: <media>/proj/song_media/import_*.wav"
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
       "result": {
         "error": "base64 decode failed: Invalid symbol 33, offset 4."
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
       "result": {
         "error": "base64 decode failed: Invalid padding"
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
       "result": {
         "error": "base64 decode failed: Invalid last symbol 0x52 ('R') at offset 1, decoded as 0b00010001."
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
       "result": {
         "error": "media_has_no_audio_or_unsupported_codec: <media>/proj/song_media/import_*.wav"
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
       "result": {
         "error": "base64 decode failed: Invalid last symbol 0x4a ('J') at offset 2, decoded as 0b00001001."
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
       "result": {
         "error": "base64 decode failed: Invalid input length: 1"
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
       "result": {
         "error": "base64 decode failed: Invalid symbol 10, offset 4."
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
       "result": {
         "error": "base64 decode failed: Invalid symbol 61, offset 0."
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
       "result": {
         "error": "base64 decode failed: Invalid symbol 61, offset 2."
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
       "result": {
         "error": "base64 decode failed: Invalid symbol 61, offset 6."
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
@@ -898,12 +898,12 @@
           }
         ]
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
@@ -935,17 +935,17 @@
           }
         ]
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
       "result": null,
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
@@ -989,7 +989,7 @@
           }
         ]
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
@@ -1008,7 +1008,7 @@
           "clip#2": []
         }
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
@@ -1037,7 +1037,7 @@
           ]
         }
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
@@ -1046,14 +1046,14 @@
           "clip#1": []
         }
       },
-      "state_blake3": "81117232c9c50ce5e8a1b6ec409d4fe74210dc115ea2974f2562eee68c6f0f42",
+      "state_blake3": "54b864a9203eb1640f5c59dd9742da4a72292a15c1a975217af44978c253cbbd",
       "summary": null
     },
     {
       "result": {
         "changed": 1
       },
-      "state_blake3": "87e7a5fce726493a4f755bfa9c2eeea6b3d5df4b92227a885da229415f03c175",
+      "state_blake3": "776dd4bbe1aff8c23626c163864df3900c533f034c99a9269bdf3aa7029f8bc6",
       "summary": {
         "clips": [
           "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 loop=false takes=[melody.mid::None:None:0, mono.wav:mono.wav:None:None:0, Named:fake.wav:None:None:2]",
@@ -1077,7 +1077,7 @@
       "result": {
         "changed": 1
       },
-      "state_blake3": "8c1458407cc9a30434e7d9a7ba25e5f805e9e59f314aba61f4695650198496c1",
+      "state_blake3": "f8be0cc8865fb8e1ffd70b984e9401cf003228589192638a11e072d53a98dcc4",
       "summary": {
         "clips": [
           "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 loop=false takes=[melody.mid::None:None:0, mono.wav:mono.wav:None:None:0, Named:fake.wav:None:None:2]",
@@ -1101,7 +1101,7 @@
       "result": {
         "changed": 1
       },
-      "state_blake3": "16cdef7fe2acf7657ab8e4bdb6a249078eacbc28cbf488c2fd6fe8c2866715b2",
+      "state_blake3": "5fe2113eabf9a99444e4e3501e98a844798a4b63913f51733a16486cecad6b36",
       "summary": {
         "clips": [
           "clip_ref on track_ref 'melody.mid' at 0 len 4 src= dur=None ch=None mode=0 loop=false takes=[melody.mid::None:None:0, mono.wav:mono.wav:None:None:0, Named:fake.wav:None:None:2]",
@@ -1125,14 +1125,14 @@
       "result": {
         "changed": 0
       },
-      "state_blake3": "16cdef7fe2acf7657ab8e4bdb6a249078eacbc28cbf488c2fd6fe8c2866715b2",
+      "state_blake3": "5fe2113eabf9a99444e4e3501e98a844798a4b63913f51733a16486cecad6b36",
       "summary": null
     },
     {
       "result": {
         "changed": 0
       },
-      "state_blake3": "16cdef7fe2acf7657ab8e4bdb6a249078eacbc28cbf488c2fd6fe8c2866715b2",
+      "state_blake3": "5fe2113eabf9a99444e4e3501e98a844798a4b63913f51733a16486cecad6b36",
       "summary": null
     },
     {
@@ -1164,7 +1164,7 @@
           }
         ]
       },
-      "state_blake3": "16cdef7fe2acf7657ab8e4bdb6a249078eacbc28cbf488c2fd6fe8c2866715b2",
+      "state_blake3": "5fe2113eabf9a99444e4e3501e98a844798a4b63913f51733a16486cecad6b36",
       "summary": null
     }
   ]

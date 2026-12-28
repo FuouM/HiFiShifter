@@ -249,6 +249,10 @@ impl ExtensionOwner {
             })
         });
         let stream = |index: usize| {
+            let locked_zero = self.streams[index]
+                .alignment_locked_zero
+                .load(Ordering::Acquire);
+            let locked_zero = (locked_zero != NO_POSITION).then_some(locked_zero);
             serde_json::json!({
                 "blocks": self.stream_blocks[index].load(Ordering::Acquire),
                 "playing": self.stream_playing_blocks[index].load(Ordering::Acquire),
@@ -270,6 +274,39 @@ impl ExtensionOwner {
                 "last_jump": self.streams[index].last_jump.load(Ordering::Acquire),
                 "rewinds": self.streams[index].clock_rewinds.load(Ordering::Acquire),
                 "passes": self.streams[index].pass.load(Ordering::Acquire),
+                // Tape index alignment: availability, lookups, candidates, ambiguity, lock latency.
+                "alignment_index_ready": self.streams[index]
+                    .alignment_index_ready
+                    .load(Ordering::Acquire),
+                "alignment_lookup_blocks": self.streams[index]
+                    .alignment_lookup_blocks
+                    .load(Ordering::Acquire),
+                "alignment_window_hits": self.streams[index]
+                    .alignment_window_hits
+                    .load(Ordering::Acquire),
+                "alignment_candidate_blocks": self.streams[index]
+                    .alignment_candidate_blocks
+                    .load(Ordering::Acquire),
+                "alignment_ambiguous_blocks": self.streams[index]
+                    .alignment_ambiguous_blocks
+                    .load(Ordering::Acquire),
+                "alignment_max_candidates": self.streams[index]
+                    .alignment_max_candidates
+                    .load(Ordering::Acquire),
+                "alignment_evidence_frames": self.streams[index]
+                    .alignment_evidence_frames
+                    .load(Ordering::Acquire),
+                "alignment_locked_zero": locked_zero,
+                "alignment_lock_latency_frames": self.streams[index]
+                    .alignment_lock_latency_frames
+                    .load(Ordering::Acquire),
+                "alignment_contradictions": self.streams[index]
+                    .alignment_contradictions
+                    .load(Ordering::Acquire),
+                // Above 0: the old rule would have anchored this stream at `hint`.
+                "anchor_position_suppressed": self.streams[index]
+                    .anchor_position_suppressed
+                    .load(Ordering::Acquire),
             })
         };
         // Position accounting totals over the three streams.

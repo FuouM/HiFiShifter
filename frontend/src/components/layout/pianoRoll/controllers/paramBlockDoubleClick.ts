@@ -1,21 +1,19 @@
 /**
- * Double-click on the param-block layer. A transition handle resets that transition
+ * Double-click on the param-block layer. A block seam resets its transition
  * (local block state and committed curve); a block body is a no-op that only clears the
  * pending click candidate. Plain function: the panel model passes refs and callbacks.
  */
 import type { MouseEvent as ReactMouseEvent, RefObject } from "react";
 import { viewportPxToSec } from "../../renderKernel/timelineAxis.js";
 import {
-    hitTestParamBlockTransitionHandles,
     hitTestParamBlocks,
     setParamBlockTransition,
-    PARAM_BLOCK_TRANSITION_HANDLE_OUTSET_X_PX,
-    PARAM_BLOCK_TRANSITION_HANDLE_OUTSET_Y_PX,
     sortParamBlocksByTime,
     type ParamBlock,
     type ParamBlockEditResult,
     type ParamBlockState,
 } from "../paramBlocks";
+import { hitTestParamBlockSeam } from "../paramBlockSeam";
 import type { ParamBlockSourceClip } from "../paramBlockProjection";
 import type { ParamBlockView } from "../paramBlockTypes";
 import type { PianoRollKernelHost } from "../kernel/host/pianoRollKernelHost";
@@ -29,7 +27,7 @@ export type ParamBlockDoubleClickDeps = {
     readonly suppressBlockDoubleClickUntilRef: RefObject<number>;
     readonly hostRef: RefObject<Pick<
         PianoRollKernelHost,
-        "getAxis" | "getParamBlockHitRects"
+        "getAxis" | "getParamBlockHitRects" | "getParamBlockSeamLayouts"
     > | null>;
     readonly paramBlocksWithValues: readonly ParamBlock[];
     readonly paramBlockClickCandidateRef: RefObject<ParamBlockClickCandidate | null>;
@@ -93,29 +91,27 @@ export function handleParamBlockDoubleClick(
     const localX = event.clientX - rect.left;
     const localY = event.clientY - rect.top;
     /*
-     * 双击手柄 = 恢复原始状态：
+     * 双击接缝 = 恢复原始状态：
      * 1. 删除这条相接关系的 transitionSec 覆盖，块回到默认硬切换；
      * 2. 从当前相接点向两侧写回**提交态原曲线**，撤掉手柄扭曲。
      *
-     * 必须先判手柄、再判块，否则手柄位于块顶上方，会被块体双击
-     * 分支漏掉（或误当成“音高归一化”）。
+     * 必须先判接缝、再判块：接缝手柄可能落在块矩形之外。
      */
-    const transitionHandle = hitTestParamBlockTransitionHandles({
-        blocks: sortParamBlocksByTime(hostRef.current?.getParamBlockHitRects() ?? []),
-        clientX: localX,
-        localY,
-        secToX: (value) => value * axis.pxPerSec - axis.scrollLeftPx,
-        outsetPx: PARAM_BLOCK_TRANSITION_HANDLE_OUTSET_X_PX,
-        outsetYPx: PARAM_BLOCK_TRANSITION_HANDLE_OUTSET_Y_PX,
-    });
-    if (transitionHandle !== null) {
-        const leftBlock = paramBlocksWithValues.find((item) => item.id === transitionHandle.leftId);
-        const rightBlock = paramBlocksWithValues.find(
-            (item) => item.id === transitionHandle.rightId,
-        );
+    const seamLayouts = hostRef.current?.getParamBlockSeamLayouts() ?? [];
+    const seamHit = hitTestParamBlockSeam(
+        { clientX: localX, localY },
+        seamLayouts.map((layout) => layout.seam),
+        seamLayouts,
+        axis,
+    );
+    if (seamHit !== null) {
+        const { seam } = seamHit;
+        event.preventDefault();
+        paramBlockClickCandidateRef.current = null;
+        if (seam.halfWidthSec <= 0) return;
+        const leftBlock = paramBlocksWithValues.find((item) => item.id === seam.leftId);
+        const rightBlock = paramBlocksWithValues.find((item) => item.id === seam.rightId);
         if (leftBlock !== undefined && rightBlock !== undefined) {
-            event.preventDefault();
-            paramBlockClickCandidateRef.current = null;
             // 块层没有根轨道时没有可持久化的编辑集：只改本地状态。
             if (paramBlockViewRef.current === null)
                 applyParamBlockEditRef.current?.(

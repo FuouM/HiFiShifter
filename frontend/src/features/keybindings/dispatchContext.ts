@@ -3,7 +3,8 @@
 // Design notes: docs/frontend/features/keybindings/dispatchContext.md
 
 /** 谁发起的这次动作。 */
-export type ActionDispatchSource = "keyboard" | "menu" | "mobile" | "plugin" | "shortcut";
+export type ActionDispatchSource =
+    "keyboard" | "menu" | "mobile" | "plugin" | "shortcut" | "commandPalette";
 
 export interface ActionDispatchContext {
     /** 发起方。只用于诊断与规则判定，不参与动作本身的路由。 */

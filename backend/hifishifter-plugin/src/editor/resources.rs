@@ -179,3 +179,17 @@ pub(crate) fn frontend_directory() -> Result<PathBuf, String> {
         hifishifter_plugin_core::resource_root::frontend_dir()
     }
 }
+
+/// Logs once which frontend directory was resolved, so an install check can tell without opening
+/// the editor.
+pub(crate) fn log_frontend_directory_once() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static LOGGED: AtomicBool = AtomicBool::new(false);
+    if LOGGED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    match frontend_directory() {
+        Ok(path) => crate::log_line(&format!("frontend: {}", path.display())),
+        Err(error) => crate::log_line(&format!("frontend unavailable: {error}")),
+    }
+}

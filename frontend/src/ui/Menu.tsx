@@ -17,8 +17,10 @@ import type { CSSProperties, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { CheckIcon } from "@radix-ui/react-icons";
 
-import { EDGE_GAP, clampAxisPosition } from "../components/appTooltipPosition";
+import { EDGE_GAP } from "../components/appTooltipPosition";
 import { cx } from "./cx";
+import { placeAnchoredMenu } from "./anchoredMenuPlacement";
+import { MenuBackdrop } from "./MenuBackdrop";
 import { MenuScrollScope } from "./MenuScrollScope";
 import { menuItemHeightOf, revealMenuItem } from "./menuScrollDom";
 import {
@@ -39,31 +41,6 @@ import {
 } from "./menuTypeahead";
 import { menuPortalContainer } from "./portalContainer";
 import { ownsArrowKeys, useMenuKeyboard } from "./useMenuKeyboard";
-
-/**
- * 菜单模态背板：透明、可命中，阻断背景画布的 pointermove / click。
- * 每个打开的表面各挂一层；嵌套时全部同层，最晚挂载的一层在最上面，
- * 但无论点哪一层，`handleMenuDismissPointerDown` 都会关闭所有更深的层。
- */
-export function MenuBackdrop() {
-    return createPortal(
-        <div
-            data-hs-menu-backdrop
-            aria-hidden
-            className="fixed left-0 top-0 h-full w-full"
-            style={{ zIndex: "calc(var(--qt-z-menu) - 1)" }}
-            onPointerDown={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                handleMenuDismissPointerDown(event.target as Node);
-            }}
-            onPointerMove={(event) => event.stopPropagation()}
-            onWheel={(event) => event.stopPropagation()}
-            onContextMenu={(event) => event.preventDefault()}
-        />,
-        menuPortalContainer(),
-    );
-}
 
 export interface AppMenuItemSpec {
     key: string;
@@ -1141,8 +1118,6 @@ export function AppSubMenu({
 }
 
 /** 锚定菜单与触发元素之间的呼吸（与 `--qt-space-2` 同一个值）。 */
-const ANCHORED_MENU_GAP_PX = 4;
-
 export interface AppAnchoredMenuProps {
     /** 触发元素：菜单在它**下方**展开（`align` 决定左右对齐）。 */
     anchorRef: RefObject<HTMLElement | null>;
@@ -1199,6 +1174,19 @@ export interface AppAnchoredMenuProps {
     autoFocus?: boolean;
     /** 无障碍名称（`role="menu"` 需要一个可读名字）。 */
     ariaLabel?: string;
+    /**
+     * 把菜单**钉在锚点下方**并把高度收到视口底边之上（菜单栏下拉专用）。
+     *
+     * 【为什么必须给菜单栏单独一条】默认的竖直夹紧是"按实测高度夹进视口"，
+     * 菜单高过锚点下方的剩余空间时会一路顶到 `EDGE_GAP` —— 对按钮下拉这是合理
+     * 的兜底，对**菜单栏**却是灾难：下拉会盖住整条菜单栏，用户连"切到右边的
+     * 另一个菜单"都点不到（只能先关掉这张、再打开那张）。
+     *
+     * 置为 `true` 时改为：top 恒为 `anchor.bottom + gap`（不向上顶），高度上限取
+     * "视口底边 - top - EDGE_GAP"，超出的内容交给壳内滚动（`MenuScrollScope` 的
+     * 提示行照常工作）—— 菜单栏因此始终露在外面，可以直接切菜单。
+     */
+    stayBelowAnchor?: boolean;
     children?: ReactNode;
 }
 
@@ -1232,9 +1220,15 @@ export function AppAnchoredMenu({
     onClose,
     autoFocus = false,
     ariaLabel,
+    stayBelowAnchor = false,
     children,
 }: AppAnchoredMenuProps) {
     const [position, setPosition] = useState({ left: 0, top: 0 });
+    /**
+     * 顶部菜单的背板要从菜单栏下缘开始（见 MenuBackdrop 的 topInset）：否则
+     * 那层全屏透明背板仍然挡住菜单栏，指针根本碰不到别的菜单标题。
+     */
+    const [backdropTopInset, setBackdropTopInset] = useState(0);
 
     /*
      * 方向键 / Home / End / PageUp·PageDown / 打字跳项。
@@ -1355,20 +1349,17 @@ export function AppAnchoredMenu({
         } else {
             delete el.dataset.hsMenuInline;
         }
+        /*
+         * 菜单栏下拉：钉在锚点下方 + 收到视口底边之内。
+         *
+         * 移动端菜单栏住在 MobileMenuSheet 里，那条形态下的定位由 sheet 自己的
+         * 布局决定（菜单是 inline 的）—— 给它套"锚点下方的视口剩余高度"只会把
+         * 菜单压成 0 高，因此只在桌面菜单栏生效。
+         */
+        const pinBelow = stayBelowAnchor && anchor.closest("[data-mobile-menu-sheet]") === null;
         const reclamp = () => {
-            const anchorRect = anchor.getBoundingClientRect();
-            const rect = el.getBoundingClientRect();
-            const desiredLeft = align === "end" ? anchorRect.right - rect.width : anchorRect.left;
-            const next = {
-                left: clampAxisPosition(desiredLeft, rect.width, window.innerWidth, 0, EDGE_GAP),
-                top: clampAxisPosition(
-                    anchorRect.bottom + ANCHORED_MENU_GAP_PX,
-                    rect.height,
-                    window.innerHeight,
-                    0,
-                    EDGE_GAP,
-                ),
-            };
+            const { backdropTop, ...next } = placeAnchoredMenu(el, anchor, { align, pinBelow });
+            setBackdropTopInset((prev) => (prev === backdropTop ? prev : backdropTop));
             // 值不变就不落新对象：调用方的 items 数组常是逐渲染重建的（如录音菜单），
             // items 进依赖后重夹紧会跟着每次渲染跑；无守卫的 setPosition 会反过来
             // 再触发渲染，形成"渲染 → 重夹 → 渲染"的循环。
@@ -1391,13 +1382,13 @@ export function AppAnchoredMenu({
             window.removeEventListener("resize", reclamp);
             observer?.disconnect();
         };
-    }, [open, anchorRef, menuRef, align]);
+    }, [open, anchorRef, menuRef, align, stayBelowAnchor]);
 
     if (!open) return null;
 
     return createPortal(
         <>
-            <MenuBackdrop />
+            <MenuBackdrop topInset={backdropTopInset} />
             <div
                 ref={menuRef}
                 role="menu"

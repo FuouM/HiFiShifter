@@ -395,15 +395,19 @@ impl ExtensionOwner {
             );
             return;
         }
-        // One publish, two things: envelope and samples must be the same generation (see
-        // `anchor_probe::TapeProbe`). `publish_shared` is the only entry that publishes and
-        // keeps an Arc for the locator; `raw_tape()` is already `compact_mono`, so avoid
-        // `publish`, which edits the buffer in place.
+        // The content index and the samples must be the same generation (see
+        // `tape_index::TapeProbe`). `publish_shared` is the only entry that publishes and keeps an
+        // Arc for the index; `raw_tape()` is already `compact_mono`, so avoid `publish`, which
+        // edits the buffer in place.
         let snapshot = std::sync::Arc::new(snapshot);
         match self.raw_tape.publish_shared(snapshot.clone()) {
             Ok(()) => {
                 self.raw_tape_revision.store(revision, Ordering::Release);
-                self.capture.publish_tape_probe(snapshot);
+                if let Some(probe) = crate::capture::tape_probe_from_snapshot(snapshot) {
+                    self.capture.publish_tape_probe_object(probe);
+                } else {
+                    self.capture.clear_tape_probe();
+                }
             }
             Err(error) => log::warn!("[capture] raw tape publish failed: {error:?}"),
         }
@@ -452,6 +456,11 @@ impl ExtensionOwner {
     pub fn capture(&self) -> &hifishifter_capture::CaptureStore {
         &self.capture
     }
+
+    /// How many frames the host's feed position leads its own UI cursor. For the live playhead
+    /// only: the capture band's geometry (`CaptureSpan`) is in the project content domain already
+    /// and must not be shifted by it (it drew the band 0.35 s early in VEGAS).
+    #[allow(dead_code)] // Production reads the same value from `StreamBlock`.
 
     /// Current **UI playhead correction** (frames): how far the host-fed position leads the
     /// host's own cursor. Capture ranges are booked in the fed domain, but the displayed

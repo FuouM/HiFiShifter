@@ -72,10 +72,6 @@ pub struct MidiEditorSettings {
     /// because the piano roll grid is musical time.
     #[serde(default = "default_midi_ruler_unit")]
     pub ruler_unit: String,
-    /// Command palette (`Ctrl+K`) recents: command names, at most 8. A string array so that
-    /// removed commands vanish quietly (filtered on read in the frontend).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub palette_recent: Vec<String>,
     /// Fields the frontend added that the backend does not know yet: **kept unchanged**.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -129,7 +125,6 @@ impl Default for MidiEditorSettings {
             last_audible_channels: default_channel_mask(),
             visible_channels: default_channel_mask(),
             preview_follows_channel_filter: true,
-            palette_recent: Vec::new(),
             snap_targets: None,
             ruler_unit: default_midi_ruler_unit(),
             extra: serde_json::Map::new(),

@@ -247,13 +247,18 @@ fn importing_a_filled_envelope_leaves_unvoiced_frames_alone() {
         params.pitch_edit = params.pitch_orig.clone();
     }
 
-    // Retry: races the session actor for the same param entry (see the previous test).
+    // Retry: races the session actor for the same param entry (see the previous test),
+    // which may also restore the clip geometry to one frame; both are injected again.
     let mut result = serde_json::Value::Null;
     for _ in 0..3 {
         {
             let mut timeline = editor
                 .timeline
                 .lock_or_recover_ranked(sync::LockRank::Timeline);
+            if let Some(clip) = timeline.clips.iter_mut().find(|clip| clip.id == clip_id) {
+                clip.start_sec = 0.0;
+                clip.length_sec = 0.04;
+            }
             timeline.ensure_params_for_root(&root);
             let params = timeline.params_by_root_track.get_mut(&root).unwrap();
             params.frame_period_ms = 5.0;
@@ -261,7 +266,9 @@ fn importing_a_filled_envelope_leaves_unvoiced_frames_alone() {
             params.pitch_edit = params.pitch_orig.clone();
         }
         result = import_host_take_pitch(&editor, &json!({ "clipIds": [clip_id.clone()] })).unwrap();
-        if result["framesWritten"].as_u64().unwrap_or(0) > 0 {
+        if result["framesWritten"].as_u64() == Some(5)
+            && result["framesSkipped"].as_u64() == Some(3)
+        {
             break;
         }
     }

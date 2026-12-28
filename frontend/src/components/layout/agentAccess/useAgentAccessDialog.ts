@@ -146,17 +146,17 @@ export function useAgentAccessDialog(open: boolean) {
         }
     }
 
-    async function copyText(text: string, successMessage: string) {
+    async function copyText(text: string) {
         try {
             const copied = await copyTextToClipboard(text);
-            setMessage(copied ? successMessage : t("agent_access_copy_failed_plain"));
+            if (!copied) setMessage(t("agent_access_copy_failed_plain"));
         } catch (caught) {
             setMessage(tVars("agent_access_copy_failed", { message: errorText(caught) }));
         }
     }
 
-    function handleCopyField(field: string, value: string) {
-        void copyText(value, tVars("agent_access_connect_copied", { field }));
+    function handleCopyField(_field: string, value: string) {
+        void copyText(value);
     }
 
     function handleCopyToken() {
@@ -165,7 +165,7 @@ export function useAgentAccessDialog(open: boolean) {
             setMessage(t("agent_access_connect_token_unavailable"));
             return;
         }
-        void copyText(token, t("agent_access_connect_token_copied"));
+        void copyText(token);
     }
 
     async function handleCopyDefaultConfig() {
@@ -174,7 +174,7 @@ export function useAgentAccessDialog(open: boolean) {
             setMessage(t("agent_access_config_unavailable"));
             return;
         }
-        await copyText(JSON.stringify(config, null, 2), t("agent_access_copied"));
+        await copyText(JSON.stringify(config, null, 2));
     }
 
     async function handleCopyStdioConfig() {
@@ -183,7 +183,7 @@ export function useAgentAccessDialog(open: boolean) {
             setMessage(t("agent_access_config_unavailable"));
             return;
         }
-        await copyText(JSON.stringify(config, null, 2), t("agent_access_copied"));
+        await copyText(JSON.stringify(config, null, 2));
     }
 
     async function handleOpenDocs() {

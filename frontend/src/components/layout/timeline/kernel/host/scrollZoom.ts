@@ -534,6 +534,7 @@ export function createScrollZoomOps(h: TimelineHostContext): ScrollZoomOps {
         const axes = dragAutoScrollAxesForGesture(
             state.gesture.kind,
             state.gesture.kind === "box-select" ? state.gesture.mode : undefined,
+            state.gesture.kind === "seek" ? state.gesture.dragging : undefined,
         );
         if (!axes.x && !axes.y) {
             stopDragAutoScroll();
@@ -585,6 +586,7 @@ export function createScrollZoomOps(h: TimelineHostContext): ScrollZoomOps {
         const axes = dragAutoScrollAxesForGesture(
             state.gesture.kind,
             state.gesture.kind === "box-select" ? state.gesture.mode : undefined,
+            state.gesture.kind === "seek" ? state.gesture.dragging : undefined,
         );
         if (!axes.x && !axes.y) return;
         if (state.dragAutoScrollFrame !== null) return;

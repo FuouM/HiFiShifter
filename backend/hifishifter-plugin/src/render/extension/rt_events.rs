@@ -13,7 +13,7 @@
 //! Design notes: docs/backend/hifishifter-plugin/render/extension/rt_events.md
 
 use super::*;
-use hifishifter_capture::anchor_probe::ProbeReason;
+use hifishifter_capture::alignment_tracker::{AlignmentState, AlignmentTracker};
 use std::marker::PhantomData;
 
 /// Payload words per record (word 0 is the record kind).
@@ -137,6 +137,98 @@ pub(crate) enum FeedEndReason {
     Reset,
 }
 
+/// State word of a `tape alignment` line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum AlignmentLogState {
+    Searching,
+    Tracking,
+    Locked,
+    /// The block matched several places.
+    Ambiguous,
+}
+
+impl AlignmentLogState {
+    const ALL: [Self; 4] = [
+        Self::Searching,
+        Self::Tracking,
+        Self::Locked,
+        Self::Ambiguous,
+    ];
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Searching => "searching",
+            Self::Tracking => "tracking",
+            Self::Locked => "locked",
+            Self::Ambiguous => "ambiguous",
+        }
+    }
+}
+
+impl From<AlignmentState> for AlignmentLogState {
+    fn from(state: AlignmentState) -> Self {
+        match state {
+            AlignmentState::Searching => Self::Searching,
+            AlignmentState::Tracking => Self::Tracking,
+            AlignmentState::Locked => Self::Locked,
+        }
+    }
+}
+
+/// How many zero hypotheses a line names; the rest are only counted.
+const LOGGED_ZEROS: usize = 4;
+
+/// The zero hypotheses of a tracker, or its locked zero.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AlignmentZeros {
+    first: [i64; LOGGED_ZEROS],
+    total: u8,
+}
+
+impl AlignmentZeros {
+    pub(crate) fn of(tracker: &AlignmentTracker) -> Self {
+        let mut zeros = Self::default();
+        for candidate in tracker.candidates().iter().flatten() {
+            zeros.add(candidate.zero);
+        }
+        if zeros.total == 0 {
+            if let Some(locked) = tracker.locked() {
+                zeros.add(locked.zero);
+            }
+        }
+        zeros
+    }
+
+    fn add(&mut self, zero: i64) {
+        if let Some(slot) = self.first.get_mut(usize::from(self.total)) {
+            *slot = zero;
+        }
+        self.total = self.total.saturating_add(1);
+    }
+
+    fn render(self) -> String {
+        let total = usize::from(self.total);
+        let shown = total.min(LOGGED_ZEROS);
+        if shown == 0 {
+            return "-".to_owned();
+        }
+        let mut text = self.first[..shown]
+            .iter()
+            .map(i64::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        if total > shown {
+            text.push_str(&format!(",+{}", total - shown));
+        }
+        text
+    }
+}
+
+fn stream_name(stream: i32) -> &'static str {
+    ProcessStream::from_mode(stream).map_or("unknown", |stream| stream.as_str())
+}
+
 /// One diagnostic that used to be formatted and logged on the audio thread.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum RtLogEvent {
@@ -147,10 +239,8 @@ pub(crate) enum RtLogEvent {
         frames: u64,
         project_position: i64,
         anchor_source: u8,
-        score_bits: u32,
-        second_bits: u32,
-        probe_offset: i64,
         first_raw: i64,
+        index_ready: bool,
     },
     /// `[capture] feed end ... reason=transport|reset`
     FeedEnd {
@@ -161,16 +251,32 @@ pub(crate) enum RtLogEvent {
         last_raw: i64,
         passes: u64,
     },
-    /// `[capture] anchor probe: ...` (`undecided` = `Some(reason)`, `None` = content).
-    AnchorProbe {
+    /// `[capture] tape alignment: ...`
+    TapeAlignment {
         stream: i32,
+        state: AlignmentLogState,
+        candidates: u32,
+        zeros: AlignmentZeros,
+        support_frames: u32,
+        frames_before: i64,
+    },
+    /// `[capture] tape alignment contradiction: ...`
+    AlignmentContradiction {
+        stream: i32,
+        zero: i64,
+        frames_before: i64,
+        ncc_bits: u32,
+    },
+    /// `[capture] anchor confirm: ...`
+    AnchorConfirm {
+        stream: i32,
+        zero: i64,
+        support_blocks: u32,
+        support_frames: u32,
+        frames_before: i64,
         frames: u64,
-        undecided: Option<ProbeReason>,
-        offset: i64,
-        score_bits: u32,
-        second_bits: u32,
-        second_offset: i64,
-        hint: i64,
+        ncc_bits: u32,
+        first_before: i64,
     },
     /// `[capture] pass begin ... kind=offline`
     OfflinePassBegin {
@@ -198,34 +304,12 @@ pub(crate) enum RtLogEvent {
 const KIND_FEED_BEGIN: u64 = 1;
 const KIND_FEED_END_TRANSPORT: u64 = 2;
 const KIND_FEED_END_RESET: u64 = 3;
-const KIND_ANCHOR_PROBE: u64 = 4;
+const KIND_TAPE_ALIGNMENT: u64 = 4;
 const KIND_OFFLINE_PASS: u64 = 5;
 const KIND_FROZEN_PASS: u64 = 6;
 const KIND_RUN_CAP: u64 = 7;
-
-/// `0` = content; `1..=5` = undecided reasons.
-fn probe_reason_code(reason: Option<ProbeReason>) -> u64 {
-    match reason {
-        None => 0,
-        Some(ProbeReason::Silent) => 1,
-        Some(ProbeReason::Short) => 2,
-        Some(ProbeReason::NoMaterial) => 3,
-        Some(ProbeReason::Ambiguous) => 4,
-        Some(ProbeReason::Busy) => 5,
-    }
-}
-
-fn probe_reason_from_code(code: u64) -> Option<Option<ProbeReason>> {
-    Some(match code {
-        0 => None,
-        1 => Some(ProbeReason::Silent),
-        2 => Some(ProbeReason::Short),
-        3 => Some(ProbeReason::NoMaterial),
-        4 => Some(ProbeReason::Ambiguous),
-        5 => Some(ProbeReason::Busy),
-        _ => return None,
-    })
-}
+const KIND_ALIGNMENT_CONTRADICTION: u64 = 8;
+const KIND_ANCHOR_CONFIRM: u64 = 9;
 
 impl RtRecord for RtLogEvent {
     fn encode(&self) -> [u64; RT_EVENT_WORDS] {
@@ -237,10 +321,8 @@ impl RtRecord for RtLogEvent {
                 frames,
                 project_position,
                 anchor_source,
-                score_bits,
-                second_bits,
-                probe_offset,
                 first_raw,
+                index_ready,
             } => {
                 w[0] = KIND_FEED_BEGIN;
                 w[1] = raw as u64;
@@ -248,10 +330,8 @@ impl RtRecord for RtLogEvent {
                 w[3] = frames;
                 w[4] = project_position as u64;
                 w[5] = u64::from(anchor_source);
-                w[6] = u64::from(score_bits);
-                w[7] = u64::from(second_bits);
-                w[8] = probe_offset as u64;
-                w[9] = first_raw as u64;
+                w[6] = first_raw as u64;
+                w[7] = u64::from(index_ready);
             }
             Self::FeedEnd {
                 reason,
@@ -271,25 +351,54 @@ impl RtRecord for RtLogEvent {
                 w[4] = last_raw as u64;
                 w[5] = passes;
             }
-            Self::AnchorProbe {
+            Self::TapeAlignment {
                 stream,
-                frames,
-                undecided,
-                offset,
-                score_bits,
-                second_bits,
-                second_offset,
-                hint,
+                state,
+                candidates,
+                zeros,
+                support_frames,
+                frames_before,
             } => {
-                w[0] = KIND_ANCHOR_PROBE;
-                w[1] = stream as u32 as u64;
-                w[2] = frames;
-                w[3] = probe_reason_code(undecided);
-                w[4] = offset as u64;
-                w[5] = u64::from(score_bits);
-                w[6] = u64::from(second_bits);
-                w[7] = second_offset as u64;
-                w[8] = hint as u64;
+                w[0] = KIND_TAPE_ALIGNMENT;
+                w[1] =
+                    u64::from(stream as u32) | (state as u64) << 32 | u64::from(zeros.total) << 40;
+                w[2] = u64::from(candidates) | u64::from(support_frames) << 32;
+                w[3] = frames_before as u64;
+                for (word, zero) in w[4..].iter_mut().zip(zeros.first) {
+                    *word = zero as u64;
+                }
+            }
+            Self::AlignmentContradiction {
+                stream,
+                zero,
+                frames_before,
+                ncc_bits,
+            } => {
+                w[0] = KIND_ALIGNMENT_CONTRADICTION;
+                w[1] = u64::from(stream as u32);
+                w[2] = zero as u64;
+                w[3] = frames_before as u64;
+                w[4] = u64::from(ncc_bits);
+            }
+            Self::AnchorConfirm {
+                stream,
+                zero,
+                support_blocks,
+                support_frames,
+                frames_before,
+                frames,
+                ncc_bits,
+                first_before,
+            } => {
+                w[0] = KIND_ANCHOR_CONFIRM;
+                w[1] = u64::from(stream as u32);
+                w[2] = zero as u64;
+                w[3] = u64::from(support_blocks);
+                w[4] = u64::from(support_frames);
+                w[5] = frames_before as u64;
+                w[6] = frames;
+                w[7] = u64::from(ncc_bits);
+                w[8] = first_before as u64;
             }
             Self::OfflinePassBegin {
                 run,
@@ -341,10 +450,8 @@ impl RtRecord for RtLogEvent {
                 frames: w[3],
                 project_position: w[4] as i64,
                 anchor_source: w[5] as u8,
-                score_bits: w[6] as u32,
-                second_bits: w[7] as u32,
-                probe_offset: w[8] as i64,
-                first_raw: w[9] as i64,
+                first_raw: w[6] as i64,
+                index_ready: w[7] != 0,
             },
             kind @ (KIND_FEED_END_TRANSPORT | KIND_FEED_END_RESET) => Self::FeedEnd {
                 reason: if kind == KIND_FEED_END_TRANSPORT {
@@ -358,15 +465,32 @@ impl RtRecord for RtLogEvent {
                 last_raw: w[4] as i64,
                 passes: w[5],
             },
-            KIND_ANCHOR_PROBE => Self::AnchorProbe {
+            KIND_TAPE_ALIGNMENT => Self::TapeAlignment {
                 stream: w[1] as u32 as i32,
-                frames: w[2],
-                undecided: probe_reason_from_code(w[3])?,
-                offset: w[4] as i64,
-                score_bits: w[5] as u32,
-                second_bits: w[6] as u32,
-                second_offset: w[7] as i64,
-                hint: w[8] as i64,
+                state: *AlignmentLogState::ALL.get(usize::from((w[1] >> 32) as u8))?,
+                candidates: w[2] as u32,
+                zeros: AlignmentZeros {
+                    first: std::array::from_fn(|index| w[4 + index] as i64),
+                    total: (w[1] >> 40) as u8,
+                },
+                support_frames: (w[2] >> 32) as u32,
+                frames_before: w[3] as i64,
+            },
+            KIND_ALIGNMENT_CONTRADICTION => Self::AlignmentContradiction {
+                stream: w[1] as u32 as i32,
+                zero: w[2] as i64,
+                frames_before: w[3] as i64,
+                ncc_bits: w[4] as u32,
+            },
+            KIND_ANCHOR_CONFIRM => Self::AnchorConfirm {
+                stream: w[1] as u32 as i32,
+                zero: w[2] as i64,
+                support_blocks: w[3] as u32,
+                support_frames: w[4] as u32,
+                frames_before: w[5] as i64,
+                frames: w[6],
+                ncc_bits: w[7] as u32,
+                first_before: w[8] as i64,
             },
             KIND_OFFLINE_PASS => Self::OfflinePassBegin {
                 run: w[1],
@@ -429,25 +553,23 @@ impl RtLogEvent {
                 frames,
                 project_position,
                 anchor_source,
-                score_bits,
-                second_bits,
-                probe_offset,
                 first_raw,
+                index_ready,
             } => RtLogLine {
                 level: log::Level::Info,
                 target: PLAYBACK_TARGET,
                 limiter_key: None,
                 text: format!(
                     "[capture] feed begin kind=pinned raw={} tape={} frames={} project={} \
-                     mapping={} anchor={} probe={} first_raw={}",
+                     mapping={} anchor={} first_raw={} alignment_ready={}",
                     raw,
                     tape_frames,
                     frames,
                     format_project_position(project_position),
                     format_project_mapping(project_position),
                     format_anchor_source(anchor_source),
-                    format_probe(score_bits, second_bits, probe_offset, anchor_source),
                     first_raw,
+                    index_ready,
                 ),
             },
             Self::FeedEnd {
@@ -472,41 +594,70 @@ impl RtLogEvent {
                     ),
                 },
             },
-            Self::AnchorProbe {
+            Self::TapeAlignment {
                 stream,
+                state,
+                candidates,
+                zeros,
+                support_frames,
+                frames_before,
+            } => RtLogLine {
+                level: log::Level::Info,
+                target: PLAYBACK_TARGET,
+                limiter_key: None,
+                text: format!(
+                    "[capture] tape alignment: stream={} state={} candidates={} zeros={} support_frames={} frames_before={}",
+                    stream_name(stream),
+                    state.as_str(),
+                    candidates,
+                    zeros.render(),
+                    support_frames,
+                    frames_before,
+                ),
+            },
+            Self::AlignmentContradiction {
+                stream,
+                zero,
+                frames_before,
+                ncc_bits,
+            } => RtLogLine {
+                level: log::Level::Info,
+                target: PLAYBACK_TARGET,
+                limiter_key: None,
+                text: format!(
+                    "[capture] tape alignment contradiction: stream={} zero={} frames_before={} ncc={:.3}",
+                    stream_name(stream),
+                    zero,
+                    frames_before,
+                    f32::from_bits(ncc_bits),
+                ),
+            },
+            Self::AnchorConfirm {
+                stream,
+                zero,
+                support_blocks,
+                support_frames,
+                frames_before,
                 frames,
-                undecided,
-                offset,
-                score_bits,
-                second_bits,
-                second_offset,
-                hint,
-            } => {
-                let verdict = match undecided {
-                    None => "content".to_owned(),
-                    Some(reason) => format!("undecided reason={}", reason.as_str()),
-                };
-                let stream = ProcessStream::from_mode(stream)
-                    .map_or("unknown", |stream| stream.as_str());
-                RtLogLine {
-                    level: log::Level::Info,
-                    target: PLAYBACK_TARGET,
-                    limiter_key: None,
-                    text: format!(
-                        "[capture] anchor probe: stream={} frames={} verdict={} offset={} score={:.3} \
-                         second={:.3}@{} hint={} policy={}",
-                        stream,
-                        frames,
-                        verdict,
-                        offset,
-                        f32::from_bits(score_bits),
-                        f32::from_bits(second_bits),
-                        second_offset,
-                        hint,
-                        hifishifter_capture::transport::capture_anchor_mode().as_str(),
-                    ),
-                }
-            }
+                ncc_bits,
+                first_before,
+            } => RtLogLine {
+                level: log::Level::Info,
+                target: PLAYBACK_TARGET,
+                limiter_key: None,
+                text: format!(
+                    "[capture] anchor confirm: stream={} offset={} evidence=tape-index support_blocks={} support_frames={} frames_before={} frames={} ncc={:.3} first_evidence_before={} confirm_before={} reason=content",
+                    stream_name(stream),
+                    zero,
+                    support_blocks,
+                    support_frames,
+                    frames_before,
+                    frames,
+                    f32::from_bits(ncc_bits),
+                    first_before,
+                    frames_before,
+                ),
+            },
             Self::OfflinePassBegin {
                 run,
                 raw,
@@ -600,23 +751,6 @@ fn format_anchor_source(code: u8) -> &'static str {
         .unwrap_or("none")
 }
 
-/// The `probe=` field of `feed begin`: `best/second correlation @ measured offset`. Only has a
-/// value for `anchor=content`; the other two sources are position-rule verdicts without a score,
-/// and printing 0 would read as "the probe ran and found nothing".
-fn format_probe(score_bits: u32, second_bits: u32, offset: i64, source: u8) -> String {
-    if hifishifter_capture::project_map::AnchorSource::from_code(source)
-        != Some(hifishifter_capture::project_map::AnchorSource::Content)
-    {
-        return "n/a".to_owned();
-    }
-    format!(
-        "{:.3}/{:.3}@{}",
-        f32::from_bits(score_bits),
-        f32::from_bits(second_bits),
-        offset
-    )
-}
-
 /// Diagnostic spelling of a project position (`n/a` = map not published yet).
 fn format_project_position(position: i64) -> String {
     if position == NO_POSITION {
@@ -689,19 +823,38 @@ mod tests {
             frames: 480,
             same_run: true,
         };
-        let second = RtLogEvent::AnchorProbe {
+        let second = RtLogEvent::TapeAlignment {
             stream: 1,
-            frames: 4_800,
-            undecided: Some(ProbeReason::Ambiguous),
-            offset: -12,
-            score_bits: 0.5_f32.to_bits(),
-            second_bits: 0.25_f32.to_bits(),
-            second_offset: 99,
-            hint: i64::MIN,
+            state: AlignmentLogState::Ambiguous,
+            candidates: 7,
+            zeros: AlignmentZeros {
+                first: [-12, 99, i64::MIN, i64::MAX],
+                total: 6,
+            },
+            support_frames: u32::MAX,
+            frames_before: -480,
+        };
+        let third = RtLogEvent::AlignmentContradiction {
+            stream: 0,
+            zero: -5,
+            frames_before: 960,
+            ncc_bits: 0.5_f32.to_bits(),
+        };
+        let fourth = RtLogEvent::AnchorConfirm {
+            stream: 0,
+            zero: 768_000,
+            support_blocks: 2,
+            support_frames: 1_920,
+            frames_before: 960,
+            frames: 960,
+            ncc_bits: 1.0_f32.to_bits(),
+            first_before: -1,
         };
         assert!(ring.push(&first));
         assert!(ring.push(&second));
-        assert_eq!(drained(&ring), (vec![first, second], 0));
+        assert!(ring.push(&third));
+        assert!(ring.push(&fourth));
+        assert_eq!(drained(&ring), (vec![first, second, third, fourth], 0));
         assert_eq!(drained(&ring), (Vec::new(), 0));
     }
 
@@ -804,10 +957,8 @@ mod tests {
                 frames: 4_800,
                 project_position,
                 anchor_source: source,
-                score_bits: 0.9_f32.to_bits(),
-                second_bits: 0.1_f32.to_bits(),
-                probe_offset: -480,
                 first_raw: 1_000,
+                index_ready: true,
             }
             .render()
         };
@@ -817,44 +968,65 @@ mod tests {
         assert_eq!(
             line.text,
             "[capture] feed begin kind=pinned raw=1000 tape=0 frames=4800 project=n/a mapping=n/a \
-             anchor=content probe=0.900/0.100@-480 first_raw=1000"
+             anchor=content first_raw=1000 alignment_ready=true"
         );
         let line = begin(0, 777);
         assert_eq!(
             line.text,
             format!(
                 "[capture] feed begin kind=pinned raw=1000 tape=0 frames=4800 project=777 mapping={} \
-                 anchor=none probe=n/a first_raw=1000",
+                 anchor=none first_raw=1000 alignment_ready=true",
                 hifishifter_capture::transport::capture_map_mode().as_str()
             )
         );
-        let probe = |undecided| {
-            RtLogEvent::AnchorProbe {
+        let alignment = |zeros: &[i64]| {
+            let mut logged = AlignmentZeros::default();
+            zeros.iter().for_each(|zero| logged.add(*zero));
+            RtLogEvent::TapeAlignment {
                 stream: 0,
-                frames: 4_800,
-                undecided,
-                offset: 12,
-                score_bits: 0.8_f32.to_bits(),
-                second_bits: 0.3_f32.to_bits(),
-                second_offset: 34,
-                hint: 56,
+                state: AlignmentLogState::Tracking,
+                candidates: zeros.len() as u32,
+                zeros: logged,
+                support_frames: 960,
+                frames_before: 480,
             }
             .render()
+            .text
         };
-        let policy = hifishifter_capture::transport::capture_anchor_mode().as_str();
         assert_eq!(
-            probe(None).text,
-            format!(
-                "[capture] anchor probe: stream=realtime frames=4800 verdict=content offset=12 \
-                 score=0.800 second=0.300@34 hint=56 policy={policy}"
-            )
+            alignment(&[12, -34]),
+            "[capture] tape alignment: stream=realtime state=tracking candidates=2 zeros=12,-34 \
+             support_frames=960 frames_before=480"
+        );
+        assert!(alignment(&[]).contains(" zeros=- "));
+        assert!(alignment(&[1, 2, 3, 4, 5, 6]).contains(" zeros=1,2,3,4,+2 "));
+        assert_eq!(
+            RtLogEvent::AlignmentContradiction {
+                stream: 0,
+                zero: 12,
+                frames_before: 480,
+                ncc_bits: 0.25_f32.to_bits(),
+            }
+            .render()
+            .text,
+            "[capture] tape alignment contradiction: stream=realtime zero=12 frames_before=480 ncc=0.250"
         );
         assert_eq!(
-            probe(Some(ProbeReason::Busy)).text,
-            format!(
-                "[capture] anchor probe: stream=realtime frames=4800 verdict=undecided reason=busy \
-                 offset=12 score=0.800 second=0.300@34 hint=56 policy={policy}"
-            )
+            RtLogEvent::AnchorConfirm {
+                stream: 0,
+                zero: 12,
+                support_blocks: 2,
+                support_frames: 1_920,
+                frames_before: 960,
+                frames: 960,
+                ncc_bits: 1.0_f32.to_bits(),
+                first_before: 0,
+            }
+            .render()
+            .text,
+            "[capture] anchor confirm: stream=realtime offset=12 evidence=tape-index support_blocks=2 \
+             support_frames=1920 frames_before=960 frames=960 ncc=1.000 first_evidence_before=0 \
+             confirm_before=960 reason=content"
         );
     }
 

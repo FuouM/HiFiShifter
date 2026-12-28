@@ -91,7 +91,8 @@ pub fn ensure_layout_v2_once() {
     });
 }
 
-/// Whether the resource directory has the frontend entry (packaging self-check).
+/// Whether a **frontend directory** has its entry (`<dir>/plugin.html`; packaging self-check). For
+/// a resource root use `resource_root::resource_root_has_frontend`.
 pub fn has_frontend_entry(dir: &Path) -> bool {
     dir.join("plugin.html").is_file()
 }

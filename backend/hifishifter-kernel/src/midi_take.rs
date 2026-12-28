@@ -410,11 +410,10 @@ pub struct MidiTakeData {
     #[serde(default, skip_serializing_if = "PitchSourceState::is_default")]
     pub pitch_source: PitchSourceState,
 
-    /// Where this take's pitch line comes from (provenance; not used in flattening).
-    /// See [`PitchSourceTarget`].
+    /// Where this take's pitch line comes from (provenance; not used in flattening). See
+    /// [`PitchSourceTarget`].
     ///
-    /// Only meaningful while `pitch_source.enabled`: turning the source off returns to its own
-    /// notes.
+    /// Kept while the source is off, like the options; `pitch_reference()` shows it only while on.
     #[serde(default, skip_serializing_if = "PitchSourceTarget::is_own")]
     pub pitch_target: PitchSourceTarget,
 
@@ -592,11 +591,9 @@ impl MidiTakeData {
     /// folded into `pitch_source` and cleared, so project files upgrade one way only.
     pub fn normalize(&mut self) {
         self.migrate_legacy_pitch_source();
-        // Provenance only matters while the source is on: turning it off returns to own notes.
-        // A dangling provenance would show "from X" while flattening itself.
-        if !self.pitch_source.enabled {
-            self.pitch_target = PitchSourceTarget::Own;
-        }
+        // `pitch_target` stays while the source is off (`pitch_reference()` hides it), so turning
+        // it on again still shows "taken from X". It is cleared only when the source clip or take
+        // is gone (`TimelineState::project_pitch_references`) or on a new attach.
         self.notes.retain(|n| {
             n.start_sec.is_finite()
                 && n.end_sec.is_finite()
@@ -1130,5 +1127,55 @@ mod parity {
             }
         }
         assert!(checked >= 10, "用例太少：{checked}");
+    }
+
+    /// Turning the pitch source off only flips `enabled`: options and provenance come back.
+    #[test]
+    fn disabling_a_pitch_source_keeps_its_options_and_provenance() {
+        let mut data = MidiTakeData::new_midi_take(
+            vec![MidiNoteEvent {
+                start_sec: 0.0,
+                end_sec: 1.0,
+                note: 60.0,
+                velocity: 100,
+                channel: 0,
+                muted: false,
+                release_velocity: 0,
+            }],
+            1.0,
+            "x".into(),
+        );
+        data.pitch_source = PitchSourceState::enabled_with(PitchSourceOptions {
+            channels: 1 << 2,
+            flatten: MidiFlattenMode::Lowest,
+            fill_gaps: true,
+        });
+        data.pitch_target = PitchSourceTarget::Clip {
+            clip_id: "source-clip".into(),
+            take_id: Some("source-take".into()),
+        };
+        let options = data.pitch_source.options;
+
+        data.pitch_source.enabled = false;
+        data.normalize();
+        assert!(!data.pitch_source.enabled);
+        assert_eq!(data.pitch_source.options, options, "关闭不得丢掉规则");
+        assert_eq!(
+            data.pitch_target,
+            PitchSourceTarget::Clip {
+                clip_id: "source-clip".into(),
+                take_id: Some("source-take".into()),
+            },
+            "关闭不得丢掉出处"
+        );
+        assert!(data.pitch_reference().is_none(), "关闭时界面不显示取自");
+
+        data.pitch_source.enabled = true;
+        data.normalize();
+        assert_eq!(
+            data.pitch_reference().and_then(|target| target.clip_id()),
+            Some("source-clip"),
+            "重开之后「取自」必须回来"
+        );
     }
 }

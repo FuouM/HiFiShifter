@@ -556,7 +556,12 @@ export function createPressGestureOps(h: TimelineHostContext): PressGestureOps {
         } else {
             // 空白按下 = seek。双击空白**不再**创建 MIDI 片段：本项目的工作流
             // 重心是人声编辑，新建片段走显式入口（工具栏 / 菜单 / 对话框）。
-            state.gesture = { kind: "seek" };
+            state.gesture = {
+                kind: "seek",
+                startClientX: event.clientX,
+                startClientY: event.clientY,
+                dragging: false,
+            };
             // 空白按下：连同**指针所在轨道**一起交给面板——「清空选中 + 按设置
             // 切换当前轨道」是旧实现 pointerdown 捕获分支的语义，不能在面板侧
             // 从 sec 反推（轨道要靠 clientY 换算）。

@@ -72,16 +72,16 @@ const VIEW_COMMANDS: Partial<Record<ActionId, AppCommand>> = {
 const MODE_COMMANDS: Partial<Record<ActionId, AppCommand>> = {
     "mode.toggle": (ctx) => {
         // 工具族切换：选择族 ↔ 上次的绘制族成员。选择族子模式
-        // （range / block）留在 `selectToolMode` 里，由 Tab 回来时恢复。
+        // （range / block）留在 `selectToolMode` 里，由 Alt+1 回来时恢复。
         const { toolMode: cur, drawToolMode } = ctx.ui.getToolModes();
         const next = cur === "select" ? drawToolMode : "select";
         void ctx.dispatch(toolModeThunks.setToolModePersistent(next));
     },
-    // F7 是参数线选择的直达键：不只是进入选择族，还要强制 range。
+    // Alt+2 是参数线选择的直达键：不只是进入选择族，还要强制 range。
     "mode.selectTool": (ctx) => {
         void ctx.dispatch(toolModeThunks.setSelectToolModePersistent("range"));
     },
-    // `~` 只管理选择族子模式；从绘制族进入时直达 block。
+    // Alt+3 只管理选择族子模式；从绘制族进入时直达 block。
     "mode.toggleBlockSelection": (ctx) => {
         void ctx.dispatch(toolModeThunks.toggleSelectToolModePersistent());
     },
@@ -95,6 +95,7 @@ const MODE_COMMANDS: Partial<Record<ActionId, AppCommand>> = {
         void ctx.dispatch(toolModeThunks.setToolModePersistent("vibrato"));
     },
     "quickSearch.open": (ctx) => ctx.ui.openQuickSearch(),
+    "commandPalette.open": (ctx) => ctx.ui.openCommandPalette(),
 };
 
 export const WORKSPACE_COMMANDS: Partial<Record<ActionId, AppCommand>> = {

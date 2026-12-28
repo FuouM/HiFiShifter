@@ -284,6 +284,9 @@ fn script() -> Vec<Value> {
         json!({"op": "get_ui"}),
         json!({"op": "get_rec"}),
         json!({"op": "save_ui", "patch": {"showAllTakes": false}}),
+        // Empty and repeated command ids go, then the list is cut at 8.
+        json!({"op": "save_ui", "patch": {"commandPaletteRecent":
+            ["a", "", "b", "a", "c", "d", "e", "f", "g", "h", "i", "j"]}}),
         json!({"op": "write", "name": "app_config.json", "text": "{\"window\": [1]}"}),
         json!({"op": "kv_dump"}),
         json!({"op": "write", "name": "app_config.json", "text":

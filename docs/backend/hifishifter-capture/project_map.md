@@ -49,17 +49,14 @@ The anchor is the only decision of that round that moves where the sound lands, 
 possible answers produce **identical-looking** products (all are "some audio appears at the
 wrong time"):
 
-- `Auto` (default): if the first-block host reading falls inside the clip's project window it
-  is the playhead (VEGAS pre-roll is fed from the playhead); otherwise fall back to the clip
-  start (Render As leaves `projectTimeSamples` at the previous playhead, which is neither the
-  start nor the range start).
+- `Auto` (default): a **pinned** feed stream is anchored by content only (see `tape_index.md` and
+  `alignment_tracker.md`). Its host reading is not trusted, because in Render As it is the previous
+  playhead and can still fall inside the clip window by accident. No unique content match means no
+  anchor and pass-through.
 - `Playhead`: force the playhead (field comparison: does a render also "follow the playhead").
 - `Clip`: force the clip start (round 5 behaviour, to reproduce "preview start reads the clip
   start" with one switch).
-- `Content`: accept **only the content verdict**. `Auto` falls back to the position rule when
-  the probe is undecided, which is a product choice ("approximate rather than silent"). For
-  troubleshooting the opposite is needed: a control that does **not guess**, so that "guessed
-  wrong" and "did not guess" are distinguishable in the product.
+- `Content`: accept only the content verdict, in every position domain.
 
 ## `AnchorSource`
 
@@ -101,33 +98,25 @@ of waiting on.
 
 ## `ProjectMapCell::anchor`
 
-`hint` is the position the host reported on **this block** (`projectTimeSamples`). How far to
-trust it depends on what the host is doing:
+`hint` is the position the host reported on **this block** (`projectTimeSamples`). In a preview it is
+the playhead, in Render As it is left at the **previous** playhead. Both can lie inside the clip's
+project window, so the window test cannot tell them apart. `Auto` therefore returns `None` for a
+pinned stream and leaves the answer to `alignment_probe`; `Playhead` and `Clip` stay forced.
 
-- Preview playback (VEGAS pre-roll): it **is the playhead**. The host feeds audio from the
-  current cursor; the clip start is only where this content lands in the project, and the two
-  are equal only when playback starts at the clip start.
-- Render As: it is left at the **previous playhead**, which is neither the clip start nor the
-  render range start.
+A reader colliding with the writer, or an empty table, returns `None`; the caller passes through
+instead of guessing a position.
 
-So the criterion can only ask one observable question: **does it fall inside the clip's project
-window?** If yes, it is a legal playhead. If no, it is evidently not "where this content is
-now", so fall back to the clip start (the only answer Render As has evidence for: the render
-range start is usually the clip start).
+## `ProjectMapCell::alignment_probe`
 
-A reader colliding with the writer, or an empty table, returns `None`; the caller passes
-through instead of guessing a position.
+Answers one block: the position anchor (forced policies only on a pinned stream), the complete content
+candidates, and for each live candidate the correlation at its predicted position. It decides nothing
+about locking; that is `AlignmentTracker`.
 
-## `ProjectMapCell::anchor_probed`
+`position_anchor_suppressed` says that the old rule would have taken `hint` as the playhead. Without
+it, "why is there no anchor" could not be answered from a log.
 
-The verdict is handed out together with the anchor because the caller writes two log lines
-(`probe=` on `feed begin` and a separate `anchor probe:` line), and both must be able to
-answer "why was this not decided by content". Without the verdict that question is left with
-the single word `anchor=playhead`, which was the situation before that round.
-
-Forced policies (`HFS_CAPTURE_ANCHOR=playhead|clip`) and the off switch
-(`HFS_CAPTURE_PROBE=off`, back to round 7 behaviour) use the position rule. Neither may be
-bypassed by the content check, otherwise the one-key comparison would no longer hold.
+Forced policies (`HFS_CAPTURE_ANCHOR=playhead|clip`) and the off switch (`HFS_CAPTURE_ALIGN=off`) must
+not be bypassed by the content check, otherwise the one-key comparison would no longer hold.
 
 ## `ProjectMapCell::read_segments`
 
@@ -137,15 +126,12 @@ only 16 segments, so copy it out first and compute afterwards; the cost is 16 `i
 
 ## `AnchorOutcome`
 
-The anchor and the probe verdict are returned together because the caller writes two log
-lines answering two different questions: "which project segment is this block taken for" and
-"on what evidence". With only the anchor, the second line would be left with the single
-`anchor=` word, which was the situation before that round.
+The position anchor and the content evidence are returned together: the caller logs which project
+segment the block is taken for, and on what evidence.
 
-## `position_anchor`
+## `positional_anchor`
 
-This is all of the round 7 logic; it is now only the **fallback when the content probe is
-unavailable**.
+The position rules for the forced policies, and for streams whose host position is reliable.
 
 The earliest segment in the project is the "render starts at the clip start" case. With
 several takes it is the only deterministic fallback (table order is write order, not project

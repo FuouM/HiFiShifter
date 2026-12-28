@@ -38,7 +38,6 @@ import { resolveParamBlockPanelValues } from "../../paramBlockFrame";
 import { buildParamBlockRenderSpec, type ParamBlockRenderBlock } from "../../paramBlockRenderSpec";
 import { adoptParamBlockVisualStructureAfterCreate } from "../../paramBlockVisualTransaction";
 import { stampParamBlockCurveIntent } from "../../paramBlockPreviewRelease";
-import { getDrawPreviewValue } from "../../paramValuePreviewLogic";
 import {
     resolveParamBlockCreateShape,
     resolveParamBlockModifierSnapshot,
@@ -189,20 +188,6 @@ export function handleParamBlockBlankPress(
         paramBlockDragCommitRef.current = null;
         const ownsCreatePreview = () => paramBlockResizeRef.current?.createdBlockId === createId;
         let createValue = createStartValue;
-        const resolveCreateBlockValue = (value: number): number =>
-            s.paramBlockFollowPitch && editParam === "pitch"
-                ? getDrawPreviewValue({
-                      editParam: "pitch",
-                      rawValue: value,
-                      effectiveSnap: true,
-                      pitchSnapUnit: s.pitchSnapUnit === "midi_note" ? "semitone" : s.pitchSnapUnit,
-                      projectScale:
-                          s.pitchSnapUnit === "scale"
-                              ? (projectScaleAtSec(createSpan.startSec) ?? effectiveProjectScale)
-                              : undefined,
-                      pitchSnapToleranceCents: s.pitchSnapToleranceCents,
-                  })
-                : value;
         const createLayoutBasis = paramBlockViewRef.current;
         const createBaseSpec = paramBlockSpec ?? kernelDataRef.current.paramBlocks;
         const createCurveBase = captureParamBlockCreateCurve(
@@ -290,7 +275,7 @@ export function handleParamBlockBlankPress(
                 projectScale: projectScaleAtSec(createSpan.startSec) ?? effectiveProjectScale,
                 toggleModifierActive: noSnap,
             });
-            const createBlockValue = resolveCreateBlockValue(createValue);
+            const createBlockValue = createValue;
             paramBlockResizeRef.current = {
                 blockId: "__create__",
                 edge: "right",
@@ -333,6 +318,7 @@ export function handleParamBlockBlankPress(
                     const block = raw as ParamBlockRenderBlock & {
                         readonly grouped?: boolean;
                         readonly transitionSec?: number;
+                        readonly sourceKey?: string;
                     };
                     const existing =
                         paramBlocksWithValues.find((item) => item.id === block.id) ??
@@ -356,6 +342,7 @@ export function handleParamBlockBlankPress(
                         selected: created,
                         grouped: block.grouped === true,
                         transitionSec: block.transitionSec ?? existing?.transitionSec,
+                        sourceKey: block.sourceKey ?? existing?.sourceKey,
                         centerPolicy: created ? "locked" : "live",
                     };
                 });
@@ -394,7 +381,7 @@ export function handleParamBlockBlankPress(
                 resetLiveEditPreview(createCurveBase);
                 const shiftedValues = shiftParamBlockCurveValuesToTarget({
                     values: source,
-                    target: resolveCreateBlockValue(createValue),
+                    target: createValue,
                     param: editParam,
                     flatten,
                     curveOwned: paramBlockViewRef.current !== null,
@@ -501,7 +488,7 @@ export function handleParamBlockBlankPress(
                             blockId: createId,
                             startSec: createSpan.startSec,
                             endSec: createSpan.endSec,
-                            value: resolveCreateBlockValue(createValue),
+                            value: createValue,
                         });
                         if (created.ok) {
                             setParamBlockState(created.state);
@@ -556,7 +543,7 @@ export function handleParamBlockBlankPress(
                                 curveBase,
                                 layoutBasis: createLayoutBasis,
                                 span: createSpan,
-                                value: resolveCreateBlockValue(createValue),
+                                value: createValue,
                                 shape: createShape,
                                 onSegments: (segments) => {
                                     preparedCreateSegments = segments;

@@ -49,12 +49,6 @@ Why MIDI has its own copy: the piano roll grid is **musical** durations (sixteen
 lines) while the project's main unit defaults to seconds; "cells are bars, ticks are seconds"
 on one ruler is two coordinate systems.
 
-## `MidiEditorSettings::palette_recent`
-
-Why a string array and not an enum: it is read and written across versions. After a command is
-removed, that entry in an old config must **quietly disappear** instead of failing the whole
-config deserialization. Filtering happens on read (frontend `midiCommandPaletteModel`).
-
 ## `MidiEditorSettings::extra`
 
 Fields the frontend added that the backend does not know yet are **kept unchanged**; see the

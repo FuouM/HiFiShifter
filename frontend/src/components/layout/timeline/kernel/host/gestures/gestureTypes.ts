@@ -238,7 +238,19 @@ export type Gesture =
            */
           started: boolean;
       }
-    | { kind: "seek" };
+    | {
+          kind: "seek";
+          startClientX: number;
+          startClientY: number;
+          /**
+           * 是否已越过拖拽阈值（纯左键点击不是拖拽，不启动边缘自动滚屏）。
+           *
+           * 按下空白即进入 seek 以保留既有「按下即跳转」语义，但只有指针真实移动
+           * 超过阈值、开始拖动播放光标后才允许水平边缘滚屏；否则在边缘单击也会
+           * 把视口滚走。
+           */
+          dragging: boolean;
+      };
 
 /** A press on a clip that has not yet become a click or a drag. */
 export type PendingSelectGesture = Extract<Gesture, { kind: "pending-select" }>;

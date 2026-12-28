@@ -34,17 +34,14 @@ import type {
 } from "../../paramBlockVisualTransaction";
 import type { ParamAuthoritySnapshot } from "../../paramBlockTransaction";
 import type { ParamSelection } from "../../paramSelection";
+import type { MessageKey } from "../../../../../i18n/messages";
 import type { ParamName, ParamViewSegment, StrokeMode } from "../../types";
 import type { useParamBlockEditOps } from "../useParamBlockEditOps";
 import type { useParamBlockPersistence } from "../../useParamBlockPersistence";
 import type { ParamBlockResizePreview } from "../useParamBlockRenderSpec";
 import type { ParamValuePreviewPayload } from "../useParamValuePreviewPublisher";
 import type { usePianoRollInteractions } from "../../usePianoRollInteractions";
-import type {
-    sortParamBlocksByTime,
-    hitTestParamBlockTransitionHandles,
-    ParamBlockEdgeHit,
-} from "../../paramBlocks";
+import type { sortParamBlocksByTime, ParamBlockEdgeHit } from "../../paramBlocks";
 
 /**
  * 新建块松手后的交接（模型里的局部类型，随回调搬过来）。
@@ -167,6 +164,7 @@ export interface ParamBlockPointerDownDeps {
     store: ReturnType<typeof useAppStore>;
     suppressBlockDoubleClickUntilRef: RefObject<number>;
     tf: (key: string) => string;
+    tVars: (key: MessageKey, vars: Record<string, string | number>) => string;
     valueToY: (param: ParamName, v: number, h: number) => number;
     yToValue: (param: ParamName, y: number, h: number) => number;
 }
@@ -215,10 +213,6 @@ export type ParamBlockFramedHits = ReturnType<
 >;
 
 export type ParamBlockFramedHit = ParamBlockFramedHits[number];
-
-export type ParamBlockTouchedHandle = NonNullable<
-    ReturnType<typeof hitTestParamBlockTransitionHandles<ParamBlockFramedHit>>
->;
 
 export type ParamBlockFramedEdgeHit = ParamBlockEdgeHit<ParamBlockFramedHit>;
 

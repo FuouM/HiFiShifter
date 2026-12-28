@@ -5,6 +5,7 @@
  */
 
 import type { TimelineAxis } from "../../../renderKernel/timelineAxis";
+import type { ParamBlockSeamGeometry } from "../../paramBlockSeam";
 import type { LiveGridView } from "../scene/gridView";
 import type { PianoRollScrollbarGeometries } from "../scroll/scrollbarSpec";
 import type { GlyphSurface } from "./glyphSurface";
@@ -259,19 +260,19 @@ export interface PianoRollKernelHost {
         readonly heightPx: number;
         /** 与像素同源的代表值（live 曲线主簇中心）。 */
         readonly averageValue: number;
-        /** 块是否被完整选中 / 悬停；过渡手柄只在可见时参与命中。 */
+        /** 块是否被完整选中 / 悬停。 */
         readonly selected?: boolean;
         readonly hovered?: boolean;
         /** 与像素同源的块中心 y（CSS px，视口坐标）。 */
         readonly centerYPx: number;
-        /** 相接块边界的圆滑手柄；null = 该块右侧没有相接邻居。 */
-        readonly transitionHandle?: {
-            readonly sec: number;
-            readonly leftId: string;
-            readonly rightId: string;
-            readonly widthSec: number;
-        } | null;
     }>;
+    /**
+     * Seam geometry of this frame. Built from the same block rects and axis as the
+     * scene, so hover, hit tests and drawing cannot drift apart.
+     */
+    getParamBlockSeamLayouts(): readonly ParamBlockSeamGeometry[];
+    /** Set the hovered seam for a light redraw (no React spec rebuild). */
+    setHoveredSeamKey(key: string | null): void;
     /**
      * 按当前外部边界重新钳制两轴位置。
      *

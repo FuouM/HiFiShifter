@@ -185,10 +185,12 @@ function expressionValid(kind: MidiExpressionKind): boolean {
     }
 }
 
-/** `normalize`: valid, stably sorted content; one-time legacy pitch-source migration. */
+/**
+ * `normalize`: valid, stably sorted content; one-time legacy pitch-source migration.
+ * `pitch_target` survives a disabled source, so switching it back on keeps the reference.
+ */
 export function midiNormalize(data: MidiTakeData): void {
     migrateLegacyPitchSource(data);
-    if (!data.pitch_source.enabled) data.pitch_target = "Own";
     data.notes = data.notes.filter(
         (n) =>
             Number.isFinite(n.start_sec) &&

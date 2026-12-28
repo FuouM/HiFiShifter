@@ -64,6 +64,8 @@ interface MenuBarProps {
     onImportMidiFromMenu: () => void;
     /** 从 MIDI 导入**速度映射**（工程级，不建片段）。 */
     onImportMidiTempoMapFromMenu: () => void;
+    /** 打开应用级命令带（菜单是键盘之外的发现入口）。 */
+    onOpenCommandPalette: () => void;
     onImportProject: () => void;
     autoBackupSettings: AutoBackupSettings;
     onAutoBackupSettingsSaved: (settings: AutoBackupSettings) => void;
@@ -82,6 +84,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
     onExit,
     onImportMidiFromMenu,
     onImportMidiTempoMapFromMenu,
+    onOpenCommandPalette,
     onImportProject,
     autoBackupSettings,
     onAutoBackupSettingsSaved,
@@ -444,7 +447,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         {
             id: "view",
             label: t("menu_view"),
-            items: buildViewMenu(ctx, { dockLayoutItems, theme }),
+            items: buildViewMenu(ctx, { dockLayoutItems, onOpenCommandPalette, theme }),
         },
         {
             id: "options",
@@ -485,6 +488,7 @@ export const MenuBar: React.FC<MenuBarProps> = ({
         <Flex
             role="navigation"
             aria-label={t("a11y_app_menu")}
+            data-hs-menu-bar=""
             align="center"
             /* 【为什么也换行】菜单栏此前是 flex-nowrap + overflow-x-auto，与主工具栏
                同一形态：窄窗口下出现横向滚动条，而 ui/Toolbar 已经把「滚动条吃高度、

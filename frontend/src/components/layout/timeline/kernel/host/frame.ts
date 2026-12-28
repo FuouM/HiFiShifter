@@ -12,6 +12,8 @@ import type { TimelineViewportState } from "../../../renderKernel/scrollKernel";
 import { shouldNotifySharedViewport } from "../../runtime/sharedViewportNotify";
 import { shouldCommitViewport } from "../../runtime/viewportCommit";
 import { resolvePlayheadSec, shouldRepaintForPlayhead } from "../scene/playheadInvalidation";
+import { syncCaptureRangeLayer } from "./captureRangeLayer";
+import { createCaptureBandFrontierGate } from "../../../../../features/capture/captureRange";
 import type { TimelineHostContext } from "./hostContext";
 import { withStage } from "../../../../../services/mainThreadBeacon";
 import { readFrameProfiler, resolveDomSync, SCROLL_COMMIT_STEP_PX } from "./hostShared";
@@ -46,6 +48,9 @@ export function createFrameOps(h: TimelineHostContext): FrameOps {
         sync,
         viewportLayers,
     } = h;
+
+    /** 捕获带右缘的单调闸（跨帧状态，每个宿主一份）。 */
+    const captureBandGate = createCaptureBandFrontierGate();
 
     /**
      * 读取本帧的播放头位置。
@@ -152,6 +157,19 @@ export function createFrameOps(h: TimelineHostContext): FrameOps {
                     target.style.transform = value;
                 },
             );
+            // 带子与呈现前沿线：与播放头线**同一次帧提交**（见 captureRangeLayer.ts）。
+            const d = data();
+            syncCaptureRangeLayer({
+                gate: captureBandGate,
+                pool: dom.captureRangeBands,
+                head: dom.captureRangeHead,
+                capture: dom.captureBands,
+                tracks: d.tracks,
+                rowHeight: d.rowHeight,
+                pxPerSec: view.pxPerSec,
+                contentWidthPx: sync.captureContentWidth?.() ?? 0,
+                dpr: readDpr(),
+            });
         }
 
         // copy ghost 内容层：与吸附高亮同一机制（内容坐标 + 整层平移）。
