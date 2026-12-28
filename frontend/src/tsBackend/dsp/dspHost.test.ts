@@ -18,7 +18,7 @@ import { Session } from "../session/session.ts";
 import { DspClient } from "./dspClient.ts";
 import { createDspHost } from "./dspHost.ts";
 import { DspModule } from "./dspModule.ts";
-import { serveDsp, type DspPort, type MixdownCall } from "./dspProtocol.ts";
+import { serveDsp, type DspPort, type DspCall } from "./dspProtocol.ts";
 import { float32Wav } from "./wavWriter.ts";
 
 const RATE = 16_000;
@@ -32,7 +32,7 @@ const rms = (v: Float32Array) => Math.sqrt(v.reduce((s, x) => s + x * x, 0) / v.
 
 let wasm: WebAssembly.Module;
 let fs: MemoryFs;
-let calls: MixdownCall[];
+let calls: DspCall[];
 let failures: string[];
 let loads: number;
 let breakNext: boolean;
@@ -105,7 +105,7 @@ beforeEach(() => {
         port2.start();
         return {
             postMessage: (message, transfer) => {
-                calls.push(message as MixdownCall);
+                calls.push(message as DspCall);
                 port1.postMessage(message, transfer);
             },
             addEventListener: (type, listener) => port1.addEventListener(type, listener),

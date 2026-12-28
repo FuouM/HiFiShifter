@@ -102,6 +102,7 @@ export function getTimelineState(session: Session): TimelineStatePayload {
 
 /** `new_project`. */
 export function newProject(session: Session): TimelineStatePayload {
+    session.host.clearPitchAnalysis?.();
     session.timeline = defaultTimelineState();
     session.host.onTimelinePublished?.(session.timeline);
     session.host.player?.seek(0);
@@ -183,6 +184,7 @@ export async function openProject(
     const customScale = pf.custom_scale !== null ? normalizedCustomScale(pf.custom_scale) : null;
     const useCustomScale = pf.use_custom_scale && customScale !== null;
     tl.project_scale_notes = effectiveScaleNotes(baseScale, useCustomScale, customScale);
+    session.host.clearPitchAnalysis?.();
     session.timeline = tl;
     session.host.onTimelinePublished?.(tl);
     // "Open, then play" starts at the cursor that was saved.
@@ -264,8 +266,7 @@ export async function buildProjectFileSnapshot(
             ? p.timeSignatureDenominator
             : 4,
         gridSize: normalizeGridSize(p.gridSize),
-        algorithm: p.stretchAlgorithmOverride ?? session.settings.defaultStretchAlgorithm,
-        mel: p.hifiganMelStretchOverride ?? session.settings.defaultHifiganMelStretch,
+        stretch: session.stretchSettings(),
         saveUndoHistory: p.saveUndoHistory,
     };
     const saved = await prepareTimelineForProjectSave(session.host.fs, tl, projectPath);
@@ -284,8 +285,8 @@ export async function buildProjectFileSnapshot(
         media_registry: [],
         synth_config: {
             ...(typeDefault("SynthConfig") as SynthConfig),
-            stretch_algorithm_override: fields.algorithm,
-            hifigan_mel_stretch_override: fields.mel,
+            stretch_algorithm_override: fields.stretch.algorithm,
+            hifigan_mel_stretch_override: fields.stretch.hifiganMelStretch,
         },
         save_undo_history: fields.saveUndoHistory,
     };

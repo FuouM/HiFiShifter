@@ -20,6 +20,9 @@ static HITS: AtomicU64 = AtomicU64::new(0);
 static STORES: AtomicU64 = AtomicU64::new(0);
 static MAINTENANCE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// The wasm module has no disk, and asking WASI for a cache dir panics.
+const HAS_DISK: bool = !cfg!(target_family = "wasm");
+
 /// Separate namespace; tests can point it at a worktree without changing the app's disk
 /// settings / cache generation.
 fn root() -> PathBuf {
@@ -155,6 +158,9 @@ fn read(path: &Path, key: blake3::Hash, rate: u32, frames: usize) -> std::io::Re
 /// Deletes only corrupt files with the exact content key in this namespace; a missing cache
 /// or a permission failure is not a product error.
 pub(crate) fn load(key: blake3::Hash, rate: u32, frames: usize) -> Option<Vec<f32>> {
+    if !HAS_DISK {
+        return None;
+    }
     let path = path_for(&root(), key);
     match read(&path, key, rate, frames) {
         Ok(out) => {
@@ -293,6 +299,9 @@ fn is_unworthy_output(pcm: &[f32]) -> bool {
 }
 
 pub(crate) fn store(key: blake3::Hash, rate: u32, pcm: &[f32]) {
+    if !HAS_DISK {
+        return;
+    }
     if is_unworthy_output(pcm) {
         crate::log_limiter::emit_limited_key(
             log::Level::Warn,

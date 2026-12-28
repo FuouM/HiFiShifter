@@ -6,8 +6,13 @@ import { newId } from "../kernel/ids.ts";
 import { ensureProjectEndSec } from "../kernel/takes.ts";
 import { trackOutputs } from "../kernel/trackOutput.ts";
 import { readWavInfo } from "../kernel/wavHeader.ts";
-import type { Clip, TimelineState, UserStretchAlgorithm } from "../serde/kernelSchema.gen.ts";
-import type { ExportedMix, ExportMixOptions, SessionHost } from "../session/session.ts";
+import type { Clip, TimelineState } from "../serde/kernelSchema.gen.ts";
+import type {
+    ExportedMix,
+    ExportMixOptions,
+    SessionHost,
+    StretchSettings,
+} from "../session/session.ts";
 import { EXPORT_CANCELLED, type DspClient, type SourceRef } from "./dspClient.ts";
 import { DspError, type MixdownOptions } from "./dspModule.ts";
 import { float32Wav } from "./wavWriter.ts";
@@ -35,7 +40,7 @@ export function createDspHost(
     async function bakeGlue(
         tl: TimelineState,
         plan: GlueBakePlan,
-        stretch: UserStretchAlgorithm,
+        stretch: StretchSettings,
     ): Promise<BakedGlueSource | null> {
         const scene = glueTimeline(tl, plan);
         let mix;
@@ -47,7 +52,7 @@ export function createDspHost(
                     sampleRate: GLUE_RATE,
                     startSec: plan.startSec,
                     endSec: plan.endSec,
-                    stretch: mixStretch(stretch, scene.clips),
+                    ...mixStretch(stretch, scene.clips),
                 },
                 sources,
             );
@@ -85,7 +90,7 @@ export function createDspHost(
                 sampleRate: o.sampleRate,
                 startSec: o.startSec,
                 endSec,
-                stretch: mixStretch(o.stretch, heard),
+                ...mixStretch(o.stretch, heard),
             },
             o.output,
             await sourceRefs(fs, paths, heard),
@@ -149,12 +154,13 @@ function glueTimeline(tl: TimelineState, plan: GlueBakePlan): TimelineState {
 
 /** The module has no SoundTouch, but without a stretched clip the algorithm does not matter. */
 function mixStretch(
-    algorithm: UserStretchAlgorithm,
+    { algorithm, hifiganMelStretch }: StretchSettings,
     clips: readonly Clip[],
-): MixdownOptions["stretch"] {
-    if (algorithm === "Linear") return "linear";
+): Pick<MixdownOptions, "stretch" | "hifiganMelStretch"> {
+    if (algorithm === "Linear") return { stretch: "linear", hifiganMelStretch };
     const stretched = clips.some((c) => c.playback_rate !== 1);
-    return algorithm === "Soundtouch" && stretched ? "soundtouch" : "signalsmith";
+    const stretch = algorithm === "Soundtouch" && stretched ? "soundtouch" : "signalsmith";
+    return { stretch, hifiganMelStretch };
 }
 
 /** The media of these clips, for the DSP Worker. */

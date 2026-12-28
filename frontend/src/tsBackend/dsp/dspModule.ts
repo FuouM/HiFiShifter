@@ -7,10 +7,11 @@
 import type { OutputSpec, TimelineState } from "../serde/kernelSchema.gen.ts";
 import { encode } from "../serde/codec.ts";
 import { ser, toJsonText } from "../serde/ser.ts";
+import type { HostModel, ModelName, ModelOutput, ModelRequest } from "./models.ts";
 import { createWasiShim, MEDIA_DIR } from "./wasiShim.ts";
 
 /** `ABI_VERSION` of the module this file is written for. */
-const ABI_VERSION = 2;
+const ABI_VERSION = 3;
 
 interface DspExports {
     memory: WebAssembly.Memory;
@@ -59,6 +60,22 @@ interface DspExports {
         path: number,
         pathLen: number,
     ): number;
+    hfs_analyze(id: number, idLen: number, framePeriodMs: number): number;
+    hfs_analyze_level_frames(): number;
+    hfs_model_enable(
+        name: number,
+        nameLen: number,
+        identity: number,
+        identityLen: number,
+        config: number,
+        configLen: number,
+    ): number;
+    hfs_model_requests(): number;
+    hfs_model_request(index: number): number;
+    hfs_text_ptr(): number;
+    hfs_text_len(): number;
+    hfs_model_output(dims: number, dimsLen: number, data: number, len: number): number;
+    hfs_model_reset(): void;
 }
 
 /** Decoded audio: interleaved, one or two channels. */
@@ -81,6 +98,8 @@ export interface MixdownOptions {
      * caller's decision, so asking for it is an error.
      */
     stretch?: "signalsmith" | "linear" | "soundtouch";
+    /** Default true: NSF-HiFiGAN stretches the clips it sings itself. */
+    hifiganMelStretch?: boolean;
     /** Adds the audition of MIDI takes, for playback. Default false. */
     midiPreview?: boolean;
 }
@@ -93,6 +112,14 @@ export interface Mixdown {
      * (`pitch_orig`) yet.
      */
     unpitchedClips: number;
+}
+
+/** The analysis of a whole source, one value per frame. */
+export interface Analysis {
+    /** Linear, 1 = full scale. */
+    level: Float32Array;
+    /** MIDI pitch, 0 = unvoiced. Empty without the FCPE model. */
+    midi: Float32Array;
 }
 
 /** A failed DSP call, with the kernel's message. */
@@ -280,6 +307,74 @@ export class DspModule {
         }
     }
 
+    /** Pitch and level of a stored source, as the app analyses a media file. */
+    analyze(id: string, framePeriodMs: number): Analysis {
+        return this.withText(id, (ptr, len) => {
+            const values = this.take(this.dsp.hfs_analyze(ptr, len, framePeriodMs));
+            const frames = this.dsp.hfs_analyze_level_frames();
+            return { level: values.slice(0, frames), midi: values.slice(frames) };
+        });
+    }
+
+    // ── Models the host runs ─────────────────────────────────────────────────────────────
+    //
+    // The module can't wait for a model. A call that needs one ends with `modelRequests()`, and
+    // its result is worthless: run them, hand in the outputs and repeat the call until it
+    // leaves no request. Then `resetModels()`.
+
+    /** From now on calls ask for runs of this model instead of doing without it. */
+    enableModel({ name, identity, config }: HostModel): void {
+        this.withText(name, (...nameArgs) =>
+            this.withText(identity, (...identityArgs) =>
+                this.withText(config, (...configArgs) => {
+                    const done = this.dsp.hfs_model_enable(
+                        ...nameArgs,
+                        ...identityArgs,
+                        ...configArgs,
+                    );
+                    if (done === 0) throw this.error();
+                }),
+            ),
+        );
+    }
+
+    /** The runs the last call waits for. */
+    modelRequests(): ModelRequest[] {
+        return Array.from({ length: this.dsp.hfs_model_requests() }, (_, index) => {
+            const values = this.take(this.dsp.hfs_model_request(index));
+            const { memory, hfs_text_ptr, hfs_text_len } = this.dsp;
+            const text = new Uint8Array(memory.buffer, hfs_text_ptr(), hfs_text_len());
+            const { model, inputs } = JSON.parse(new TextDecoder().decode(text)) as {
+                model: ModelName;
+                inputs: { name: string; dims: number[] }[];
+            };
+            let at = 0;
+            return {
+                model,
+                inputs: inputs.map(({ name, dims }) => {
+                    const len = dims.reduce((a, b) => a * b, 1);
+                    return { name, dims, data: values.slice(at, (at += len)) };
+                }),
+            };
+        });
+    }
+
+    /** Hands in the outputs of all `modelRequests()`, in their order. */
+    supplyModelOutputs(outputs: readonly ModelOutput[]): void {
+        for (const { dims, data } of outputs)
+            this.withText(JSON.stringify(dims), (dimsPtr, dimsLen) =>
+                this.withF32([data], ([ptr]) => {
+                    const taken = this.dsp.hfs_model_output(dimsPtr, dimsLen, ptr, data.length);
+                    if (taken === 0) throw this.error();
+                }),
+            );
+    }
+
+    /** Forgets open requests and outputs: the call is done, or given up. */
+    resetModels(): void {
+        this.dsp.hfs_model_reset();
+    }
+
     private error(): DspError {
         const { memory, hfs_error_ptr, hfs_error_len } = this.dsp;
         const bytes = new Uint8Array(memory.buffer, hfs_error_ptr(), hfs_error_len());
@@ -336,6 +431,7 @@ export function mixdownRequest(tl: TimelineState, options: MixdownOptions): stri
             ["endSec", options.endSec === undefined ? null : ser.f64(options.endSec)],
             ["applyPitchEdit", options.applyPitchEdit ?? true],
             ["stretch", options.stretch ?? "signalsmith"],
+            ["hifiganMelStretch", options.hifiganMelStretch ?? true],
             ["pitchAdjustedRoots", adjusted],
             ["midiPreview", options.midiPreview ?? false],
         ]),

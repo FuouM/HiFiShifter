@@ -202,15 +202,7 @@ pub fn analyze_clip_pitch_and_level_cancellable(
         return None;
     }
 
-    // -- Pitch to MIDI --
-    // When FCPE is unavailable only midi is empty: level is a valuable product on its own.
-    let mut midi: Vec<f32> = Vec::new();
-    if f0_hz.len() >= 2 {
-        midi = Vec::with_capacity(f0_hz.len());
-        for hz in f0_hz {
-            midi.push(hz_to_midi(hz));
-        }
-    } else if want_pitch {
+    if want_pitch && f0_hz.len() < 2 {
         crate::log_limiter::emit_limited_key(
             log::Level::Warn,
             "pitch_clip.few-f0-frames",
@@ -220,15 +212,45 @@ pub fn analyze_clip_pitch_and_level_cancellable(
             ),
         );
     }
+    let midi = clip_midi_from_f0(&f0_hz, level.len(), ck.frame_period_ms);
+    Some(ClipPitchAnalysis { midi, level })
+}
+
+/// [`analyze_clip_pitch_and_level`] over any source of samples, chunked, for a caller that
+/// decoded the media itself. Without a detector the pitch curve is empty.
+pub fn analyze_source_pitch_and_level<S: crate::streaming_pitch::SampleSource>(
+    source: &mut S,
+    frame_period_ms: f64,
+) -> Result<ClipPitchAnalysis, String> {
+    let params = crate::streaming_pitch::StreamParams {
+        analysis_rate: super::cache::ANALYSIS_RATE,
+        frame_period_ms,
+        want_pitch: crate::fcpe_onnx::is_available(),
+        chunking: crate::streaming_pitch::Chunking::from_config(),
+        estimator: &crate::streaming_pitch::FcpeEstimator,
+        cancelled: &|| false,
+    };
+    let streamed = crate::streaming_pitch::analyze_streaming(source, &params)?;
+    let midi = clip_midi_from_f0(&streamed.f0_hz, streamed.level.len(), frame_period_ms);
+    Ok(ClipPitchAnalysis {
+        midi,
+        level: streamed.level,
+    })
+}
+
+/// The clip pitch curve of an analysis: MIDI per frame on the grid of the level curve
+/// (`level_frames`), 0 = no pitch. Empty when the detector gave no curve: the level is a valuable
+/// product on its own.
+pub fn clip_midi_from_f0(f0_hz: &[f64], level_frames: usize, frame_period_ms: f64) -> Vec<f32> {
+    let mut midi: Vec<f32> = Vec::new();
+    if f0_hz.len() >= 2 {
+        midi = f0_hz.iter().map(|&hz| hz_to_midi(hz)).collect();
+    }
 
     // -- Frame grid: `midi` and `level` must be frame-aligned (the single enforcement point) --
     // The level wins: pad a short midi with 0, truncate a long one, never pad the level.
-    if let Some((before, after)) = align_to_level_grid(&mut midi, level.len()) {
-        log::debug!(
-            "[pitch_clip] aligned the f0 grid to the level grid for clip '{}': f0={before} \
-             level={after} -> {after}",
-            clip.name
-        );
+    if let Some((before, after)) = align_to_level_grid(&mut midi, level_frames) {
+        log::debug!("[pitch_clip] aligned the f0 grid to the level grid: {before} -> {after}");
     }
 
     // The cache stores the full-source curve; trim + rate resample happen on demand.
@@ -238,7 +260,7 @@ pub fn analyze_clip_pitch_and_level_cancellable(
         .unwrap_or(0.0)
         .clamp(0.0, 200.0);
     if gap_ms > 0.0 {
-        let gap_frames = ((gap_ms / ck.frame_period_ms.max(0.1)).round() as isize).max(1) as usize;
+        let gap_frames = ((gap_ms / frame_period_ms.max(0.1)).round() as isize).max(1) as usize;
         let mut last = 0.0f32;
         let mut zeros = 0usize;
         for v in midi.iter_mut() {
@@ -253,8 +275,7 @@ pub fn analyze_clip_pitch_and_level_cancellable(
             }
         }
     }
-
-    Some(ClipPitchAnalysis { midi, level })
+    midi
 }
 
 /// One-shot whole-file analysis: the `HIFISHIFTER_PITCH_CHUNK_SEC=0` escape valve and the

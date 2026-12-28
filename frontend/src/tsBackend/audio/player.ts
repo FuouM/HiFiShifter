@@ -261,20 +261,20 @@ export class Player implements HostPlayer {
     private replan(sampleRate: number): void {
         const session = this.source!;
         const { settings, project, timeline } = session;
-        const stretch = (
-            project.stretchAlgorithmOverride ?? settings.defaultStretchAlgorithm
-        ).toLowerCase() as Lowercase<typeof settings.defaultStretchAlgorithm>;
+        const { algorithm, hifiganMelStretch } = session.stretchSettings();
+        const stretch = algorithm.toLowerCase() as Lowercase<typeof algorithm>;
+        const stretches = `${stretch} ${hifiganMelStretch}`;
         const clicks = JSON.stringify([
             settings.metronome,
             settings.swingPercent,
             [project.beatsPerBar, project.gridSize],
             [timeline.bpm, timeline.tempo_map, timeline.project_sec],
         ]);
-        const engine = `${sampleRate} ${stretch}`;
+        const engine = `${sampleRate} ${stretches}`;
         if (!this.dirty && this.signature.startsWith(`${engine}\n${clicks}\n`)) return;
         this.dirty = false;
-        const plan = planStems(timeline, sampleRate, stretch);
-        this.request = { plan, timeline, stretch };
+        const plan = planStems(timeline, sampleRate, stretches);
+        this.request = { plan, timeline, stretch, hifiganMelStretch };
         this.cache.dropStale(plan);
         const signature = `${engine}\n${clicks}\n${JSON.stringify(plan)}`;
         if (signature === this.signature) return;

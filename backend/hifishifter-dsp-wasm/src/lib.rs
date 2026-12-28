@@ -22,11 +22,20 @@
 //! [`hfs_export`], which writes the mix as an audio file, are the only ones that touch files:
 //! the TS host has a folder in memory for them.
 //!
+//! The neural models (FCPE pitch detection and the NSF-HiFiGAN vocoder) run in the host. It says
+//! which it has with [`hfs_model_enable`]. After a [`hfs_mixdown`], [`hfs_export`] or
+//! [`hfs_analyze`] with a [`hfs_model_requests`] above 0 the result is a placeholder: run the
+//! requests, hand every output in with [`hfs_model_output`] and make the same call again, until
+//! nothing is requested. [`hfs_model_reset`] then frees the outputs.
+//!
 //! On wasm the host provides one function, `hifishifter.progress(fraction)`, called during an
 //! export.
 
+mod analysis;
 mod mixdown;
+mod models;
 
+pub use analysis::analyze;
 pub use mixdown::{export, mixdown, MixdownRequest, SourceStore};
 
 use hifishifter_kernel::encode::OutputSpec;
@@ -40,11 +49,14 @@ thread_local! {
     static LAST_LEN: RefCell<usize> = const { RefCell::new(0) };
     static LAST_ERROR: RefCell<String> = const { RefCell::new(String::new()) };
     static LAST_UNPITCHED: RefCell<u32> = const { RefCell::new(0) };
+    static LAST_LEVEL_FRAMES: RefCell<usize> = const { RefCell::new(0) };
+    static LAST_TEXT: RefCell<String> = const { RefCell::new(String::new()) };
+    static OUTPUTS: RefCell<models::Outputs> = RefCell::new(models::Outputs::default());
     static SOURCES: RefCell<SourceStore> = RefCell::new(SourceStore::default());
 }
 
 /// ABI version. Bump when an exported signature changes; the TS loader checks it.
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 
 #[no_mangle]
 pub extern "C" fn hfs_abi_version() -> u32 {
@@ -306,6 +318,114 @@ pub unsafe extern "C" fn hfs_export(
         SOURCES.with(|store| export(request, output, path, &store.borrow(), progress))
     });
     status(written.map(|_| ()))
+}
+
+/// Pitch analysis of the whole source stored under `id`, as the App analyses a media file. The
+/// result is the level of every frame (1.0 = full scale; [`hfs_analyze_level_frames`] of them)
+/// and then the MIDI pitch of the same frames (0 = unvoiced). The pitch is missing without the
+/// FCPE model and for a source shorter than two frames.
+///
+/// # Safety
+/// `id` must point to `id_len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_analyze(
+    id: *const u8,
+    id_len: usize,
+    frame_period_ms: f64,
+) -> *mut f32 {
+    // SAFETY: the caller guarantees `id_len` readable bytes at `id`.
+    let id = unsafe { input_text(id, id_len) };
+    let analysis =
+        id.and_then(|id| SOURCES.with(|store| analyze(&store.borrow(), id, frame_period_ms)));
+    finish(analysis.map(|a| {
+        LAST_LEVEL_FRAMES.with(|frames| *frames.borrow_mut() = a.level.len());
+        [a.level, a.midi].concat()
+    }))
+}
+
+/// Frames of the last [`hfs_analyze`].
+#[no_mangle]
+pub extern "C" fn hfs_analyze_level_frames() -> usize {
+    LAST_LEVEL_FRAMES.with(|frames| *frames.borrow())
+}
+
+/// Declares that the host runs the model `name` (`fcpe` or `nsf_hifigan`). `identity` tells
+/// versions of the model file apart, `config` is its config.json (empty for `fcpe`). Returns 1,
+/// or 0 with an error message.
+///
+/// # Safety
+/// `name`, `identity` and `config` must point to as many readable bytes as their lengths say.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_model_enable(
+    name: *const u8,
+    name_len: usize,
+    identity: *const u8,
+    identity_len: usize,
+    config: *const u8,
+    config_len: usize,
+) -> u32 {
+    // SAFETY: the caller guarantees all three lengths.
+    let (name, identity, config) = unsafe {
+        (
+            input_text(name, name_len),
+            input_text(identity, identity_len),
+            input_text(config, config_len),
+        )
+    };
+    status(name.and_then(|name| models::enable(name, identity?, config?)))
+}
+
+/// How many model runs the last call waits for.
+#[no_mangle]
+pub extern "C" fn hfs_model_requests() -> usize {
+    models::requests().len()
+}
+
+/// The input data of request `index`: its inputs one after the other. [`hfs_text_ptr`] then has
+/// the description, `{"model":"fcpe","inputs":[{"name":"mel","dims":[1,200,128]}]}`.
+#[no_mangle]
+pub extern "C" fn hfs_model_request(index: usize) -> *mut f32 {
+    finish(models::request(index).map(|(description, data)| {
+        LAST_TEXT.with(|text| *text.borrow_mut() = description);
+        data
+    }))
+}
+
+/// Pointer to the last text result (UTF-8, not NUL-terminated).
+#[no_mangle]
+pub extern "C" fn hfs_text_ptr() -> *const u8 {
+    LAST_TEXT.with(|text| text.borrow().as_ptr())
+}
+
+/// Byte length of the last text result.
+#[no_mangle]
+pub extern "C" fn hfs_text_len() -> usize {
+    LAST_TEXT.with(|text| text.borrow().len())
+}
+
+/// Hands in the output of the next request, in their order. `dims` is its shape as a JSON array.
+/// The outputs take effect with the last one. Returns 1, or 0 with an error message; then none
+/// was taken.
+///
+/// # Safety
+/// `dims` must point to `dims_len` readable bytes and `data` to `len` readable `f32` values.
+#[no_mangle]
+pub unsafe extern "C" fn hfs_model_output(
+    dims: *const u8,
+    dims_len: usize,
+    data: *const f32,
+    len: usize,
+) -> u32 {
+    // SAFETY: the caller guarantees both lengths.
+    let (dims, data) = unsafe { (input_text(dims, dims_len), input_slice(data, len)) };
+    status(OUTPUTS.with(|outputs| outputs.borrow_mut().push(dims?, data)))
+}
+
+/// Forgets open requests and outputs: the work is done, or given up.
+#[no_mangle]
+pub extern "C" fn hfs_model_reset() {
+    OUTPUTS.with(|outputs| outputs.borrow_mut().clear());
+    models::reset();
 }
 
 #[cfg(target_arch = "wasm32")]

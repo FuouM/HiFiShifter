@@ -321,9 +321,7 @@ interface Render {
 async function render(session: Session, tl: TimelineState, r: Render): Promise<ExportedMix> {
     const { exportMix } = session.host;
     if (exportMix === undefined) throw new Error("audio export is not available");
-    const stretch =
-        session.project.stretchAlgorithmOverride ?? session.settings.defaultStretchAlgorithm;
-    return exportMix(tl, { ...r, stretch });
+    return exportMix(tl, { ...r, stretch: session.stretchSettings() });
 }
 
 const mixReply = (mix: ExportedMix) => ({

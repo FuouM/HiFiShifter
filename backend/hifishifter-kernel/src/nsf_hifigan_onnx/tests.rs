@@ -16,7 +16,7 @@ fn model_digest_is_cached_and_matches_the_files() {
     // The model normally exists in the dev tree; if not, the digest is None (a legal degradation).
     if let Some(cached) = first {
         let (onnx, cfg) =
-            super::config::resolve_model_paths().expect("digest implies paths resolve");
+            super::model_paths::resolve_model_paths().expect("digest implies paths resolve");
         let expected = super::session::digest_model_files(&onnx, &cfg)
             .expect("digest implies files are readable")
             .to_hex()

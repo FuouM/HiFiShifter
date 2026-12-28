@@ -10,8 +10,10 @@ mod dsp;
 mod mel;
 mod mel_stretch;
 mod model;
+mod model_paths;
 mod prewarm;
 mod run;
+mod runtime;
 mod session;
 
 pub use benchmark::{run_benchmark, run_benchmark_smoke, BenchmarkResults};

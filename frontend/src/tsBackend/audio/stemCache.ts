@@ -26,6 +26,7 @@ export interface StemRequest {
     plan: StemPlan;
     timeline: TimelineState;
     stretch: MixdownOptions["stretch"];
+    hifiganMelStretch: boolean;
 }
 
 const DEFAULT_MAX_BYTES = 768 * 1024 * 1024;
@@ -95,7 +96,7 @@ export class StemCache {
     }
 
     private async render(
-        { timeline, plan, stretch }: StemRequest,
+        { timeline, plan, stretch, hifiganMelStretch }: StemRequest,
         planned: PlannedClip,
         control: { signal: AbortSignal; keep: ReadonlySet<string> },
     ): Promise<Stem> {
@@ -114,6 +115,7 @@ export class StemCache {
                     endSec: planned.startSec + clip.length_sec,
                     // Better heard with the other algorithm than not at all.
                     stretch: stretch === "soundtouch" ? "signalsmith" : stretch,
+                    hifiganMelStretch,
                     applyPitchEdit,
                     midiPreview: true,
                 },

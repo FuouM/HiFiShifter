@@ -8,22 +8,12 @@
  * `analyse`; without it, or when it fails, the entry falls back to the track's curve.
  */
 
-import type {
-    Clip,
-    MidiNoteEvent,
-    TempoPointData,
-    TimelineState,
-} from "../serde/kernelSchema.gen.ts";
-import { clipSourceMediaDurationSec } from "./clip.ts";
+import type { Clip, TempoPointData, TimelineState } from "../serde/kernelSchema.gen.ts";
 import { encodeTrack, smfBytes, tempoUsPerBeat, type Ev } from "./midiExport.ts";
-import { clamp, f32, partialCmp } from "./numeric.ts";
+import { clamp, f32, roundHalfAway as round } from "./numeric.ts";
 import { ScaleCursor, scaleSegments, transposeMidiByScaleSteps } from "./pitchExport.ts";
-import {
-    clipLoopCycleSpanSec,
-    clipPitchSourceNotes,
-    placeNoteOccurrenceFrames,
-    writeRanges,
-} from "./pitchReference.ts";
+import { notesCurve, usize } from "./pitchCurve.ts";
+import { clipPitchSourceNotes } from "./pitchReference.ts";
 import { PROJECT_TICKS_PER_BEAT, TempoTickConverter } from "./tempoIntegration.ts";
 
 /** `MidiExportTrackEntry`. */
@@ -61,9 +51,6 @@ const EXPORT_FRAME_PERIOD_MS = 5;
 const U28_MAX = 0x0fff_ffff;
 
 /** Rust `round` (half away from zero). */
-const round = (v: number) => Math.sign(v) * Math.round(Math.abs(v));
-/** `as usize` of a float: truncated, saturating at 0, NaN to 0. */
-const usize = (v: number) => (Number.isNaN(v) ? 0 : Math.max(Math.trunc(v), 0));
 
 const KEY_SIGNATURES: Record<string, [number, boolean]> = {
     C: [0, false], G: [1, false], D: [2, false], A: [3, false], E: [4, false], B: [5, false],
@@ -351,77 +338,6 @@ function readPitchForTrack(tl: TimelineState, entry: MidiExportTrackEntry): Pitc
         }
     }
     return { ok: true, pitch, fp };
-}
-
-/** `place_note_occurrence_in_loop`: the loop placement of a note, or `null`. */
-function placeInLoop(clip: Clip, note: MidiNoteEvent, fp: number) {
-    const cycle = clipLoopCycleSpanSec(clip);
-    if (cycle === null) return null;
-    const d = clipSourceMediaDurationSec(clip);
-    const revEnd = d !== null && d > 1e-9 ? Math.min(clip.source_end_sec, d) : clip.source_end_sec;
-    return placeNoteOccurrenceFrames(
-        clip.reversed,
-        clip.playback_rate,
-        fp,
-        clip.source_start_sec,
-        revEnd,
-        cycle,
-        note.start_sec,
-        note.end_sec,
-    );
-}
-
-/** The clip's notes over its timeline span (the MIDI branch of `read_pitch_for_clip`). */
-function notesCurve(clip: Clip, notes: readonly MidiNoteEvent[], fp: number): number[] {
-    const clipLen = Math.max(clip.length_sec, 0);
-    const target = usize(Math.max(round((clipLen * 1000) / fp), 1));
-    const curve = new Array<number>(target).fill(0);
-    const write = (from: number, to: number, value: number) => {
-        for (let f = from; f < to; f++) if (value > curve[f] || curve[f] <= 0) curve[f] = value;
-    };
-    const pr =
-        Number.isFinite(clip.playback_rate) && clip.playback_rate > 0 ? clip.playback_rate : 1;
-    let srcEnd = clip.source_end_sec;
-    if (!(srcEnd > 0)) {
-        const ends = notes.map((n) => n.end_sec);
-        const maxEnd =
-            ends.length === 0 ? clipLen : ends.reduce((a, b) => (partialCmp(b, a) >= 0 ? b : a));
-        srcEnd = Math.max(maxEnd, clipLen);
-    }
-    const srcStart =
-        !clip.loop_enabled && clip.reversed ? srcEnd - clipLen * pr : clip.source_start_sec;
-    const srcTotal = srcEnd - srcStart;
-    for (const note of notes) {
-        const placement = placeInLoop(clip, note, fp);
-        if (placement !== null) {
-            for (const [s, e] of writeRanges(placement, target)) write(s, e, note.note);
-            continue;
-        }
-        if (note.end_sec <= srcStart || note.start_sec >= srcEnd) continue;
-        const relStart = Math.max(note.start_sec - srcStart, 0);
-        const relEnd = Math.min(note.end_sec - srcStart, srcTotal);
-        if (relEnd <= relStart) continue;
-        const [effStart, effEnd] = clip.reversed
-            ? [Math.max(srcTotal - relEnd, 0), Math.min(srcTotal - relStart, srcTotal)]
-            : [relStart, relEnd];
-        if (effEnd <= effStart) continue;
-        const from = usize(round(((effStart / pr) * 1000) / fp));
-        const to = Math.min(usize(round(((effEnd / pr) * 1000) / fp)), target);
-        if (from < to) write(from, to, note.note);
-    }
-    if (clip.midi_fill_gaps && target > 0) {
-        const first = curve.findIndex((v) => v > 0);
-        let last = curve.length - 1;
-        while (last >= 0 && !(curve[last] > 0)) last--;
-        if (first >= 0 && first < last) {
-            let lastPitch = 0;
-            for (let i = first; i <= last; i++) {
-                if (curve[i] > 0) lastPitch = curve[i];
-                else if (lastPitch > 0) curve[i] = lastPitch;
-            }
-        }
-    }
-    return curve;
 }
 
 /** `read_pitch_for_clip`: a pitch-reference clip's notes, else its analysed curve. */

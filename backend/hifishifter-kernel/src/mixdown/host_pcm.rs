@@ -356,7 +356,7 @@ pub(super) fn apply_host_pitch_edit(
             return Err("invalid host pitch processor output".into());
         }
         if !hit && !cancel.is_some_and(|cancel| cancel.load(Ordering::Acquire)) {
-            if let Some(key) = persistent {
+            if let Some(key) = persistent.filter(|_| crate::host_inference::complete()) {
                 crate::host_pcm_cache::store(key, sample_rate, &output);
             }
         }
