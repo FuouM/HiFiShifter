@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 #[serde(rename_all = "camelCase")]
 pub struct BenchmarkResults {
     pub cpu_median_ms: f64,
+    /// Real-time factor: see [real_time_factor].
     pub cpu_rt_factor: f64,
     pub gpu_median_ms: Option<f64>,
     pub gpu_rt_factor: Option<f64>,
@@ -132,6 +133,11 @@ fn timed_session_run(
 /// / 44.1 kHz) keeps one CPU run under a second while still being large
 /// enough to amortise GPU dispatch overhead.
 const BENCHMARK_FRAMES: usize = 1024;
+
+/// RTF = inference time / audio duration: smaller is faster, below 1 is faster than real time.
+pub(super) fn real_time_factor(median_ms: f64, audio_sec: f64) -> f64 {
+    (median_ms / 1000.0) / audio_sec
+}
 
 /// The GPU execution providers the benchmark should try, in priority order.
 ///
@@ -262,8 +268,8 @@ fn benchmark_gpu_ep(
             },
         )?;
 
-    let rtf = audio_sec / (median / 1000.0);
-    log::warn!("[benchmark] GPU({ep}): median={median:.1}ms rtf={rtf:.3}x runs={times:?}");
+    let rtf = real_time_factor(median, audio_sec);
+    log::warn!("[benchmark] GPU({ep}): median={median:.1}ms rtf={rtf:.4} runs={times:?}");
     Ok((median, rtf, ep))
 }
 
@@ -409,9 +415,9 @@ pub fn run_benchmark() -> Result<BenchmarkResults, String> {
     }
     cpu_times.sort_by(|a, b| a.total_cmp(b));
     let cpu_median = cpu_times[cpu_times.len() / 2];
-    let cpu_rt_factor = audio_sec / (cpu_median / 1000.0);
+    let cpu_rt_factor = real_time_factor(cpu_median, audio_sec);
     log::debug!(
-        "[benchmark] $2: total={}ms runs={:?} median={cpu_median:.1}ms rtf={cpu_rt_factor:.3}x",
+        "[benchmark] $2: total={}ms runs={:?} median={cpu_median:.1}ms rtf={cpu_rt_factor:.4}",
         t_cpu_total.elapsed().as_millis(),
         cpu_times
     );
@@ -484,14 +490,14 @@ pub fn run_benchmark() -> Result<BenchmarkResults, String> {
                 let timeout = std::time::Duration::from_secs(120);
                 match time_session_runs(&session, frames, runs, timeout, &|| run.heartbeat()) {
                     Ok((times, median)) => {
-                        let rtf = audio_sec / (median / 1000.0);
+                        let rtf = real_time_factor(median, audio_sec);
                         dml_median = Some(median);
                         dml_rt_factor = Some(rtf);
                         // Measured to work: revoke this device's disable bookkeeping so renders can
                         // use it again without restarting the app.
                         crate::vocoder_ort_session::enable_directml(device);
                         log::debug!(
-                            "[benchmark] $2(device={device_desc}): total={}ms runs={times:?} median={median:.1}ms rtf={rtf:.3}x",
+                            "[benchmark] $2(device={device_desc}): total={}ms runs={times:?} median={median:.1}ms rtf={rtf:.4}",
                             dml_total.elapsed().as_millis()
                         );
                     }

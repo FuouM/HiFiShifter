@@ -20,6 +20,7 @@ import { buildSparseClipRenderModel } from "../../runtime/timelineCanvasModel";
 import { clearCanvasPhysical, rasterize } from "../../../renderKernel/canvasRaster";
 import { createTickAxis } from "../../runtime/tickAxis";
 import { drawTimelineCanvas } from "../../runtime/timelineCanvasRenderer";
+import { drawTimelineClipHeaderLayer } from "../../runtime/timelineClipHeaderRenderer";
 import { resolveFontFamily } from "../../runtime/timelineCanvasStyle";
 // 场景重建判定：**行高判据必须与几何构建所用行高同源**（都用内核值，不用 React
 // 镜像）。用镜像会让"内核已换行高、几何还是旧行高"的那一帧逃过重建 —— 画布按旧
@@ -32,6 +33,7 @@ import type { TimelineHostContext } from "./hostContext";
 /** Scene operations (geometry rebuild and detail layer). */
 export interface SceneOps {
     redrawDetails(): void;
+    redrawClipHeaderLayer(view: TimelineViewportState): void;
     positionDetailLayer(view: TimelineViewportState): void;
     snapRenderView(view: TimelineViewportState): TimelineViewportState;
     currentAxis(): TimelineAxis;
@@ -54,6 +56,8 @@ export function createSceneOps(h: TimelineHostContext): SceneOps {
         data,
         detailCanvas,
         detailCtx,
+        headerCanvas,
+        headerCtx,
         onVisibleRowsChange,
         readDpr,
         scroll,
@@ -100,6 +104,42 @@ export function createSceneOps(h: TimelineHostContext): SceneOps {
             groupOutlineOverGl: true,
             originXPx: state.detailWindowStartX,
             originYPx: state.detailWindowStartY,
+        });
+    }
+
+    /**
+     * 重画 clip header 内容层（视口坐标）。
+     *
+     * 【为什么每帧重画】header 的锚点与可用宽度都是 scrollLeft 的函数：clip 左缘
+     * 滚出后内容粘在可见左缘，滚动一下就要重排。这一层只含可见 clip 的 header
+     * 内容（十几个到几十个），远比细节层的淡变曲线 / 音高折线 / 音符预览便宜；
+     * 细节层仍保持滚动零重绘。
+     *
+     * @param view 当前视口状态（渲染吸附后的同一份快照）。
+     * @returns 无返回值。
+     */
+    function redrawClipHeaderLayer(view: TimelineViewportState): void {
+        if (headerCtx === null) return;
+        if (state.viewportWidthPx <= 0 || state.viewportHeightPx <= 0) return;
+        const target = rasterize(
+            headerCanvas,
+            state.viewportWidthPx,
+            state.viewportHeightPx,
+            readDpr(),
+        );
+        headerCtx.setTransform(target.dpr, 0, 0, target.dpr, 0, 0);
+        clearCanvasPhysical(headerCtx, target);
+        headerCtx.translate(-view.scrollLeft, -view.scrollTop);
+        drawTimelineClipHeaderLayer(headerCtx, {
+            width: target.cssWidthPx,
+            height: target.cssHeightPx,
+            clips: state.detailDrawClips,
+            viewportLeftPx: view.scrollLeft,
+            viewportTopPx: view.scrollTop,
+            fontFamily: resolveFontFamily(),
+            darkMode: data().darkMode,
+            activeGroupIds: state.detailActiveGroupIds,
+            disabledGroupIds: state.detailDisabledGroupIds,
         });
     }
 
@@ -460,6 +500,7 @@ export function createSceneOps(h: TimelineHostContext): SceneOps {
 
     return {
         redrawDetails,
+        redrawClipHeaderLayer,
         positionDetailLayer,
         snapRenderView,
         currentAxis,

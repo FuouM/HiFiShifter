@@ -9,6 +9,7 @@ import { resolveVerticalZoomScrollTop } from "../input/verticalZoomRequest";
 import {
     CLIP_HEADER_RATE_BADGE_ANCHOR_WIDTH_PX,
     resolveClipHeaderLayout,
+    resolveClipHeaderViewportGeometry,
 } from "../interaction/clipHeaderLayout";
 import type { HitTestClip } from "../interaction/hitTest";
 import type { TimelineHostContext } from "./hostContext";
@@ -146,52 +147,52 @@ export function createTimelineKernelHostHandle(
             const rowIndex = d.tracks.findIndex((item) => item.id === clip.trackId);
             if (rowIndex < 0) return null;
             const view = scroll.get();
-            const clipWidthPx = Math.max(1, clip.lengthSec * view.pxPerSec);
-            const style = h.buildHeaderStyle(
-                {
-                    id: clip.id,
-                    trackId: clip.trackId,
-                    startSec: clip.startSec,
-                    lengthSec: clip.lengthSec,
-                    muted: clip.muted,
-                    gain: clipItemGain(clip),
-                    playbackRate: clip.playbackRate,
-                    name: clip.name,
-                    groupId: clip.groupId,
-                    isMidiClip: resolveClipContentKind(clip) !== "audio",
-                    contentKind: resolveClipContentKind(clip),
-                },
-                clipWidthPx,
-            );
             const clipLeftPx = clip.startSec * view.pxPerSec;
+            const clipWidthPx = Math.max(1, clip.lengthSec * view.pxPerSec);
+            const hitClip: HitTestClip = {
+                id: clip.id,
+                trackId: clip.trackId,
+                startSec: clip.startSec,
+                lengthSec: clip.lengthSec,
+                muted: clip.muted,
+                gain: clipItemGain(clip),
+                playbackRate: clip.playbackRate,
+                name: clip.name,
+                groupId: clip.groupId,
+                isMidiClip: resolveClipContentKind(clip) !== "audio",
+                contentKind: resolveClipContentKind(clip),
+            };
+            /*
+             * 与绘制 / 命中同一套视口几何：clip 左缘滚出后锚点跟着视口左缘走
+             * （sticky），宽度用可见部分的重排档位。行内编辑浮层必须落在这块
+             * 可见布局上，否则滚动后输入框会停在屏幕外的旧内容坐标。
+             */
+            const trailingOverlapPx = h.trailingHeaderOverlapPxOf({
+                clip: hitClip,
+                trackIndex: rowIndex,
+            });
+            const geometry = resolveClipHeaderViewportGeometry({
+                clipLeftPx,
+                clipWidthPx,
+                trailingOverlapPx,
+                viewportLeftPx: view.scrollLeft,
+                viewportWidthPx: state.viewportWidthPx,
+            });
+            if (geometry.availableWidthPx <= 0) return null;
+            const style = h.buildHeaderStyle(hitClip, geometry.availableWidthPx);
+            const anchorLeftPx = clipLeftPx + geometry.contentLeftPx;
             const rowTopPx = rowIndex * view.rowHeight;
+            const headerLayout = resolveClipHeaderLayout({
+                clipWidthPx: geometry.availableWidthPx,
+                trailingOverlapPx: 0,
+                leadingControlsWidth: style.leadingControlsWidth,
+                showGainLabel: style.showGainLabel,
+                showPlaybackRate: style.showPlaybackRate,
+                gainLabelWidth: style.gainLabelWidth,
+                rateLabelWidth: style.rateLabelWidth,
+            });
             if (field === "name") {
-                const hitClip: HitTestClip = {
-                    id: clip.id,
-                    trackId: clip.trackId,
-                    startSec: clip.startSec,
-                    lengthSec: clip.lengthSec,
-                    muted: clip.muted,
-                    gain: clipItemGain(clip),
-                    playbackRate: clip.playbackRate,
-                    name: clip.name,
-                    groupId: clip.groupId,
-                    isMidiClip: resolveClipContentKind(clip) !== "audio",
-                    contentKind: resolveClipContentKind(clip),
-                };
-                const headerLayout = resolveClipHeaderLayout({
-                    clipWidthPx,
-                    trailingOverlapPx: h.trailingHeaderOverlapPxOf({
-                        clip: hitClip,
-                        trackIndex: rowIndex,
-                    }),
-                    leadingControlsWidth: style.leadingControlsWidth,
-                    showGainLabel: style.showGainLabel,
-                    showPlaybackRate: style.showPlaybackRate,
-                    gainLabelWidth: style.gainLabelWidth,
-                    rateLabelWidth: style.rateLabelWidth,
-                });
-                const left = clipLeftPx + headerLayout.nameLeftPx;
+                const left = anchorLeftPx + headerLayout.nameLeftPx;
                 const available = headerLayout.nameWidthPx;
                 return {
                     contentLeftPx: left,
@@ -200,48 +201,14 @@ export function createTimelineKernelHostHandle(
                 };
             }
             if (field === "gain") {
-                const headerLayout = resolveClipHeaderLayout({
-                    clipWidthPx,
-                    trailingOverlapPx: h.trailingHeaderOverlapPxOf({
-                        clip: {
-                            id: clip.id,
-                            trackId: clip.trackId,
-                            startSec: clip.startSec,
-                            lengthSec: clip.lengthSec,
-                        },
-                        trackIndex: rowIndex,
-                    }),
-                    leadingControlsWidth: style.leadingControlsWidth,
-                    showGainLabel: style.showGainLabel,
-                    showPlaybackRate: style.showPlaybackRate,
-                    gainLabelWidth: style.gainLabelWidth,
-                    rateLabelWidth: style.rateLabelWidth,
-                });
                 return {
-                    contentLeftPx: clipLeftPx + headerLayout.gainLabelLeftPx,
+                    contentLeftPx: anchorLeftPx + headerLayout.gainLabelLeftPx,
                     contentTopPx: rowTopPx,
                     widthPx: CLIP_HEADER_RATE_BADGE_ANCHOR_WIDTH_PX,
                 };
             }
-            const headerLayout = resolveClipHeaderLayout({
-                clipWidthPx,
-                trailingOverlapPx: h.trailingHeaderOverlapPxOf({
-                    clip: {
-                        id: clip.id,
-                        trackId: clip.trackId,
-                        startSec: clip.startSec,
-                        lengthSec: clip.lengthSec,
-                    },
-                    trackIndex: rowIndex,
-                }),
-                leadingControlsWidth: style.leadingControlsWidth,
-                showGainLabel: style.showGainLabel,
-                showPlaybackRate: style.showPlaybackRate,
-                gainLabelWidth: style.gainLabelWidth,
-                rateLabelWidth: style.rateLabelWidth,
-            });
             return {
-                contentLeftPx: clipLeftPx + headerLayout.rateLabelLeftPx,
+                contentLeftPx: anchorLeftPx + headerLayout.rateLabelLeftPx,
                 contentTopPx: rowTopPx,
                 widthPx: CLIP_HEADER_RATE_BADGE_ANCHOR_WIDTH_PX,
             };

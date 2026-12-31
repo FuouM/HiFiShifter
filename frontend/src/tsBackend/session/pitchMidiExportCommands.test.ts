@@ -57,7 +57,19 @@ describe("parseMidiExportRequest", () => {
             bpm: 90.5,
             beatsPerBar: 3,
             baseScale: "Am",
+            segmentationMode: "auto",
+            exportSlidesAsPitchBend: false,
+            moveExportRegionToStart: false,
         });
+        const options = parseMidiExportRequest({
+            ...REQUEST,
+            segmentation_mode: "legacy",
+            exportSlidesAsPitchBend: true,
+            move_export_region_to_start: true,
+        });
+        expect(options.segmentationMode).toBe("legacy");
+        expect(options.exportSlidesAsPitchBend).toBe(true);
+        expect(options.moveExportRegionToStart).toBe(true);
     });
 
     it("rejects what serde rejects", () => {
@@ -71,6 +83,10 @@ describe("parseMidiExportRequest", () => {
         expect(bad({ project_scale_notes: [1.5] })).toThrow("`project_scale_notes`");
         expect(bad({ beats_per_bar: -1 })).toThrow("expected u32");
         expect(bad({ beats_per_bar: 2 ** 32 })).toThrow("expected u32");
+        expect(bad({ segmentation_mode: "game" })).toThrow("`segmentation_mode`");
+        expect(bad({ segmentationMode: null })).toThrow("`segmentation_mode`");
+        expect(bad({ exportSlidesAsPitchBend: null })).toThrow("`export_slides_as_pitch_bend`");
+        expect(bad({ moveExportRegionToStart: 1 })).toThrow("`move_export_region_to_start`");
         expect(bad({ bpm: "120" })).toThrow("`bpm`");
         expect(bad({ output_path: undefined })).toThrow("`output_path`");
         expect(bad({ tracks: [{ track_id: "t" }] })).toThrow("`root_track_id`");
@@ -135,6 +151,73 @@ describe("export_pitch_to_midi", () => {
             },
         });
         expect(reply).toEqual({ ok: false, error: "export_pitch_to_midi join failed: boom" });
+    });
+});
+
+describe("a running pitch MIDI export", () => {
+    /** An export stopped inside the analysis of its first entry until `release` is called. */
+    async function started() {
+        const { fs, session } = await makeSession();
+        let release!: (curve: number[] | null) => void;
+        const reading = new Promise<void>((reached) => {
+            let calls = 0;
+            session.host.clipExportPitch = () => {
+                if (++calls > 1) return Promise.resolve(new Array<number>(200).fill(60));
+                reached();
+                return new Promise((resolve) => (release = resolve));
+            };
+        });
+        const audio = session.timeline.clips.find((c) => c.source_path !== null)!;
+        const track = {
+            track_id: audio.track_id,
+            root_track_id: audio.track_id,
+            name: "a",
+            start_sec: 0,
+            end_sec: 1,
+            clip_id: audio.id,
+        };
+        const request = { ...REQUEST, tracks: [track, track] };
+        const reply = COMMAND_HANDLERS.export_pitch_to_midi(session, { request });
+        await reading;
+        return { fs, session, reply, release: (curve: number[] | null) => release(curve) };
+    }
+    const idle = {
+        active: false,
+        stage: "",
+        completedWindows: 0,
+        totalWindows: 0,
+        message: null,
+    };
+
+    it("tells its progress and refuses a second one", async () => {
+        const { session, reply, release } = await started();
+        expect(COMMAND_HANDLERS.get_pitch_midi_export_progress(session, {})).toEqual({
+            ...idle,
+            active: true,
+            stage: "reading",
+            totalWindows: 2,
+        });
+        expect(await COMMAND_HANDLERS.export_pitch_to_midi(session, { request: REQUEST })).toEqual({
+            ok: false,
+            error: "pitch_midi_export_busy",
+        });
+        release(new Array<number>(200).fill(60));
+        expect(await reply).toMatchObject({ ok: true, outputPath: "/out/pitch.mid", noteCount: 2 });
+        expect(COMMAND_HANDLERS.get_pitch_midi_export_progress(session, {})).toEqual(idle);
+    });
+
+    it("stops when cancelled, and writes nothing", async () => {
+        const { fs, session, reply, release } = await started();
+        expect(COMMAND_HANDLERS.cancel_pitch_midi_export(session, {})).toEqual({ ok: true });
+        release(new Array<number>(200).fill(60));
+        expect(await reply).toEqual({ ok: false, error: "cancelled" });
+        expect(await fs.exists("/out/pitch.mid")).toBe(false);
+        // A cancel with nothing running does not stop the next export.
+        COMMAND_HANDLERS.cancel_pitch_midi_export(session, {});
+        expect(await COMMAND_HANDLERS.export_pitch_to_midi(session, { request: REQUEST })).toEqual({
+            ok: false,
+            error: "no_pitch_data",
+        });
     });
 });
 

@@ -733,12 +733,12 @@ pub fn analyze_source_file(
         })
 }
 
-/// Audio length limit per inference (seconds). GAME cost is ~O(T²) at 100 fps; longer input
-/// must be cut by `split_waveform`.
-pub const GAME_MAX_WINDOW_SEC: f64 = 60.0;
+/// Audio length limit per inference (seconds). GAME cost is ~O(T²) at 100 fps, and 50 s blocks
+/// hung the GPU driver on a 4 GB card (see the docs page).
+pub const GAME_MAX_WINDOW_SEC: f64 = 30.0;
 
-/// Seconds of context added on each side of a window. D3PM boundaries depend on context, so
-/// results are cropped back to the original window and truncated pseudo-segments are dropped.
+/// Seconds of context added on each side of a window, since D3PM boundaries depend on context.
+/// Only events that intersect the original window are kept, with their full bounds.
 pub const GAME_WINDOW_PAD_SEC: f64 = 1.0;
 
 /// Window cache keyed by content + range + model + inference parameters. It does not reuse
@@ -867,8 +867,8 @@ pub fn merged_window_count(windows: &[(f64, f64)], pad_sec: f64) -> usize {
 /// (see the docs page for why).
 ///
 /// Windows are padded by `pad_sec`, overlapping / adjacent ones are merged, and each merged
-/// range runs one inference. Results are split by the original windows (pseudo-segments cut
-/// off by the pad fall outside and are dropped).
+/// range runs one inference. Each original window gets the events that intersect it, with
+/// their full source bounds.
 ///
 /// `cancelled` is checked at each range boundary; on cancel it returns
 /// `Err("analysis cancelled")` and writes no cache (a half result is worse than none).
@@ -938,6 +938,11 @@ pub fn analyze_source_windows(
             end_ms: (hi * 1000.0).round().max(0.0) as u64,
         };
         if let Some(events) = cache.get(&key) {
+            log::debug!(
+                "GAME window {}/{total}: {lo:.2}s..{hi:.2}s cache hit ({} events)",
+                index + 1,
+                events.len()
+            );
             collected.extend(events);
             progress(index + 1, total);
             continue;
@@ -953,6 +958,13 @@ pub fn analyze_source_windows(
                 "GAME analysis is known to be impossible for this content ({failure_key})"
             ));
         }
+        // Logged before and after: if a window hangs the GPU, the log names it.
+        let infer_started = std::time::Instant::now();
+        log::info!(
+            "GAME window {}/{total}: {lo:.2}s..{hi:.2}s ({} samples) inference start",
+            index + 1,
+            end_sample - start_sample
+        );
         let events = match infer_range(model_dir, &mono[start_sample..end_sample], *lo, inference) {
             Ok(events) => events,
             Err(error) => {
@@ -968,6 +980,12 @@ pub fn analyze_source_windows(
                 return Err(error);
             }
         };
+        log::info!(
+            "GAME window {}/{total}: inference done in {} ms ({} events)",
+            index + 1,
+            infer_started.elapsed().as_millis(),
+            events.len()
+        );
         {
             let mut table = game_failures().lock_or_recover();
             table.remove(&failure_key);
@@ -978,18 +996,28 @@ pub fn analyze_source_windows(
     }
     drop(cache);
     collected.sort_by(|a, b| a.start_sec.total_cmp(&b.start_sec));
-    // Split by the original windows: pseudo-segments cut by the pad fall outside and are dropped.
     for (index, (start, end)) in windows.iter().enumerate() {
         if !(start.is_finite() && end.is_finite() && *end > *start + 1e-9) {
             continue;
         }
-        out[index] = collected
-            .iter()
-            .filter(|event| event.start_sec >= *start - 1e-9 && event.end_sec <= *end + 1e-9)
-            .cloned()
-            .collect();
+        out[index] = events_intersecting_window(&collected, (*start, *end));
     }
     Ok(out)
+}
+
+/// The events that intersect `window`, with their full bounds. Requiring them to lie inside it
+/// left short clips empty, so the frontend analysed them again forever. The 1e-6 matches the
+/// frontend's `applyClipSyllableAnalysis`, which rejects anything narrower as stale.
+fn events_intersecting_window(events: &[GameNoteEvent], window: (f64, f64)) -> Vec<GameNoteEvent> {
+    let (start, end) = window;
+    if !(start.is_finite() && end.is_finite() && end > start + 1e-9) {
+        return Vec::new();
+    }
+    events
+        .iter()
+        .filter(|event| event.end_sec > start + 1e-6 && event.start_sec < end - 1e-6)
+        .cloned()
+        .collect()
 }
 
 static GAME_WINDOW_CACHE: std::sync::OnceLock<std::sync::Mutex<GameWindowCache>> =
@@ -1128,7 +1156,7 @@ mod tests;
 
 #[cfg(test)]
 mod window_tests {
-    use super::{merge_windows, GAME_MAX_WINDOW_SEC};
+    use super::{events_intersecting_window, merge_windows, GameNoteEvent, GAME_MAX_WINDOW_SEC};
 
     /// Adjacent / overlapping windows merge into one inference: 52 adjacent clips must not run 52.
     #[test]
@@ -1151,14 +1179,41 @@ mod window_tests {
         assert!((at_tail[0].1 - 100.0).abs() < 1e-9, "终点不得超过媒体末尾");
     }
 
-    /// A range over the per-run limit must be cut again: GAME cost is O(T²), 60 s is a hard limit.
+    /// A range over the per-run limit must be cut again: GAME cost is O(T²), so `GAME_MAX_WINDOW_SEC` is a hard limit.
     #[test]
     fn an_oversized_range_is_chunked() {
         let ranges = merge_windows(&[(0.0, 150.0)], 0.0, 200.0);
-        assert_eq!(ranges.len(), 3, "{ranges:?}");
+        assert_eq!(ranges.len(), 5, "{ranges:?}");
         for (lo, hi, _) in &ranges {
             assert!(hi - lo <= GAME_MAX_WINDOW_SEC + 1e-9);
         }
+    }
+
+    /// 60 s used to pass and was then cut into 50 s blocks without padding.
+    #[test]
+    fn a_sixty_second_request_is_split_into_padded_windows() {
+        let ranges = merge_windows(&[(0.0, 60.0)], 0.0, 100.0);
+        assert!(ranges.len() >= 2, "{ranges:?}");
+        for (lo, hi, _) in &ranges {
+            assert!(hi - lo <= GAME_MAX_WINDOW_SEC + 1e-9);
+        }
+    }
+
+    #[test]
+    fn window_slicing_keeps_intersecting_events_without_clipping_their_bounds() {
+        let event = |start_sec, end_sec, midi_note, voiced| GameNoteEvent {
+            start_sec,
+            end_sec,
+            midi_note,
+            voiced,
+        };
+        let events = [
+            event(21.9472, 22.1472, 72.0, false),
+            event(22.1472, 22.8972, 68.0, true),
+            event(22.8972, 24.1672, 69.0, true),
+        ];
+        let out = events_intersecting_window(&events, (22.9472287, 23.1763678));
+        assert_eq!(out, [events[2].clone()]);
     }
 
     /// Invalid windows (zero-width / non-finite) produce no inference and take no index.

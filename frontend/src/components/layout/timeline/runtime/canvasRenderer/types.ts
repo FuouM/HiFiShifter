@@ -126,8 +126,9 @@ export interface DrawTimelineCanvasArgs {
      * GL 块面渲染器（P3，dev 开关控制）。
      *
      * 提供时，clip 的**主体块面**（header / body / 前导重叠区 / 分隔线 /
-     * 分隔缝 / 描边）改由它实例化绘制，本函数只画细节层（旋钮 / 徽标 /
-     * 文字 / 淡变 / 吸附三角）。不提供时全部走 Canvas2D 合批路径。
+     * 分隔缝 / 描边）改由它实例化绘制，本函数只画 body 级细节（淡变 / 吸附
+     * 三角）。header 内容由 `timelineClipHeaderRenderer` 的视口层另行绘制。
+     * 不提供时全部走 Canvas2D 合批路径。
      *
      * 编组激活的 clip 会自动退回 Canvas2D：它的外圈描边伸出矩形 2px，
      * 超出 GL 渲染器的单矩形模型。

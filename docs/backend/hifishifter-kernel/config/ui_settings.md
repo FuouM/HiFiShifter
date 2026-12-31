@@ -83,6 +83,12 @@ because a command that a later version removes must disappear quietly instead of
 config. The backend removes empty and repeated ids; the frontend filters unknown ones, because the
 command table is there.
 
+## `UiSettings::pitch_midi_export_*`
+
+The last options of the pitch-curve MIDI export dialog. They are user preferences, not project
+data. An unknown segmentation mode becomes `auto` and a blank path means none; the frontend checks
+both too.
+
 ## `UiSettings::ripple_enabled` / `ripple_mode`
 
 Why `Option<bool>` and not `bool`: it explicitly expresses "this key does not exist in the

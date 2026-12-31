@@ -41,7 +41,7 @@ export interface SplitTransitionSettings {
 
 export const DEFAULT_SPLIT_TRANSITION_SETTINGS: SplitTransitionSettings = {
     enabled: true,
-    mode: "overlap",
+    mode: "fade",
     durationUnit: "seconds",
     durationSec: 0.01,
     durationPercent: 1,

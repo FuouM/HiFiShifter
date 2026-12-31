@@ -10,6 +10,7 @@
         "baseScale": "C",
         "beatsPerBar": 4,
         "bpm": 120.0,
+        "exportSlidesAsPitchBend": true,
         "outputPath": "",
         "projectScaleNotes": [
           0,
@@ -29,6 +30,7 @@
         "baseScale": "C",
         "beatsPerBar": 4,
         "bpm": 120.0,
+        "exportSlidesAsPitchBend": true,
         "outputPath": "",
         "projectScaleNotes": [
           0,
@@ -136,6 +138,7 @@
         "baseScale": "F#m",
         "beatsPerBar": 3,
         "bpm": 132.5,
+        "exportSlidesAsPitchBend": true,
         "outputPath": "",
         "projectScaleNotes": [
           0,
@@ -191,6 +194,7 @@
         "baseScale": "Ebm",
         "beatsPerBar": 7,
         "bpm": 90.0,
+        "exportSlidesAsPitchBend": true,
         "outputPath": "",
         "projectScaleNotes": [
           0,
@@ -293,6 +297,7 @@
         "baseScale": "A",
         "beatsPerBar": 4,
         "bpm": 120.0,
+        "exportSlidesAsPitchBend": true,
         "outputPath": "",
         "projectScaleNotes": [
           0,
@@ -333,6 +338,7 @@
         "baseScale": "nonsense",
         "beatsPerBar": 4,
         "bpm": 120.0,
+        "exportSlidesAsPitchBend": true,
         "outputPath": "",
         "projectScaleNotes": [
           0,
@@ -364,6 +370,7 @@
         "baseScale": "C",
         "beatsPerBar": 4,
         "bpm": 120.0,
+        "exportSlidesAsPitchBend": true,
         "outputPath": "",
         "projectScaleNotes": [
           0,
@@ -426,6 +433,7 @@
         "baseScale": "C",
         "beatsPerBar": 4,
         "bpm": 120.0,
+        "exportSlidesAsPitchBend": true,
         "outputPath": "",
         "projectScaleNotes": [
           0,
@@ -1590,6 +1598,7 @@
         "baseScale": "C",
         "beatsPerBar": 4,
         "bpm": 120.0,
+        "exportSlidesAsPitchBend": true,
         "outputPath": "",
         "projectScaleNotes": [
           0,
@@ -1678,6 +1687,7 @@
         "baseScale": "C",
         "beatsPerBar": 4,
         "bpm": 120.0,
+        "exportSlidesAsPitchBend": true,
         "outputPath": "",
         "projectScaleNotes": [
           0,
@@ -1780,6 +1790,7 @@
         "baseScale": "C",
         "beatsPerBar": 4,
         "bpm": 120.0,
+        "exportSlidesAsPitchBend": true,
         "outputPath": "",
         "projectScaleNotes": [
           0,
@@ -1824,6 +1835,7 @@
         "baseScale": "C",
         "beatsPerBar": 4,
         "bpm": 120.0,
+        "exportSlidesAsPitchBend": true,
         "outputPath": "",
         "projectScaleNotes": [
           0,
@@ -1845,6 +1857,2150 @@
           }
         ]
       }
+    },
+    {
+      "ms": 5.0,
+      "op": "frame_period",
+      "root": "track_bus"
+    },
+    {
+      "op": "clear",
+      "root": "track_bus"
+    },
+    {
+      "field": "pitch_edit",
+      "first": 10,
+      "op": "pitch",
+      "root": "track_bus",
+      "runs": [
+        [
+          60,
+          60.1
+        ],
+        [
+          40,
+          62.0
+        ],
+        [
+          30,
+          0.0
+        ],
+        [
+          1,
+          50.0
+        ],
+        [
+          1,
+          50.075
+        ],
+        [
+          1,
+          50.15
+        ],
+        [
+          1,
+          50.225
+        ],
+        [
+          1,
+          50.3
+        ],
+        [
+          1,
+          50.375
+        ],
+        [
+          1,
+          50.45
+        ],
+        [
+          1,
+          50.525
+        ],
+        [
+          1,
+          50.6
+        ],
+        [
+          1,
+          50.675
+        ],
+        [
+          1,
+          50.75
+        ],
+        [
+          1,
+          50.825
+        ],
+        [
+          1,
+          50.9
+        ],
+        [
+          1,
+          50.975
+        ],
+        [
+          1,
+          51.05
+        ],
+        [
+          1,
+          51.125
+        ],
+        [
+          1,
+          51.2
+        ],
+        [
+          1,
+          51.275
+        ],
+        [
+          1,
+          51.35
+        ],
+        [
+          1,
+          51.425
+        ],
+        [
+          1,
+          51.5
+        ],
+        [
+          1,
+          51.575
+        ],
+        [
+          1,
+          51.65
+        ],
+        [
+          1,
+          51.725
+        ],
+        [
+          1,
+          51.8
+        ],
+        [
+          1,
+          51.875
+        ],
+        [
+          1,
+          51.95
+        ],
+        [
+          1,
+          52.025
+        ],
+        [
+          1,
+          52.1
+        ],
+        [
+          1,
+          52.175
+        ],
+        [
+          1,
+          52.25
+        ],
+        [
+          1,
+          52.325
+        ],
+        [
+          1,
+          52.4
+        ],
+        [
+          1,
+          52.475
+        ],
+        [
+          1,
+          52.55
+        ],
+        [
+          1,
+          52.625
+        ],
+        [
+          1,
+          52.7
+        ],
+        [
+          1,
+          52.775
+        ],
+        [
+          1,
+          52.85
+        ],
+        [
+          1,
+          52.925
+        ],
+        [
+          1,
+          53.0
+        ],
+        [
+          1,
+          53.075
+        ],
+        [
+          1,
+          53.15
+        ],
+        [
+          1,
+          53.225
+        ],
+        [
+          1,
+          53.3
+        ],
+        [
+          1,
+          53.375
+        ],
+        [
+          1,
+          53.45
+        ],
+        [
+          1,
+          53.525
+        ],
+        [
+          1,
+          53.6
+        ],
+        [
+          1,
+          53.675
+        ],
+        [
+          1,
+          53.75
+        ],
+        [
+          1,
+          53.825
+        ],
+        [
+          1,
+          53.9
+        ],
+        [
+          1,
+          53.975
+        ],
+        [
+          1,
+          54.05
+        ],
+        [
+          1,
+          54.125
+        ],
+        [
+          1,
+          54.2
+        ],
+        [
+          1,
+          54.275
+        ],
+        [
+          1,
+          54.35
+        ],
+        [
+          1,
+          54.425
+        ],
+        [
+          1,
+          54.5
+        ],
+        [
+          1,
+          54.575
+        ],
+        [
+          1,
+          54.65
+        ],
+        [
+          1,
+          54.725
+        ],
+        [
+          1,
+          54.8
+        ],
+        [
+          1,
+          54.875
+        ],
+        [
+          1,
+          54.95
+        ],
+        [
+          1,
+          55.025
+        ],
+        [
+          1,
+          55.1
+        ],
+        [
+          1,
+          55.175
+        ],
+        [
+          1,
+          55.25
+        ],
+        [
+          1,
+          55.325
+        ],
+        [
+          1,
+          55.4
+        ],
+        [
+          1,
+          55.475
+        ],
+        [
+          1,
+          55.55
+        ],
+        [
+          1,
+          55.625
+        ],
+        [
+          1,
+          55.7
+        ],
+        [
+          1,
+          55.775
+        ],
+        [
+          1,
+          55.85
+        ],
+        [
+          1,
+          55.925
+        ],
+        [
+          20,
+          56.0
+        ],
+        [
+          20,
+          57.0
+        ],
+        [
+          10,
+          0.0
+        ],
+        [
+          1,
+          45.0
+        ],
+        [
+          1,
+          45.266666666666666
+        ],
+        [
+          1,
+          45.53333333333333
+        ],
+        [
+          1,
+          45.8
+        ],
+        [
+          1,
+          46.06666666666667
+        ],
+        [
+          1,
+          46.333333333333336
+        ],
+        [
+          1,
+          46.6
+        ],
+        [
+          1,
+          46.86666666666667
+        ],
+        [
+          1,
+          47.13333333333333
+        ],
+        [
+          1,
+          47.4
+        ],
+        [
+          1,
+          47.666666666666664
+        ],
+        [
+          1,
+          47.93333333333333
+        ],
+        [
+          1,
+          48.2
+        ],
+        [
+          1,
+          48.46666666666667
+        ],
+        [
+          1,
+          48.733333333333334
+        ],
+        [
+          1,
+          49.0
+        ],
+        [
+          1,
+          49.266666666666666
+        ],
+        [
+          1,
+          49.53333333333333
+        ],
+        [
+          1,
+          49.8
+        ],
+        [
+          1,
+          50.06666666666666
+        ],
+        [
+          1,
+          50.333333333333336
+        ],
+        [
+          1,
+          50.6
+        ],
+        [
+          1,
+          50.86666666666667
+        ],
+        [
+          1,
+          51.13333333333333
+        ],
+        [
+          1,
+          51.4
+        ],
+        [
+          1,
+          51.666666666666664
+        ],
+        [
+          1,
+          51.93333333333334
+        ],
+        [
+          1,
+          52.2
+        ],
+        [
+          1,
+          52.46666666666667
+        ],
+        [
+          1,
+          52.733333333333334
+        ],
+        [
+          1,
+          53.0
+        ],
+        [
+          1,
+          53.266666666666666
+        ],
+        [
+          1,
+          53.53333333333333
+        ],
+        [
+          1,
+          53.8
+        ],
+        [
+          1,
+          54.06666666666666
+        ],
+        [
+          1,
+          54.333333333333336
+        ],
+        [
+          1,
+          54.6
+        ],
+        [
+          1,
+          54.86666666666667
+        ],
+        [
+          1,
+          55.13333333333333
+        ],
+        [
+          1,
+          55.4
+        ],
+        [
+          1,
+          55.666666666666664
+        ],
+        [
+          1,
+          55.93333333333334
+        ],
+        [
+          1,
+          56.2
+        ],
+        [
+          1,
+          56.46666666666667
+        ],
+        [
+          1,
+          56.733333333333334
+        ],
+        [
+          1,
+          57.0
+        ],
+        [
+          1,
+          57.266666666666666
+        ],
+        [
+          1,
+          57.53333333333333
+        ],
+        [
+          1,
+          57.8
+        ],
+        [
+          1,
+          58.06666666666666
+        ],
+        [
+          1,
+          58.333333333333336
+        ],
+        [
+          1,
+          58.6
+        ],
+        [
+          1,
+          58.86666666666667
+        ],
+        [
+          1,
+          59.13333333333333
+        ],
+        [
+          1,
+          59.4
+        ],
+        [
+          1,
+          59.666666666666664
+        ],
+        [
+          1,
+          59.93333333333334
+        ],
+        [
+          1,
+          60.2
+        ],
+        [
+          1,
+          60.46666666666667
+        ],
+        [
+          1,
+          60.733333333333334
+        ],
+        [
+          1,
+          61.0
+        ],
+        [
+          1,
+          61.266666666666666
+        ],
+        [
+          1,
+          61.53333333333333
+        ],
+        [
+          1,
+          61.8
+        ],
+        [
+          1,
+          62.06666666666666
+        ],
+        [
+          1,
+          62.33333333333333
+        ],
+        [
+          1,
+          62.6
+        ],
+        [
+          1,
+          62.86666666666667
+        ],
+        [
+          1,
+          63.13333333333333
+        ],
+        [
+          1,
+          63.4
+        ],
+        [
+          1,
+          63.66666666666667
+        ],
+        [
+          1,
+          63.93333333333334
+        ],
+        [
+          1,
+          64.2
+        ],
+        [
+          1,
+          64.46666666666667
+        ],
+        [
+          1,
+          64.73333333333333
+        ],
+        [
+          1,
+          65.0
+        ],
+        [
+          1,
+          65.26666666666667
+        ],
+        [
+          1,
+          65.53333333333333
+        ],
+        [
+          1,
+          65.8
+        ],
+        [
+          1,
+          66.06666666666666
+        ],
+        [
+          1,
+          66.33333333333333
+        ],
+        [
+          1,
+          66.6
+        ],
+        [
+          1,
+          66.86666666666667
+        ],
+        [
+          1,
+          67.13333333333333
+        ],
+        [
+          1,
+          67.4
+        ],
+        [
+          1,
+          67.66666666666667
+        ],
+        [
+          1,
+          67.93333333333334
+        ],
+        [
+          1,
+          68.2
+        ],
+        [
+          1,
+          68.46666666666667
+        ],
+        [
+          1,
+          68.73333333333333
+        ],
+        [
+          15,
+          0.0
+        ],
+        [
+          24,
+          72.5
+        ],
+        [
+          24,
+          71.4
+        ],
+        [
+          5,
+          0.0
+        ],
+        [
+          1,
+          36.0
+        ],
+        [
+          1,
+          36.375
+        ],
+        [
+          1,
+          36.75
+        ],
+        [
+          1,
+          37.125
+        ],
+        [
+          1,
+          37.5
+        ],
+        [
+          1,
+          37.875
+        ],
+        [
+          1,
+          38.25
+        ],
+        [
+          1,
+          38.625
+        ],
+        [
+          1,
+          39.0
+        ],
+        [
+          1,
+          39.375
+        ],
+        [
+          1,
+          39.75
+        ],
+        [
+          1,
+          40.125
+        ],
+        [
+          1,
+          40.5
+        ],
+        [
+          1,
+          40.875
+        ],
+        [
+          1,
+          41.25
+        ],
+        [
+          1,
+          41.625
+        ],
+        [
+          1,
+          42.0
+        ],
+        [
+          1,
+          42.375
+        ],
+        [
+          1,
+          42.75
+        ],
+        [
+          1,
+          43.125
+        ],
+        [
+          1,
+          43.5
+        ],
+        [
+          1,
+          43.875
+        ],
+        [
+          1,
+          44.25
+        ],
+        [
+          1,
+          44.625
+        ],
+        [
+          1,
+          45.0
+        ],
+        [
+          1,
+          45.375
+        ],
+        [
+          1,
+          45.75
+        ],
+        [
+          1,
+          46.125
+        ],
+        [
+          1,
+          46.5
+        ],
+        [
+          1,
+          46.875
+        ],
+        [
+          1,
+          47.25
+        ],
+        [
+          1,
+          47.625
+        ],
+        [
+          1,
+          48.0
+        ],
+        [
+          1,
+          48.375
+        ],
+        [
+          1,
+          48.75
+        ],
+        [
+          1,
+          49.125
+        ],
+        [
+          1,
+          49.5
+        ],
+        [
+          1,
+          49.875
+        ],
+        [
+          1,
+          50.25
+        ],
+        [
+          1,
+          50.625
+        ],
+        [
+          1,
+          51.0
+        ],
+        [
+          1,
+          51.375
+        ],
+        [
+          1,
+          51.75
+        ],
+        [
+          1,
+          52.125
+        ],
+        [
+          1,
+          52.5
+        ],
+        [
+          1,
+          52.875
+        ],
+        [
+          1,
+          53.25
+        ],
+        [
+          1,
+          53.625
+        ],
+        [
+          1,
+          54.0
+        ],
+        [
+          1,
+          54.375
+        ],
+        [
+          1,
+          54.75
+        ],
+        [
+          1,
+          55.125
+        ],
+        [
+          1,
+          55.5
+        ],
+        [
+          1,
+          55.875
+        ],
+        [
+          1,
+          56.25
+        ],
+        [
+          1,
+          56.625
+        ],
+        [
+          1,
+          57.0
+        ],
+        [
+          1,
+          57.375
+        ],
+        [
+          1,
+          57.75
+        ],
+        [
+          1,
+          58.125
+        ],
+        [
+          1,
+          58.5
+        ],
+        [
+          1,
+          58.875
+        ],
+        [
+          1,
+          59.25
+        ],
+        [
+          1,
+          59.625
+        ],
+        [
+          1,
+          60.0
+        ],
+        [
+          1,
+          60.375
+        ],
+        [
+          1,
+          60.75
+        ],
+        [
+          1,
+          61.125
+        ],
+        [
+          1,
+          61.5
+        ],
+        [
+          1,
+          61.875
+        ],
+        [
+          1,
+          62.25
+        ],
+        [
+          1,
+          62.625
+        ],
+        [
+          1,
+          63.0
+        ],
+        [
+          1,
+          63.375
+        ],
+        [
+          1,
+          63.75
+        ],
+        [
+          1,
+          64.125
+        ],
+        [
+          1,
+          64.5
+        ],
+        [
+          1,
+          64.875
+        ],
+        [
+          1,
+          65.25
+        ],
+        [
+          1,
+          65.625
+        ],
+        [
+          1,
+          66.0
+        ],
+        [
+          1,
+          66.375
+        ],
+        [
+          1,
+          66.75
+        ],
+        [
+          1,
+          67.125
+        ],
+        [
+          1,
+          67.5
+        ],
+        [
+          1,
+          67.875
+        ],
+        [
+          1,
+          68.25
+        ],
+        [
+          1,
+          68.625
+        ],
+        [
+          1,
+          69.0
+        ],
+        [
+          1,
+          69.375
+        ],
+        [
+          1,
+          69.75
+        ],
+        [
+          1,
+          70.125
+        ],
+        [
+          1,
+          70.5
+        ],
+        [
+          1,
+          70.875
+        ],
+        [
+          1,
+          71.25
+        ],
+        [
+          1,
+          71.625
+        ],
+        [
+          1,
+          72.0
+        ],
+        [
+          1,
+          72.375
+        ],
+        [
+          1,
+          72.75
+        ],
+        [
+          1,
+          73.125
+        ],
+        [
+          1,
+          73.5
+        ],
+        [
+          1,
+          73.875
+        ],
+        [
+          1,
+          74.25
+        ],
+        [
+          1,
+          74.625
+        ],
+        [
+          1,
+          75.0
+        ],
+        [
+          1,
+          75.375
+        ],
+        [
+          1,
+          75.75
+        ],
+        [
+          1,
+          76.125
+        ],
+        [
+          1,
+          76.5
+        ],
+        [
+          1,
+          76.875
+        ],
+        [
+          1,
+          77.25
+        ],
+        [
+          1,
+          77.625
+        ],
+        [
+          1,
+          78.0
+        ],
+        [
+          1,
+          78.375
+        ],
+        [
+          1,
+          78.75
+        ],
+        [
+          1,
+          79.125
+        ],
+        [
+          1,
+          79.5
+        ],
+        [
+          1,
+          79.875
+        ],
+        [
+          1,
+          80.25
+        ],
+        [
+          1,
+          80.625
+        ],
+        [
+          1,
+          81.0
+        ],
+        [
+          1,
+          81.375
+        ],
+        [
+          1,
+          81.75
+        ],
+        [
+          1,
+          82.125
+        ],
+        [
+          1,
+          82.5
+        ],
+        [
+          1,
+          82.875
+        ],
+        [
+          1,
+          83.25
+        ],
+        [
+          1,
+          83.625
+        ],
+        [
+          1,
+          84.0
+        ],
+        [
+          1,
+          84.375
+        ],
+        [
+          1,
+          84.75
+        ],
+        [
+          1,
+          85.125
+        ],
+        [
+          1,
+          85.5
+        ],
+        [
+          1,
+          85.875
+        ],
+        [
+          1,
+          86.25
+        ],
+        [
+          1,
+          86.625
+        ],
+        [
+          1,
+          87.0
+        ],
+        [
+          1,
+          87.375
+        ],
+        [
+          1,
+          87.75
+        ],
+        [
+          1,
+          88.125
+        ],
+        [
+          1,
+          88.5
+        ],
+        [
+          1,
+          88.875
+        ],
+        [
+          1,
+          89.25
+        ],
+        [
+          1,
+          89.625
+        ],
+        [
+          1,
+          90.0
+        ],
+        [
+          1,
+          90.375
+        ],
+        [
+          1,
+          90.75
+        ],
+        [
+          1,
+          91.125
+        ],
+        [
+          1,
+          91.5
+        ],
+        [
+          1,
+          91.875
+        ],
+        [
+          1,
+          92.25
+        ],
+        [
+          1,
+          92.625
+        ],
+        [
+          1,
+          93.0
+        ],
+        [
+          1,
+          93.375
+        ],
+        [
+          1,
+          93.75
+        ],
+        [
+          1,
+          94.125
+        ],
+        [
+          1,
+          94.5
+        ],
+        [
+          1,
+          94.875
+        ],
+        [
+          1,
+          95.25
+        ],
+        [
+          1,
+          95.625
+        ]
+      ]
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "exportSlidesAsPitchBend": false,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "clipId": "clip_bend",
+            "endSec": 6.0,
+            "name": "Loop",
+            "rootTrackId": "track_ref",
+            "startSec": 4.0,
+            "trackId": "track_ref"
+          }
+        ]
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "exportSlidesAsPitchBend": false,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "endSec": 6.0,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 0.0,
+            "trackId": "track_bus"
+          }
+        ]
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "exportSlidesAsPitchBend": false,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "segmentationMode": "legacy",
+        "tracks": [
+          {
+            "endSec": 6.0,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 0.0,
+            "trackId": "track_bus"
+          }
+        ]
+      }
+    },
+    {
+      "op": "preview",
+      "tracks": [
+        {
+          "endSec": 6.0,
+          "name": "Bus",
+          "rootTrackId": "track_bus",
+          "startSec": 0.0,
+          "trackId": "track_bus"
+        },
+        {
+          "clipId": "clip_bend",
+          "endSec": 6.0,
+          "name": "Loop",
+          "rootTrackId": "track_ref",
+          "startSec": 4.0,
+          "trackId": "track_ref"
+        },
+        {
+          "clipId": "clip_audio",
+          "endSec": 3.0,
+          "name": "Audio",
+          "rootTrackId": "track_bus",
+          "startSec": 0.0,
+          "trackId": "track_vox"
+        },
+        {
+          "endSec": 1.0,
+          "name": "Bus",
+          "rootTrackId": "track_bus",
+          "startSec": 1.0,
+          "trackId": "track_bus"
+        },
+        {
+          "endSec": 1.0,
+          "name": "Orphan",
+          "rootTrackId": "track_gone",
+          "startSec": 0.0,
+          "trackId": "track_orphan"
+        }
+      ]
+    },
+    {
+      "clip": "clip_audio",
+      "op": "geom",
+      "set": {
+        "playback_rate": 1.0,
+        "reversed": false,
+        "source_end_sec": 3.0,
+        "source_start_sec": 0.0
+      }
+    },
+    {
+      "clip": "clip_audio",
+      "op": "analysis",
+      "spans": [
+        [
+          0.05,
+          0.3
+        ],
+        [
+          0.25,
+          0.6
+        ],
+        [
+          0.25,
+          0.6
+        ],
+        [
+          0.7,
+          0.7
+        ],
+        [
+          0.72,
+          0.9
+        ],
+        [
+          0.95,
+          40.0
+        ]
+      ],
+      "window": [
+        -10000.0,
+        10000.0
+      ]
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "exportSlidesAsPitchBend": false,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "endSec": 6.0,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 0.0,
+            "trackId": "track_bus"
+          }
+        ]
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "exportSlidesAsPitchBend": true,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "endSec": 6.0,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 0.0,
+            "trackId": "track_bus"
+          }
+        ]
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "exportSlidesAsPitchBend": false,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "segmentationMode": "legacy",
+        "tracks": [
+          {
+            "endSec": 6.0,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 0.0,
+            "trackId": "track_bus"
+          }
+        ]
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "exportSlidesAsPitchBend": false,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "endSec": 1.71,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 1.13,
+            "trackId": "track_bus"
+          },
+          {
+            "endSec": 5.0,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 0.4,
+            "trackId": "track_bus"
+          }
+        ]
+      }
+    },
+    {
+      "clip": "clip_audio",
+      "op": "geom",
+      "set": {
+        "playback_rate": 1.5,
+        "reversed": true
+      }
+    },
+    {
+      "clip": "clip_audio",
+      "op": "analysis",
+      "spans": [
+        [
+          0.05,
+          0.3
+        ],
+        [
+          0.3,
+          0.6
+        ],
+        [
+          0.72,
+          0.9
+        ]
+      ],
+      "window": [
+        -10000.0,
+        10000.0
+      ]
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "exportSlidesAsPitchBend": false,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "endSec": 6.0,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 0.0,
+            "trackId": "track_bus"
+          }
+        ]
+      }
+    },
+    {
+      "clip": "clip_audio",
+      "op": "geom",
+      "set": {
+        "loop_enabled": true,
+        "loop_period_sec": 0.6,
+        "playback_rate": 1.0,
+        "reversed": false,
+        "source_end_sec": 0.7,
+        "source_start_sec": 0.1
+      }
+    },
+    {
+      "clip": "clip_audio",
+      "op": "analysis",
+      "spans": [
+        [
+          0.05,
+          0.3
+        ],
+        [
+          0.3,
+          0.6
+        ],
+        [
+          0.72,
+          0.9
+        ]
+      ],
+      "window": [
+        -10000.0,
+        10000.0
+      ]
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "exportSlidesAsPitchBend": false,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "endSec": 6.0,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 0.0,
+            "trackId": "track_bus"
+          }
+        ]
+      }
+    },
+    {
+      "op": "preview",
+      "tracks": [
+        {
+          "endSec": 6.0,
+          "name": "Bus",
+          "rootTrackId": "track_bus",
+          "startSec": 0.0,
+          "trackId": "track_bus"
+        },
+        {
+          "endSec": 1.4,
+          "name": "Bus",
+          "rootTrackId": "track_bus",
+          "startSec": 1.2,
+          "trackId": "track_bus"
+        }
+      ]
+    },
+    {
+      "clip": "clip_audio",
+      "op": "analysis",
+      "spans": [
+        [
+          0.05,
+          0.3
+        ]
+      ],
+      "window": [
+        0.2,
+        0.3
+      ]
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "exportSlidesAsPitchBend": false,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "endSec": 6.0,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 0.0,
+            "trackId": "track_bus"
+          }
+        ]
+      }
+    },
+    {
+      "clip": "clip_audio",
+      "digest": "other",
+      "op": "analysis",
+      "spans": [
+        [
+          0.05,
+          0.3
+        ]
+      ],
+      "window": [
+        -10000.0,
+        10000.0
+      ]
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "exportSlidesAsPitchBend": false,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "endSec": 6.0,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 0.0,
+            "trackId": "track_bus"
+          }
+        ]
+      }
+    },
+    {
+      "clip": "clip_audio",
+      "op": "geom",
+      "set": {
+        "duration_sec": 200.0,
+        "length_sec": 95.0,
+        "loop_enabled": false,
+        "source_end_sec": 95.0,
+        "source_start_sec": 0.0
+      }
+    },
+    {
+      "op": "preview",
+      "tracks": [
+        {
+          "endSec": 100.0,
+          "name": "Bus",
+          "rootTrackId": "track_bus",
+          "startSec": 0.0,
+          "trackId": "track_bus"
+        },
+        {
+          "clipId": "clip_audio",
+          "endSec": 3.0,
+          "name": "Audio",
+          "rootTrackId": "track_bus",
+          "startSec": 0.0,
+          "trackId": "track_vox"
+        }
+      ]
+    },
+    {
+      "enabled": false,
+      "op": "compose",
+      "track": "track_bus"
+    },
+    {
+      "op": "preview",
+      "tracks": [
+        {
+          "clipId": "clip_audio",
+          "endSec": 3.0,
+          "name": "Audio",
+          "rootTrackId": "track_bus",
+          "startSec": 0.0,
+          "trackId": "track_vox"
+        }
+      ]
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "exportSlidesAsPitchBend": true,
+        "moveExportRegionToStart": true,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "endSec": 3.0,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 1.0,
+            "trackId": "track_bus"
+          },
+          {
+            "endSec": 2.0,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 0.5,
+            "trackId": "track_bus"
+          }
+        ]
+      }
+    },
+    {
+      "map": [
+        {
+          "bpm": 100.0,
+          "denominator": 8,
+          "id": "t0",
+          "numerator": 6,
+          "positionSec": 0.25,
+          "scale": {
+            "key": "Bb"
+          }
+        },
+        {
+          "bpm": 90.0,
+          "id": "t1",
+          "positionSec": 0.6
+        },
+        {
+          "bpm": 150.0,
+          "denominator": 4,
+          "id": "t2",
+          "numerator": 3,
+          "positionSec": 1.1
+        },
+        {
+          "bpm": 75.25,
+          "id": "t3",
+          "positionSec": 1.9,
+          "scale": {
+            "key": "G#m"
+          }
+        },
+        {
+          "bpm": 60.0,
+          "id": "t4",
+          "positionSec": 3.0
+        }
+      ],
+      "op": "tempo"
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "exportSlidesAsPitchBend": true,
+        "moveExportRegionToStart": true,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "endSec": 3.0,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 0.1,
+            "trackId": "track_bus"
+          }
+        ]
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "exportSlidesAsPitchBend": true,
+        "moveExportRegionToStart": true,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "endSec": 3.0,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 0.7,
+            "trackId": "track_bus"
+          }
+        ]
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "exportSlidesAsPitchBend": true,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "endSec": 3.0,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 0.7,
+            "trackId": "track_bus"
+          }
+        ]
+      }
+    },
+    {
+      "op": "export",
+      "request": {
+        "baseScale": "C",
+        "beatsPerBar": 4,
+        "bpm": 120.0,
+        "exportSlidesAsPitchBend": true,
+        "moveExportRegionToStart": true,
+        "outputPath": "",
+        "projectScaleNotes": [
+          0,
+          2,
+          4,
+          5,
+          7,
+          9,
+          11
+        ],
+        "tracks": [
+          {
+            "endSec": 2.5,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 2.0,
+            "trackId": "track_bus"
+          },
+          {
+            "endSec": 1.8,
+            "name": "Bus",
+            "rootTrackId": "track_bus",
+            "startSec": 1.1,
+            "trackId": "track_bus"
+          }
+        ]
+      }
+    },
+    {
+      "map": null,
+      "op": "tempo"
     }
   ],
   "trace": [
@@ -1858,7 +4014,18 @@
     },
     {
       "reply": {
-        "ok": true
+        "fallbackRangeCount": 1,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 0,
+        "noteCount": 0,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_MODEL_UNAVAILABLE",
+            "message": "GAME model directory was not found; classic curve segmentation is used"
+          }
+        ]
       },
       "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAAA4A/wMDQnVzAMBQAP8vAA=="
     },
@@ -1866,46 +4033,116 @@
     null,
     {
       "reply": {
-        "ok": true
+        "fallbackRangeCount": 1,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 5,
+        "noteCount": 5,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_MODEL_UNAVAILABLE",
+            "message": "GAME model directory was not found; classic curve segmentation is used"
+          }
+        ]
       },
-      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDBujeAP9YBAMCGAgA/1kCAwEA/y8ATVRyawAAALoA/wMDQnVzAMBQALBlAABkAAAGAgAmAACQOmQA4AAgZQBABYA6AACQPGQA4AAgBQBAgRWAPAAAkD1kAOAaIwUzJgVNKStmLAUAMAUaMysRQgWAPQAAkD5kAOAJMQUAQHqAPgBQkEFkAOAkQTU3QAVJPwVcPjUAQAYkQQVIQjUFVwWAQQAAkENkAOBDKwYAQF8bQAU3QAZSQF+AQwAlkEZkAOAAMIFJgEYAC5A6ZADgAEiDXYA6AAD/LwA="
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDBujeAP9YBAMCGAgA/1kCAwEA/y8ATVRyawAAANUA/wMDQnVzAMBQALBlAABkAAAGDAAmAACQOWQA4ABAZStFBVVKBYA5AACQPGQA4ABAgRVEQAUJQQVNQSsRQgVVQgUaQytYRQUXSAWAPAAAkD5kAOAAQHorOQZVMgUALAocNgY5QAVVShU5QAYcNgUALAUJOAUSRAaAPgAAkEFkAOAbQDUJQAV3PwVlPzUAQAYbQAU3QDVsQwUgRwaAQQAAkDpkAOAAcF8FcAUJcAYOcF9CYAV2UAYrQQ8rVQYraQUrfYFJK2kGK1UFK0GDXYA6AAD/LwA="
     },
     null,
     null,
     {
       "reply": {
-        "ok": true
+        "fallbackRangeCount": 2,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 6,
+        "noteCount": 6,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_MODEL_UNAVAILABLE",
+            "message": "GAME model directory was not found; classic curve segmentation is used"
+          }
+        ]
       },
-      "smf": "TVRoZAAAAAYAAQAFAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDCiwrAP9YBAcCGAgA/1kC+gEA/y8ATVRyawAAAJsA/wMHVm94IOWjsADAUACwZQAAZAAABgIAJgBIkDxkAOAAQEReQwQ8RwQaSxwzTgRNUQRmVBwAWAQaWwSAPAAkkD5kAOAaS1KAPgBikEVkAOA4PSQTPwNtQARIQiQFVwOARQAAkEdkAOBDKwQAQEEOQAMbQAQpQEGARwBBkENkAOAAMGGAQwArkDpkAOAAKAQASIIcgDoAAP8vAE1UcmsAAAALAP8DA0J1cwD/LwBNVHJrAAAADgD/AwZPcnBoYW4A/y8ATVRyawAAAG8A/wMDQnVzAMNQALNlAABkAAAGAgAmAIMIk0FkAOMkQSQ3QARJPwRcPiQAQAMkQQRIQiQFVwODQQAAk0NkAONDKwQAQEEbQAM3QARSQEGDQwAZk0ZkAOMAMIEJg0YAB5M6ZADjAEiCRIM6AAD/LwA="
+      "smf": "TVRoZAAAAAYAAQAFAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDCiwrAP9YBAcCGAgA/1kC+gEA/y8ATVRyawAAANoA/wMHVm94IOWjsADAUACwZQAAZAAABg4AJgBIkDxkAOAAQEREQAQJQQRNQRwHQgRCQgR8Qhw3QwRxQwSAPAAAkD5kAOAaOxwrPQQ8PwRNQVJxOwQWNgQ7MAccOQM5QQRXSQQSSQoxQARPNwRuLgMaOQRGQwOAPgAskEVkAOBRPyRwPwMQQAQvQCQlQwMcRgSARQAAkDpkAOA3e0E5ewM7ewQ9e0FNbANdXQRuTgsAYAMScQR/fyASeQQAcARuZmFbVQNJRAQ3MyAAOARJPAQSQYIcgDoAAP8vAE1UcmsAAAALAP8DA0J1cwD/LwBNVHJrAAAADgD/AwZPcnBoYW4A/y8ATVRyawAAAHIA/wMDQnVzAMNQALNlAABkAAAGDAAmAIMIk0FkAOMbQCQJQAR3PwRlPyQAQAMbQAQ3QCRsQwMgRwSDQQAAkzpkAOMAcEEFcAMJcAQOcEFCYAN2UAQrQQsrVQMraQQrfYEJK2kDK1UEK0GCRIM6AAD/LwA="
     },
     null,
     {
       "reply": {
-        "ok": true
+        "fallbackRangeCount": 1,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 6,
+        "noteCount": 6,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_MODEL_UNAVAILABLE",
+            "message": "GAME model directory was not found; classic curve segmentation is used"
+          }
+        ]
       },
-      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAATAD/AwlDb25kdWN0b3IA/1EDCSfAAP9YBAYDGAgA/1kCAwCDEP9ZAv4AgkD/UQMGGoCCaP9YBAUCGAiBcP9RAwwqngD/WQIFAQD/LwBNVHJrAAAArQD/AwNWb3gAwFAAsGUAAGQAAAYCACYAAJA6ZADgACBMAEAEgDoATJA9ZADgXiMEPCcEGisgMy4ETTEEZjQgADgEGjsEMz4ggD0AAJA+ZADgKy0EIjwEGktcgD4AbJBFZADgXD4oST8EN0AEJEEoQ0sEYVUEgEUAAJBGZADgAEBIG0AEN0AEUkBOgEYAbJBDZADgAECBIoBDAEiQOmQA4AAyBgBIgmKAOgAA/y8A"
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAATAD/AwlDb25kdWN0b3IA/1EDCSfAAP9YBAYDGAgA/1kCAwCDEP9ZAv4AgkD/UQMGGoCCaP9YBAUCGAiBcP9RAwwqngD/WQIFAQD/LwBNVHJrAAAA6QD/AwNWb3gAwFAAsGUAAGQAAAYJACYAAJA5ZADgAEBMDkcEHE4EgDkAAJA8ZADgAEBIakAEVEEEP0IgGkMEdUMEUEQgK0UEBkYEgDwAAJA+ZADgRDggbTsEFj8EP0JcTTkEWzAEaScIOjUEIEIEB08EHE4MTEAEezIEKyUENzUEQ0UEgD4AMJBFZADgXD8odD8EDEAEJEAoSEIEa0QEgEUAAJBGZADgAEBIBkAEDEAEEkBONy0GWxoGAAgSZCEGRzsGgEYAQpA6ZADgf3+BIi9mBl9MBg4zNgA4BnI8BmRBgmKAOgAA/y8A"
     },
     null,
     {
       "reply": {
-        "ok": true
+        "fallbackRangeCount": 1,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 5,
+        "noteCount": 5,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_MODEL_UNAVAILABLE",
+            "message": "GAME model directory was not found; classic curve segmentation is used"
+          }
+        ]
       },
-      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDAPQkAP9YBAQCGAgA/1kC+wAA/y8ATVRyawAAAMUA/wMDQnVzAMBQALBlAABkAAAGAgAmAACQOmQA4AAghVoAQCaAOgAAkDxkAOAAICYAQIg0gDwAAJA9ZADgGiMmMyYmTSmCNGYsJgAwJhozgjQRQiaAPQAAkD5kAOAJMSYAQIZ0gD4AhECQQWQA4CRBgwA3QCZJPyZcPoMAAEAnJEEmSEKDAAVXJ4BBAACQQ2QA4EMrJgBAhTMbQCc3QCZSQIUzgEMAgg2QRmQA4AAwizOARgBNkDpkAOAASJsAgDoAAP8vAA=="
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDAPQkAP9YBAQCGAgA/1kC+wAA/y8ATVRyawAAAN8A/wMDQnVzAMBQALBlAABkAAAGDAAmAACQOWQA4ABAhVorRSZVSiaAOQAAkDxkAOAAQIg0REAmCUEmTUGCNBFCJlVCJhpDgjRYRSYXSCaAPAAAkD5kAOAAQIZ0KzkmVTImACxNHDYnOUAmVUqBGjlAJhw2JgAsJwk4JhJEJ4A+AACQQWQA4BtAgwAJQCZ3PyZlP4MAAEAnG0AmN0CDAGxDJyBHJoBBAACQOmQA4ABwhTMFcCcJcCYOcIUzQmAndlAmK0FzK1UnK2kmK32LMytpJytVJitBmwCAOgAA/y8A"
     },
     null,
     {
       "reply": {
-        "ok": true
+        "fallbackRangeCount": 4,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 6,
+        "noteCount": 6,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_MODEL_UNAVAILABLE",
+            "message": "GAME model directory was not found; classic curve segmentation is used"
+          },
+          {
+            "code": "GAME_SKIPPED_PITCH_SOURCE",
+            "message": "Ref uses MIDI pitch notes, not audio; classic segmentation is used"
+          }
+        ]
       },
-      "smf": "TVRoZAAAAAYAAQAFAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAADsA/wMDUmVmAMBQALBlAABkAAAGAgAmAACQPGQA4ABAhztVWgWAPAAAkD5kAOArNQUAUIsbgD4AAP8vAE1UcmsAAABXAP8DBEJlbmQAwVAAsWUAAGQAAAYCACYAngCRQWQA4QBAgWuBQQAKkTVkAOEAQIFmK1UFgTUAAJE3ZADhVSoFAECBZoE3AAqRSWQA4QBAhUuBSQAA/y8ATVRyawAAADsA/wMFQXVkaW8AwlAAsmUAAGQAAAYCACYAh0CSQ2QA4gAwgQaCQwA6kjpkAOIAKAUASIJ7gjoAAP8vAE1UcmsAAAAPAP8DBEdvbmUAw1AA/y8A"
+      "smf": "TVRoZAAAAAYAAQAFAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAADIA/wMDUmVmAMBQALBlAABkAAAGAwAmAACQP2QA4AAAhztkEQVHIwUrNYsbgD8AAP8vAE1UcmsAAABdAP8DBEJlbmQAwVAAsWUAAGQAAAYCACYAngCRQWQA4QBAgWsAAAqBQQAAkTVkAOEAQIFmK1UFVWoFgTUAAJE3ZADhAECBZn9/CoE3AACRSWQA4QBAhUuBSQAA/y8ATVRyawAAAD4A/wMFQXVkaW8AwlAAsmUAAGQAAAYJACYAh0CSOmQA4jl8gQZkYQUORwU5LCtHMwVVOgVkQYJ7gjoAAP8vAE1UcmsAAAAPAP8DBEdvbmUAw1AA/y8A"
     },
     null,
     null,
     {
       "reply": {
-        "ok": true
+        "fallbackRangeCount": 1,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 6,
+        "noteCount": 6,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_MODEL_UNAVAILABLE",
+            "message": "GAME model directory was not found; classic curve segmentation is used"
+          }
+        ]
       },
-      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAAOMA/wMIQ29tcG9zZWQAwFAAsGUAAGQAAAYCACYAAJA6ZADgACCBNgBACoA6AACQPGQA4AAgCgBAgSyAPAAAkD1kAOBeIwo8JwoaK0wzLgpNMQpmNEwAOAoaOwozPkyAPQAAkD5kAOArLQoiPAoaS4FcgD4AgRCQQWQA4CRBYIBBABSQRWQA4Dg9YBM/CW1ACkhCYAVXCYBFAACQR2QA4EMrCgBAgS0OQAkbQAopQIEtgEcAgS2QQ2QA4AAwggOAQwATkDhkAOAAKFYASAqAOAAAkDpkAOAAKAoASIQ2gDoAAP8vAA=="
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAAQUA/wMIQ29tcG9zZWQAwFAAsGUAAGQAAAYOACYAAJA5ZADgAECBNklEChJJCoA5AACQPGQA4ABAgSxEQAoJQQpNQUwHQgpCQgp8Qkw3QwpxQwqAPAAAkD5kAOAaO0wrPQo8PwpNQYFccTsKFjYKOzATHDkJOUEKV0kKEkkcMUAKTzcKbi4JGjkKRkMJgD4AAJBBZADgF0BgDEYKAUwKgEEAAJBFZADgUT9gcD8JEEAKL0BgJUMJHEYKgEUAAJA6ZADgN3uBLTl7CTt7Cj17gS1NbAldXQpuTh0AYAkScQp/f1YSeQoAcApuZoIDW1UJSUQKNzNWADgKSTwKEkGENoA6AAD/LwA="
     },
     null,
     null,
@@ -1914,16 +4151,28 @@
     null,
     {
       "reply": {
-        "ok": true
+        "fallbackRangeCount": 6,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 6,
+        "noteCount": 6,
+        "ok": true,
+        "warnings": []
       },
-      "smf": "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"
+      "smf": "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"
     },
     null,
     {
       "reply": {
-        "ok": true
+        "fallbackRangeCount": 1,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 2,
+        "noteCount": 2,
+        "ok": true,
+        "warnings": []
       },
-      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAOAD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAcFGAgA/1kCAACCIP9YBAMEGAiCIP9YBAMAGAgA/y8ATVRyawAAAD8A/wMFTWV0ZXIAwFAAsGUAAGQAAAYCACYAAJBGZADgAEBbR0kFD1MFVlxbgEYAGJBIZADge0CBEIBIAAD/LwA="
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAOAD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAcFGAgA/1kCAACCIP9YBAMEGAiCIP9YBAMAGAgA/y8ATVRyawAAAD8A/wMFTWV0ZXIAwFAAsGUAAGQAAAYCACYAAJBHZADgACBbRykFDzMFVjxbgEcAGJBIZADge0CBEIBIAAD/LwA="
     },
     null,
     null,
@@ -1934,16 +4183,463 @@
     null,
     {
       "reply": {
-        "ok": true
+        "fallbackRangeCount": 2,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 5,
+        "noteCount": 5,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_SKIPPED_PITCH_SOURCE",
+            "message": "Rev uses MIDI pitch notes, not audio; classic segmentation is used"
+          }
+        ]
       },
-      "smf": "TVRoZAAAAAYAAQADAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAABgA/wMDUmV2AMBQh0CQQ2SLIIBDAAD/LwBNVHJrAAAAVAD/AwRMb29wAMFQALFlAABkAAAGAgAmAJ4AkUhkAOEAMIEagUgAgWuRSGQA4QAwgnuBSACBa5FIZADhADCCe4FIAIFskUhkAOEAMIIugUgAAP8vAA=="
+      "smf": "TVRoZAAAAAYAAQADAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAABgA/wMDUmV2AMBQh0CQQ2SLIIBDAAD/LwBNVHJrAAAAbwD/AwRMb29wAMFQALFlAABkAAAGAgAmAJ4AkUhkAOEAMIEagUgAgRmRSGQA4QAASAAQBQAgBQAwgnuBSACBGpFIZADhAABIABAEACAFADCCe4FIAIEakUhkAOEAAEgAEAUAIAUAMIIugUgAAP8vAA=="
     },
     null,
     {
       "reply": {
-        "ok": true
+        "fallbackRangeCount": 1,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 4,
+        "noteCount": 4,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_SKIPPED_PITCH_SOURCE",
+            "message": "Loop uses MIDI pitch notes, not audio; classic segmentation is used"
+          }
+        ]
       },
       "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAAFQA/wMETG9vcADAUACwZQAAZAAABgIAJgCeAJBIZADgADCDAIBIAIEakEZkAOAAQIFmgEYAgjOQSGQA4AAwgwCASACBGpBGZADgAECBZoBGAAD/LwA="
-    }
+    },
+    null,
+    null,
+    null,
+    {
+      "reply": {
+        "fallbackRangeCount": 1,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 4,
+        "noteCount": 4,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_SKIPPED_PITCH_SOURCE",
+            "message": "Loop uses MIDI pitch notes, not audio; classic segmentation is used"
+          }
+        ]
+      },
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAADcA/wMETG9vcADAUJ4AkEhkgwCASACBGpBGZIFmgEYAgjOQSGSDAIBIAIEakEZkgWaARgAA/y8A"
+    },
+    {
+      "reply": {
+        "fallbackRangeCount": 1,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 6,
+        "noteCount": 6,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_MODEL_UNAVAILABLE",
+            "message": "GAME model directory was not found; classic curve segmentation is used"
+          }
+        ]
+      },
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAAEMA/wMDQnVzAMBQMJA8ZIIggDwAAJA+ZIFAgD4Ag2CQOGSBC4A4AACQOWRlgDkAhCiQSWR4gEkAAJBHZG6ARwAA/y8A"
+    },
+    {
+      "reply": {
+        "fallbackRangeCount": 0,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 6,
+        "noteCount": 6,
+        "ok": true,
+        "warnings": []
+      },
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAAEMA/wMDQnVzAMBQMJA8ZIIggDwAAJA+ZIFAgD4Ag2CQOGSBC4A4AACQOWRlgDkAhCiQSWR4gEkAAJBHZG6ARwAA/y8A"
+    },
+    {
+      "audioCoveredSec": 4.0,
+      "audioUncoveredSec": 8.0,
+      "gameUnitCount": 3,
+      "gameWindowCount": 2,
+      "legacyUnitCount": 3,
+      "ok": true,
+      "totalSec": 12.0,
+      "tracks": [
+        {
+          "audioCoveredSec": 3.0,
+          "audioUncoveredSec": 3.0,
+          "endSec": 6.0,
+          "gameWindowCount": 1,
+          "name": "Bus",
+          "startSec": 0.0
+        },
+        {
+          "audioCoveredSec": 0.0,
+          "audioUncoveredSec": 2.0,
+          "endSec": 6.0,
+          "gameWindowCount": 0,
+          "name": "Loop",
+          "startSec": 4.0
+        },
+        {
+          "audioCoveredSec": 1.0,
+          "audioUncoveredSec": 2.0,
+          "endSec": 3.0,
+          "gameWindowCount": 1,
+          "name": "Audio",
+          "startSec": 0.0
+        },
+        {
+          "audioCoveredSec": 0.0,
+          "audioUncoveredSec": 0.0,
+          "endSec": 1.0,
+          "gameWindowCount": 0,
+          "name": "Bus",
+          "startSec": 1.0
+        },
+        {
+          "audioCoveredSec": 0.0,
+          "audioUncoveredSec": 1.0,
+          "endSec": 1.0,
+          "gameWindowCount": 0,
+          "name": "Orphan",
+          "startSec": 0.0
+        }
+      ]
+    },
+    null,
+    null,
+    {
+      "reply": {
+        "fallbackRangeCount": 1,
+        "gameNoteCount": 4,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 2,
+        "noteCount": 6,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_MODEL_UNAVAILABLE",
+            "message": "GAME model directory was not found; classic curve segmentation is used"
+          }
+        ]
+      },
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAAEUA/wMDQnVzAMBQMJA8ZIIggDwAAJA+ZIFAgD4Ag2CQOGSBcIA4AACQNGSCIIA0AHOQSWSBLYBJADCQR2SPMIBHAAD/LwA="
+    },
+    {
+      "reply": {
+        "fallbackRangeCount": 1,
+        "gameNoteCount": 4,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 3,
+        "noteCount": 7,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_MODEL_UNAVAILABLE",
+            "message": "GAME model directory was not found; classic curve segmentation is used"
+          },
+          {
+            "code": "GAME_PITCH_RANGE_CLAMPED",
+            "message": "Bus exceeds the 24-semitone pitch bend range; the bend range was clamped"
+          }
+        ]
+      },
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAA6gA/wMDQnVzAMBQALBlAABkAAAGGAAmADCQPGQA4CJAght6QQVSQwWAPAAAkD5kAOAAQIE7gD4AgRCQNGQA4GI6BW86BQk7BCI7BTw7BVU7BW87BQk8BCI8BTw8BVU8BW88BQk9BCI9BTw9BVU9BW89BQk+BCI+BTw+BVU+BW8+BQk/BCI/BTw/BVU/BW8/BQlABCJABTxABVVABW9ABQlBBCJBBTxBBVVBBW9BBQlCBCJCBTxCBVVCBW9CBQlDBCJDBTxDBVVDBW9DBQlEBCJEBTxEBVVEBW9EBQlFBCJFBTxFBVVFBW9FBQlGBCJGBS9GBYA0ADCQOGQA4A0+BRo+BTM+BE0+BWY+BQA/BRo/BTM/BE0/BWY/BXc/BQBAVnJABWRBBVVCW4A4AACQNGQw4FgtBQYuBWEuBDwvBRcwBXIwBU0xBSgyBAMzBV4zBTk0BRQ1BW81BEo2BSU3BQA4BVs4BTY5BBE6BWw6BUc7BSI8BX08BFg9BTM+BQ4/BWk/BURABB9BBXpBBVVCBTBDBQtEBGZEBUFFBRxGBXdGBVJHBC5IBQlJBWRJBT9KBRpLBHVLBVBMBStNBQZOBWFOBDxPBWlPBYA0AHOQSWQA4CgqBVUqBTArBQssBGYsBUEtBRwuBXcuBVIvBC4wBQkxBWQxBT8yBRozBHUzBSI0TVU+GIBJADCQR2QA4ABEJgNDBQZCBQlBgQYAAIEQVQAFVQEFVQIFVQMFVQQEVQUFVQYFVQcFVQgFVQkEVQoFVQsFVQwFVQ0FVQ4EVQ8FVRAFVREFVRIFVRMEVRQFVRUFVRYFVRcFVRgEVRkFVRoFVRsFVRwFVR0EVR4FVR8FVSAFVSEFVSIEVSMFVSQFVSUFVSYFVScEVSgFVSkFVSoFVSsFVSwEVS0FVS4FVS8FVTAFVTEEVTIFVTMFVTQFVTUFVTYEVTcFVTgFVTkFVToFVTsEVTwFVT0FVT4FVT8FVUAEVUEFVUIFVUMFVUQFVUUEVUYFVUcFVUgFVUkFVUoEVUsFVUwFVU0FVU4FVU8EVVAFVVEFVVIFVVMFVVQEVVUFVVYFVVcFVVgFVVkEVVoFVVsFVVwFVV0FVV4EVV8FVWAFVWEFVWIFVWMEVWQFVWUFVWYFVWcFVWgEVWkFVWoFVWsFVWwFVW0EVW4FVW8FVXAFVXEFVXIEVXMFVXQFVXUFVXYFVXcEVXgFVXkFVXoFVXsFVXwEVX0FVX4FVX8Ff3+IA4BHAAD/LwA="
+    },
+    {
+      "reply": {
+        "fallbackRangeCount": 0,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 6,
+        "noteCount": 6,
+        "ok": true,
+        "warnings": []
+      },
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAAEMA/wMDQnVzAMBQMJA8ZIIggDwAAJA+ZIFAgD4Ag2CQOGSBC4A4AACQOWRlgDkAhCiQSWR4gEkAAJBHZG6ARwAA/y8A"
+    },
+    {
+      "reply": {
+        "fallbackRangeCount": 1,
+        "gameNoteCount": 6,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 1,
+        "noteCount": 7,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_MODEL_UNAVAILABLE",
+            "message": "GAME model directory was not found; classic curve segmentation is used"
+          }
+        ]
+      },
+      "smf": "TVRoZAAAAAYAAQADAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAACEA/wMDQnVzAMBQiD2QOWSBI4A5AACQNGSCIIA0AAD/LwBNVHJrAAAAPQD/AwNCdXMAwVCDAJE+ZIEQgT4Ag2CROGSBcIE4AACRNGSCIIE0AHORSWSBLYFJADCRR2SPMIFHAAD/LwA="
+    },
+    null,
+    null,
+    {
+      "reply": {
+        "fallbackRangeCount": 1,
+        "gameNoteCount": 3,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 2,
+        "noteCount": 5,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_MODEL_UNAVAILABLE",
+            "message": "GAME model directory was not found; classic curve segmentation is used"
+          }
+        ]
+      },
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAADsA/wMDQnVzAMBQMJA8ZIIggDwAAJA+ZIFAgD4AjXCQPGRzgDwATZBOZIFAgE4AAJBfZIEegF8AAP8vAA=="
+    },
+    null,
+    null,
+    {
+      "reply": {
+        "fallbackRangeCount": 1,
+        "gameNoteCount": 10,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 2,
+        "noteCount": 12,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_MODEL_UNAVAILABLE",
+            "message": "GAME model directory was not found; classic curve segmentation is used"
+          }
+        ]
+      },
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAAHgA/wMDQnVzAMBQMJA8ZIIggDwAAJA+ZIFAgD4AgzCQOGSBQIA4AACQOWSCIIA5ADCQOGQwgDgAAJBAZIFAgEAAAJBJZIIggEkAMJAnZDCAJwAAkDBkgUCAMAAAkE1kgiCATQAwkFRkMIBUAACQX2SBQIBfAAD/LwA="
+    },
+    {
+      "audioCoveredSec": 4.2,
+      "audioUncoveredSec": 2.0,
+      "gameUnitCount": 4,
+      "gameWindowCount": 2,
+      "legacyUnitCount": 0,
+      "ok": true,
+      "totalSec": 6.2,
+      "tracks": [
+        {
+          "audioCoveredSec": 4.0,
+          "audioUncoveredSec": 2.0,
+          "endSec": 6.0,
+          "gameWindowCount": 1,
+          "name": "Bus",
+          "startSec": 0.0
+        },
+        {
+          "audioCoveredSec": 0.19999999999999996,
+          "audioUncoveredSec": 0.0,
+          "endSec": 1.4,
+          "gameWindowCount": 1,
+          "name": "Bus",
+          "startSec": 1.2
+        }
+      ]
+    },
+    null,
+    {
+      "reply": {
+        "fallbackRangeCount": 1,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 6,
+        "noteCount": 6,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_MODEL_UNAVAILABLE",
+            "message": "GAME model directory was not found; classic curve segmentation is used"
+          }
+        ]
+      },
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAAEMA/wMDQnVzAMBQMJA8ZIIggDwAAJA+ZIFAgD4Ag2CQOGSBC4A4AACQOWRlgDkAhCiQSWR4gEkAAJBHZG6ARwAA/y8A"
+    },
+    null,
+    {
+      "reply": {
+        "fallbackRangeCount": 1,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 6,
+        "noteCount": 6,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_MODEL_UNAVAILABLE",
+            "message": "GAME model directory was not found; classic curve segmentation is used"
+          }
+        ]
+      },
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAAEMA/wMDQnVzAMBQMJA8ZIIggDwAAJA+ZIFAgD4Ag2CQOGSBC4A4AACQOWRlgDkAhCiQSWR4gEkAAJBHZG6ARwAA/y8A"
+    },
+    null,
+    {
+      "audioCoveredSec": 7.0,
+      "audioUncoveredSec": 96.0,
+      "gameUnitCount": 4,
+      "gameWindowCount": 8,
+      "legacyUnitCount": 0,
+      "ok": true,
+      "totalSec": 103.0,
+      "tracks": [
+        {
+          "audioCoveredSec": 5.0,
+          "audioUncoveredSec": 95.0,
+          "endSec": 100.0,
+          "gameWindowCount": 4,
+          "name": "Bus",
+          "startSec": 0.0
+        },
+        {
+          "audioCoveredSec": 2.0,
+          "audioUncoveredSec": 1.0,
+          "endSec": 3.0,
+          "gameWindowCount": 4,
+          "name": "Audio",
+          "startSec": 0.0
+        }
+      ]
+    },
+    null,
+    {
+      "audioCoveredSec": 2.0,
+      "audioUncoveredSec": 1.0,
+      "gameUnitCount": 1,
+      "gameWindowCount": 4,
+      "legacyUnitCount": 0,
+      "ok": true,
+      "totalSec": 3.0,
+      "tracks": [
+        {
+          "audioCoveredSec": 2.0,
+          "audioUncoveredSec": 1.0,
+          "endSec": 3.0,
+          "gameWindowCount": 4,
+          "name": "Audio",
+          "startSec": 0.0
+        }
+      ]
+    },
+    {
+      "reply": {
+        "fallbackRangeCount": 2,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 8,
+        "noteCount": 8,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_MODEL_UNAVAILABLE",
+            "message": "GAME model directory was not found; classic curve segmentation is used"
+          },
+          {
+            "code": "GAME_PITCH_RANGE_CLAMPED",
+            "message": "Bus exceeds the 24-semitone pitch bend range; the bend range was clamped"
+          }
+        ]
+      },
+      "smf": "TVRoZAAAAAYAAQADAeBNVHJrAAAAJgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAAAA/y8ATVRyawAAAjQA/wMDQnVzAMBQALBlAABkAAAGGAAmAIQ7kDhkAOBmPwV3PwUAQFZyQAVkQQWAOACBC5A4ZADgAyMFMCMFCyQEZiQFQSUFHCYFdyYFUicELigFCSkFZCkFPyoFGisEdSsFUCwFKy0FBi4FYS4EPC8FFzAFcjAFTTEFKDIEAzMFXjMFOTQFFDUFbzUESjYFJTcFADgFWzgFNjkEEToFbDoFRzsFIjwFfTwEWD0FMz4FDj8FaT8FREAEH0EFekEFVUIFMEMFC0QEZkQFQUUFHEYFd0YFUkcELkgFCUkFZEkFP0oFGksEdUsFUEwFK00FBk4FYU4EPE8FF1AFclAFTVEFKFIEA1MFXlMFOVQFFFUFb1UESlYFJVcFAFgFW1gFNlkEEVoFbFoFR1sFIlwFfVwEWF0FM14FDl8FaV8FRGAEH2EFTWEFgDgASJBJZADgVT5uWD0FWzwFXjtugEkAGJBfZADgAACDRFUABFUBBVUCBVUDBVUEBVUFBFUGBVUHBVUIBVUJBVUKBFULBVUMBVUNBVUOBVUPBFUQBVURBVUSBVUTBVUUBFUVBVUWBVUXBVUYBVUZBFUaBVUbBVUcBVUdBVUeBFUfBVUgBVUhBVUiBVUjBFUkBVUlBVUmBVUnBVUoBFUpBVUqBVUrBVUsBVUtBFUuBVUvBVUwBVUxBVUyBFUzBVU0BVU1BVU2BVU3BFU4BVU5BVU6BVU7BVU8BFU9BVU+BVU/BVVABRVBBIBfAAD/LwBNVHJrAAACQgD/AwNCdXMAwVAAsWUAAGQAAAYLACYAgUCRNGQA4Uo0BWY0BR41BFY1BQ42BUY2BX42BTY3BG03BSU4BV04BRU5BU05BAU6BT06BXQ6BSw7BWQ7BBw8BVQ8BQw9BUM9BXs9BDM+BWs+BSM/BVs/BRNABEpABQJBBTpBBXJBBSpCBGJCBRpDBVFDBQlEBUFEBHlEBTFFBWlFBSFGBVhGBBBHBUhHBQBIBThIBXBIBChJBV9JBRdKBU9KBQdLBD9LBXdLBS9MBWZMBR5NBFZNBQ5OBUZOBX5OBTZPBG1PBSVQBV1QBRVRBU1RBAVSBT1SBXRSBSxTBWRTBBxUBVRUBQxVBUNVBXtVBDNWBYE0AACROGQA4Ug/BW0/BQBAVnhBBXBDBYE4AIELkThkAOFjAAVHAQUNAwRUBAUaBgVhBwUoCQVuCgQ1DAV7DQVCDwUJEQVPEgQWFAVcFQUjFwVqGAUwGgR3GwU9HQUEHwVKIAURIgRYIwUeJQVlJgUrKAVyKQQ5KwV/LAVGLgUMMAVTMQQaMwVgNAUnNgVtNwU0OQR7OgVBPAUIPgVOPwUVQQRcQgUiRAVpRQUvRwV2SAQ9SgUDTAVKTQUQTwVXUAQdUgVkUwUrVQVxVgU4WAR+WQVFWwUMXQVSXgUZYARfYQUmYwVtZAUzZgV6ZwRAaQUHawVObAUUbgVbbwQhcQVocgUvdAV1dQU8dwQCeQVJegUQfAVWfQUdfwR/fyKBOABIkUlkAOEMPW57OgVyOQWBSQAA/y8A"
+    },
+    null,
+    {
+      "reply": {
+        "fallbackRangeCount": 1,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 7,
+        "noteCount": 7,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_MODEL_UNAVAILABLE",
+            "message": "GAME model directory was not found; classic curve segmentation is used"
+          },
+          {
+            "code": "GAME_PITCH_RANGE_CLAMPED",
+            "message": "Bus exceeds the 24-semitone pitch bend range; the bend range was clamped"
+          }
+        ]
+      },
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAYgD/AwlDb25kdWN0b3IA/1EDB6EgAP9YBAQCGAgA/1kCAACBEP9RAwknwAD/WAQGAxgIAP9ZAv4Aghj/UQMKLCuCaP9RAwYagAD/WAQDAhgIh0D/UQMMKp4A/1kCBQEA/y8ATVRyawAAA0kA/wMDQnVzAMBQALBlAABkAAAGGAAmAACQPGQA4CJAgVx6QQRSQwSAPAAAkD5kAOAAQIEcgD4AcJA0ZADgYjoEbzoDCTsEIjsDPDsEVTsEbzsDCTwEIjwDPDwEVTwEbzwDCT0EIj0DPD0EVT0Ebz0DCT4EIj4DPD4EVT4Ebz4DCT8EIj8DPD8EVT8Ebz8DCUAEIkADPEAEVUAEb0ADCUEEIkEDPEEEVUEEb0EDCUIEIkIDPEIEVUIEb0IDCUMEIkMDPEMEVUMEb0MDCUQEIkQDPEQEVUQEb0QDCUUEIkUDPEUEVUUEb0UDCUYEIkYDPEYEVUYEb0YDCUcEIkcDPEcEVUcEb0cDCUgEIkgDPEgEVUgEb0gDCUkEIkkDPEkEVUkEb0kDCUoEIkoDgDQAAJA4ZADgZj8Edz8GAEBsckAGZEEGgDgAgS6QOGQA4AMjBjAjBgskBmYkBkElBhwmBncmBlInBi4oBgkpBmQpBj8qBhorBnUrBlAsBistBgYuBmEuBjwvBhcwBnIwBk0xBigyBgMzBl4zBjk0BhQ1Bm81Bko2BiU3BgA4Bls4BjY5BhE6Bmw6Bkc7BiI8Bn08Blg9BjM+Bg4/Bmk/BkRABh9BBnpBBlVCBjBDBgtEBmZEBkFFBhxGBndGBlJHBi5IBglJBmRJBj9KBhpLBnVLBlBMBitNBgZOBmFOBjxPBhdQBnJQBk1RBihSBgNTBl5TBjlUBhRVBm9VBkpWBiVXBgBYBltYBjZZBhFaBmxaBkdbBiJcBn1cBlhdBjNeBg5fBmlfBkRgBh9hBk1hBoA4AFqQSWQA4FU+VFg9A1s8A147RYBJAA+QX2QA4AAAghtVAANVAQNVAgNVAwNVBANVBQNVBgNVBwRVCANVCQNVCgNVCwNVDANVDQNVDgNVDwNVEANVEQNVEgNVEwNVFANVFQNVFgNVFwNVGANVGQNVGgNVGwNVHANVHQNVHgNVHwNVIANVIQNVIgNVIwNVJANVJQNVJgNVJwNVKANVKQNVKgNVKwNVLANVLQNVLgNVLwNVMANVMQNVMgNVMwNVNANVNQNVNgNVNwNVOANVOQNVOgNVOwNVPANVPQNVPgNVPwNVQAMVQQOAXwAA/y8A"
+    },
+    {
+      "reply": {
+        "fallbackRangeCount": 1,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 5,
+        "noteCount": 5,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_MODEL_UNAVAILABLE",
+            "message": "GAME model directory was not found; classic curve segmentation is used"
+          },
+          {
+            "code": "GAME_PITCH_RANGE_CLAMPED",
+            "message": "Bus exceeds the 24-semitone pitch bend range; the bend range was clamped"
+          }
+        ]
+      },
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAARAD/AwlDb25kdWN0b3IA/1EDCiwrAP9YBAYDGAgA/1kC/gCCIP9RAwYagAD/WAQDAhgIh0D/UQMMKp4A/1kCBQEA/y8ATVRyawAAAykA/wMDQnVzAMBQALBlAABkAAAGGAAmAACQNGQA4GI6BG86Awk7BCI7Azw7BFU7BG87Awk8BCI8Azw8BFU8BG88Awk9BCI9Azw9BFU9BG89Awk+BCI+Azw+BFU+BG8+Awk/BCI/Azw/BFU/BG8/AwlABCJAAzxABFVABG9AAwlBBCJBAzxBBFVBBG9BAwlCBCJCAzxCBFVCBG9CAwlDBCJDAzxDBFVDBG9DAwlEBCJEAzxEBFVEBG9EAwlFBCJFAzxFBFVFBG9FAwlGBCJGAzxGBFVGBG9GAwlHBCJHAzxHBFVHBG9HAwlIBCJIAzxIBFVIBG9IAwlJBCJJAzxJBFVJBG9JAwlKBCJKA4A0AACQOGQA4GY/BHc/BgBAbHJABmRBBoA4AIEukDhkAOADIwYwIwYLJAZmJAZBJQYcJgZ3JgZSJwYuKAYJKQZkKQY/KgYaKwZ1KwZQLAYrLQYGLgZhLgY8LwYXMAZyMAZNMQYoMgYDMwZeMwY5NAYUNQZvNQZKNgYlNwYAOAZbOAY2OQYROgZsOgZHOwYiPAZ9PAZYPQYzPgYOPwZpPwZEQAYfQQZ6QQZVQgYwQwYLRAZmRAZBRQYcRgZ3RgZSRwYuSAYJSQZkSQY/SgYaSwZ1SwZQTAYrTQYGTgZhTgY8TwYXUAZyUAZNUQYoUgYDUwZeUwY5VAYUVQZvVQZKVgYlVwYAWAZbWAY2WQYRWgZsWgZHWwYiXAZ9XAZYXQYzXgYOXwZpXwZEYAYfYQZNYQaAOABakElkAOBVPlRYPQNbPANeO0WASQAPkF9kAOAAAIIbVQADVQEDVQIDVQMDVQQDVQUDVQYDVQcEVQgDVQkDVQoDVQsDVQwDVQ0DVQ4DVQ8DVRADVREDVRIDVRMDVRQDVRUDVRYDVRcDVRgDVRkDVRoDVRsDVRwDVR0DVR4DVR8DVSADVSEDVSIDVSMDVSQDVSUDVSYDVScDVSgDVSkDVSoDVSsDVSwDVS0DVS4DVS8DVTADVTEDVTIDVTMDVTQDVTUDVTYDVTcDVTgDVTkDVToDVTsDVTwDVT0DVT4DVT8DVUADFUEDgF8AAP8vAA=="
+    },
+    {
+      "reply": {
+        "fallbackRangeCount": 1,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 5,
+        "noteCount": 5,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_MODEL_UNAVAILABLE",
+            "message": "GAME model directory was not found; classic curve segmentation is used"
+          },
+          {
+            "code": "GAME_PITCH_RANGE_CLAMPED",
+            "message": "Bus exceeds the 24-semitone pitch bend range; the bend range was clamped"
+          }
+        ]
+      },
+      "smf": "TVRoZAAAAAYAAQACAeBNVHJrAAAAVAD/AwlDb25kdWN0b3IA/1EDCSfAAP9YBAYDGAgA/1kC/gCECP9RAwosK4Jo/1EDBhqAAP9YBAMCGAiHQP9RAwwqngD/WQIFAYUW/1EDD0JAAP8vAE1UcmsAAAMqAP8DA0J1cwDAUACwZQAAZAAABhgAJgCEUJA0ZADgYjoEbzoDCTsEIjsDPDsEVTsEbzsDCTwEIjwDPDwEVTwEbzwDCT0EIj0DPD0EVT0Ebz0DCT4EIj4DPD4EVT4Ebz4DCT8EIj8DPD8EVT8Ebz8DCUAEIkADPEAEVUAEb0ADCUEEIkEDPEEEVUEEb0EDCUIEIkIDPEIEVUIEb0IDCUMEIkMDPEMEVUMEb0MDCUQEIkQDPEQEVUQEb0QDCUUEIkUDPEUEVUUEb0UDCUYEIkYDPEYEVUYEb0YDCUcEIkcDPEcEVUcEb0cDCUgEIkgDPEgEVUgEb0gDCUkEIkkDPEkEVUkEb0kDCUoEIkoDgDQAAJA4ZADgZj8Edz8GAEBsckAGZEEGgDgAgS6QOGQA4AMjBjAjBgskBmYkBkElBhwmBncmBlInBi4oBgkpBmQpBj8qBhorBnUrBlAsBistBgYuBmEuBjwvBhcwBnIwBk0xBigyBgMzBl4zBjk0BhQ1Bm81Bko2BiU3BgA4Bls4BjY5BhE6Bmw6Bkc7BiI8Bn08Blg9BjM+Bg4/Bmk/BkRABh9BBnpBBlVCBjBDBgtEBmZEBkFFBhxGBndGBlJHBi5IBglJBmRJBj9KBhpLBnVLBlBMBitNBgZOBmFOBjxPBhdQBnJQBk1RBihSBgNTBl5TBjlUBhRVBm9VBkpWBiVXBgBYBltYBjZZBhFaBmxaBkdbBiJcBn1cBlhdBjNeBg5fBmlfBkRgBh9hBk1hBoA4AFqQSWQA4FU+VFg9A1s8A147RYBJAA+QX2QA4AAAghtVAANVAQNVAgNVAwNVBANVBQNVBgNVBwRVCANVCQNVCgNVCwNVDANVDQNVDgNVDwNVEANVEQNVEgNVEwNVFANVFQNVFgNVFwNVGANVGQNVGgNVGwNVHANVHQNVHgNVHwNVIANVIQNVIgNVIwNVJANVJQNVJgNVJwNVKANVKQNVKgNVKwNVLANVLQNVLgNVLwNVMANVMQNVMgNVMwNVNANVNQNVNgNVNwNVOANVOQNVOgNVOwNVPANVPQNVPgNVPwNVQAMVQQOAXwAA/y8A"
+    },
+    {
+      "reply": {
+        "fallbackRangeCount": 2,
+        "gameNoteCount": 0,
+        "gameWindowCount": 0,
+        "legacyNoteCount": 4,
+        "noteCount": 4,
+        "ok": true,
+        "warnings": [
+          {
+            "code": "GAME_MODEL_UNAVAILABLE",
+            "message": "GAME model directory was not found; classic curve segmentation is used"
+          },
+          {
+            "code": "GAME_PITCH_RANGE_CLAMPED",
+            "message": "Bus exceeds the 24-semitone pitch bend range; the bend range was clamped"
+          }
+        ]
+      },
+      "smf": "TVRoZAAAAAYAAQADAeBNVHJrAAAANAD/AwlDb25kdWN0b3IA/1EDBhqAAP9YBAMCGAgA/1kC/gCHQP9RAwwqngD/WQIFAQD/LwBNVHJrAAAA+gD/AwNCdXMAwFAAsGUAAGQAAAYYACYAh3yQR2QA4AlBRYBHAA+QPmQA4AAAE1UAA1UBA1UCA1UDA1UEA1UFA1UGA1UHA1UIA1UJA1UKA1ULA1UMA1UNA1UOA1UPA1UQA1URA1USA1UTA1UUA1UVA1UWA1UXA1UYA1UZA1UaA1UbA1UcA1UdA1UeA1UfA1UgA1UhA1UiA1UjA1UkA1UlA1UmA1UnA1UoA1UpA1UqA1UrA1UsA1UtA1UuA1UvA1UwA1UxA1UyA1UzA1U0A1U1A1U2A1U3A1U4A1U5A1U6A1U7A1U8A1U9A1U+A1U/A1VAAxVBA4A+AAD/LwBNVHJrAAABNQD/AwNCdXMAwVAAsWUAAGQAAAYLACYAAJE5ZADhFzpyEDwGCD4GAEBygTkAPJE4ZADhYwAGRwEGDQMGVAQGGgYGYQcGKAkGbgoGNQwGew0GQg8GCREGTxIGFhQGXBUGIxcGahgGMBoGdxsGPR0GBB8GSiAGESIGWCMGHiUGZSYGKygGcikGOSsGfywGRi4GDDAGUzEGGjMGYDQGJzYGbTcGNDkGezoGQTwGCD4GTj8GFUEGXEIGIkQGaUUGL0cGdkgGPUoGA0wGSk0GEE8GV1AGHVIGZFMGK1UGcVYGOFgGflkGRVsGDF0GUl4GGWAGX2EGJmMGbWQGM2YGemcGQGkGB2sGTmwGFG4GW28GIXEGaHIGL3QGdXUGPHcGAnkGSXoGEHwGVn0GHX8Gf38qgTgAAP8vAA=="
+    },
+    null
   ]
 }

@@ -14,7 +14,8 @@ This is the runtime carrier of "self-drawn scrolling + a single WebGL2":
 
 - There is no DOM **content** layer that moves with native scrolling → no same-frame synchronized commit is needed, and rendering is scheduled entirely by rAF;
 - Block-face geometry stays resident on the GPU in content coordinates → a scroll frame only updates `u_viewOrigin` (`repaint`, zero rebuild);
-- Clip details (knobs / badges / labels / fade curves / snap triangles) are carried by a Canvas2D overlay, likewise using the "content coordinates + window translation" strategy: scrolling within the window margin only moves the canvas, without redrawing.
+- Clip details (fade curves / snap triangles / pitch polylines) are carried by a Canvas2D overlay, likewise using the "content coordinates + window translation" strategy: scrolling within the window margin only moves the canvas, without redrawing.
+- Clip headers (knobs / badges / names) have a canvas of their own above the detail and viewport layers. It is redrawn every frame in viewport coordinates, because a header sticks to the left edge while its clip scrolls: translating a pre-drawn canvas cannot show that. Hit testing uses the same geometry (`resolveClipHeaderViewportGeometry`).
 
 ## Relation to other modules
 

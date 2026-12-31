@@ -62,12 +62,75 @@ fn ui_settings_defaults_to_signalsmith_and_hifigan_mel_stretch_on() {
     assert!(settings.default_hifigan_mel_stretch);
     assert!(settings.sync_edits_across_takes);
     assert!(settings.split_transition_enabled);
-    assert_eq!(settings.split_transition_mode, "overlap");
+    assert_eq!(settings.split_transition_mode, "fade");
     assert_eq!(settings.split_transition_duration_unit, "seconds");
     assert!((settings.split_transition_duration_sec - 0.01).abs() < 1e-12);
     assert!((settings.split_transition_duration_percent - 1.0).abs() < 1e-12);
     assert_eq!(settings.split_transition_curve, "keep");
     assert_eq!(settings.split_transition_overlap_crossfade, "auto");
+}
+
+#[test]
+fn pitch_midi_export_preferences_default_and_round_trip() {
+    let defaults = UiSettings::default();
+    assert_eq!(defaults.pitch_midi_export_segmentation_mode, "auto");
+    assert!(!defaults.pitch_midi_export_slides_as_pitch_bend);
+    assert!(!defaults.pitch_midi_export_move_region_to_start);
+    assert!(defaults.pitch_midi_export_output_path.is_none());
+
+    // An old config without these fields gets the defaults.
+    let legacy: UiSettings = serde_json::from_value(serde_json::json!({
+        "autoCrossfade": true
+    }))
+    .expect("an old config must load");
+    assert_eq!(legacy.pitch_midi_export_segmentation_mode, "auto");
+    assert!(!legacy.pitch_midi_export_slides_as_pitch_bend);
+    assert!(!legacy.pitch_midi_export_move_region_to_start);
+    assert!(legacy.pitch_midi_export_output_path.is_none());
+
+    let parsed: UiSettings = serde_json::from_value(serde_json::json!({
+        "pitchMidiExportSegmentationMode": "legacy",
+        "pitchMidiExportSlidesAsPitchBend": true,
+        "pitchMidiExportMoveRegionToStart": true,
+        "pitchMidiExportOutputPath": "  /tmp/take.mid  "
+    }))
+    .expect("the export preferences must load");
+    let mut parsed = parsed;
+    parsed.normalize_pitch_midi_export();
+    assert_eq!(parsed.pitch_midi_export_segmentation_mode, "legacy");
+    assert!(parsed.pitch_midi_export_slides_as_pitch_bend);
+    assert!(parsed.pitch_midi_export_move_region_to_start);
+    assert_eq!(
+        parsed.pitch_midi_export_output_path.as_deref(),
+        Some("/tmp/take.mid")
+    );
+
+    let encoded = serde_json::to_value(&parsed).expect("serialize");
+    assert_eq!(
+        encoded["pitchMidiExportSegmentationMode"],
+        serde_json::json!("legacy")
+    );
+    assert_eq!(
+        encoded["pitchMidiExportSlidesAsPitchBend"],
+        serde_json::json!(true)
+    );
+    assert_eq!(
+        encoded["pitchMidiExportMoveRegionToStart"],
+        serde_json::json!(true)
+    );
+    assert_eq!(
+        encoded["pitchMidiExportOutputPath"],
+        serde_json::json!("/tmp/take.mid")
+    );
+
+    let mut bogus = UiSettings {
+        pitch_midi_export_segmentation_mode: "weird".to_string(),
+        pitch_midi_export_output_path: Some("   ".to_string()),
+        ..UiSettings::default()
+    };
+    bogus.normalize_pitch_midi_export();
+    assert_eq!(bogus.pitch_midi_export_segmentation_mode, "auto");
+    assert!(bogus.pitch_midi_export_output_path.is_none());
 }
 
 #[test]
@@ -82,7 +145,7 @@ fn ui_settings_normalizes_split_transition_values() {
         ..UiSettings::default()
     };
     settings.normalize_split_transition();
-    assert_eq!(settings.split_transition_mode, "overlap");
+    assert_eq!(settings.split_transition_mode, "fade");
     assert_eq!(settings.split_transition_duration_unit, "seconds");
     assert!((settings.split_transition_duration_sec - 10.0).abs() < 1e-12);
     assert!((settings.split_transition_duration_percent - 100.0).abs() < 1e-12);

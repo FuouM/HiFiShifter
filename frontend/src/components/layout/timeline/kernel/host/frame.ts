@@ -311,6 +311,8 @@ export function createFrameOps(h: TimelineHostContext): FrameOps {
             // 独立画布图层（波形）：与 GL 同帧提交，避免两层在滚动时分离。
             // 它们内部自行判定重绘 / 复用（波形的平移帧只更新 uniform）。
             for (const layer of viewportLayers) layer.paint(axis);
+            // clip header 内容层（视口坐标）：锚点随 scrollLeft 变，因此与视口同帧重画。
+            h.redrawClipHeaderLayer(view);
         }
 
         h.updateScrollbars();

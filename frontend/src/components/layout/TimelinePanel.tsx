@@ -463,6 +463,8 @@ export const TimelinePanel: React.FC = () => {
         openReplaceMidiForClip,
         openSplitMidiForClip,
         handleExportMidi,
+        pitchMidiExportDraft,
+        setPitchMidiExportDraft,
     } = useTimelineMidiActions({
         dispatch,
         s,
@@ -1233,6 +1235,8 @@ export const TimelinePanel: React.FC = () => {
                         setReplaceMidiDialog={setReplaceMidiDialog}
                         splitMidiDialog={splitMidiDialog}
                         setSplitMidiDialog={setSplitMidiDialog}
+                        pitchMidiExportDraft={pitchMidiExportDraft}
+                        setPitchMidiExportDraft={setPitchMidiExportDraft}
                     />
 
                     <TimelinePitchReferenceDialogHost

@@ -5,6 +5,7 @@
 
 use super::*;
 use hifishifter_plugin_core::sync;
+
 impl EditorSession {
     /// Import targets must be tracks the current GUI has authorized (or known to the workspace).
     pub(crate) fn host_track_id(&self, id: &str) -> Result<String, String> {
@@ -281,19 +282,7 @@ impl EditorSession {
             link: None,
         };
         if crate::editor::commands::is_slow(command) {
-            let command = request.command.clone();
-            let args = request.args.clone();
-            let sink = request.sink.clone();
-            crate::editor::slow_lane::submit(crate::editor::slow_lane::SlowTask::reply(
-                request.id,
-                request.command,
-                sink,
-                Box::new(move || {
-                    crate::editor::commands::dispatch_slow(&command, &args).unwrap_or_else(|| {
-                        Err("command is not dispatchable on the slow lane".into())
-                    })
-                }),
-            ))?;
+            self.submit_slow(request, None)?;
         } else {
             self.queue
                 .try_send(Job::Request(request, None))
@@ -403,26 +392,7 @@ impl EditorSession {
         // Slow lane (criterion: `commands::lane`). Routing happens after the lease / view /
         // closed checks above, so no safety check is bypassed.
         if crate::editor::commands::is_slow(&request.command) {
-            if request.command == "analyze_clip_syllables" {
-                // The timeline must be frozen on the actor: queue an internal request; the
-                // slow task is dispatched in the actor's EnqueueSyllableAnalysis branch.
-                self.queue
-                    .try_send(Job::EnqueueSyllableAnalysis(request, lease))
-                    .map_err(|error| format!("editor queue unavailable: {error}"))?;
-            } else {
-                let command = request.command.clone();
-                let args = request.args.clone();
-                crate::editor::slow_lane::submit(crate::editor::slow_lane::SlowTask::reply(
-                    request.id,
-                    request.command,
-                    sink.clone(),
-                    Box::new(move || {
-                        crate::editor::commands::dispatch_slow(&command, &args).unwrap_or_else(
-                            || Err("command is not dispatchable on the slow lane".into()),
-                        )
-                    }),
-                ))?;
-            }
+            self.submit_slow(request, lease)?;
             // Register the view as for normal commands so `emit_state` events reach it.
             views.insert(sink.view_id.clone(), RegisteredView { sink, route });
             return Ok(());
@@ -792,31 +762,7 @@ impl EditorSession {
                         break;
                     }
                     let response = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        if let Some(link) = &request.link {
-                            if let Some(document) = session.document() {
-                                if Some(link.authorize(&document)?) != lease {
-                                    return Err(
-                                        crate::editor::errors::ROUTE_CHANGED_WHILE_QUEUED.error()
-                                    );
-                                }
-                            } else if lease.is_some() {
-                                return Err(
-                                    crate::editor::errors::ROUTE_CHANGED_WHILE_QUEUED.error()
-                                );
-                            }
-                            let views = session.views.lock_or_recover();
-                            match views.get(&request.sink.view_id) {
-                                Some(view)
-                                    if !Arc::ptr_eq(&view.sink.closed, &request.sink.closed) =>
-                                {
-                                    return Err("editor view identity mismatch".into());
-                                }
-                                None if !request.sink.closed.load(Ordering::Acquire) => {
-                                    return Err("editor view closed or unknown".into());
-                                }
-                                _ => {}
-                            }
-                        }
+                        session.recheck_queued_route(&request, lease)?;
                         let batched = request.args.get("clipIds").is_some();
                         let clip_ids: Vec<String> = match request.args.get("clipIds") {
                             Some(Value::Array(items)) => items
@@ -937,16 +883,26 @@ impl EditorSession {
                         for key in keys {
                             session.syllable_flights.lock_or_recover().remove(&key);
                         }
-                        let response = json!({
-                            "version":1,
-                            "viewId":request.sink.view_id,
-                            "id":request.id,
-                            "ok":false,
-                            "errorKind":crate::editor::classify_error(&error),
-                            "errorCode":crate::editor::errors::terminal_error_code(&error),
-                            "error":error,
-                        });
-                        request.sink.response(response);
+                        request
+                            .sink
+                            .response(slow_dispatch::dispatch_failure(&request, &error));
+                    }
+                }
+                Ok(Job::EnqueuePitchMidiExport(request, lease)) => {
+                    let Some(session) = weak.upgrade() else {
+                        break;
+                    };
+                    if session.closed.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        session.dispatch_pitch_midi_export(&request, lease)
+                    }))
+                    .unwrap_or_else(|_| Err("pitch MIDI export dispatch panicked".into()));
+                    if let Err(error) = result {
+                        request
+                            .sink
+                            .response(slow_dispatch::dispatch_failure(&request, &error));
                     }
                 }
                 Ok(Job::Request(request, lease)) => {

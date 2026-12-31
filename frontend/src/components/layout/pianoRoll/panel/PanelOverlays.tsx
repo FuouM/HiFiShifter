@@ -8,6 +8,7 @@ import { memo } from "react";
 import { planParamConversion } from "../paramConversion";
 import { VibratoDialog } from "../../VibratoDialog";
 import { MidiPitchImportDialog } from "../../MidiPitchImportDialog";
+import { PitchMidiExportDialog } from "../../pitchMidiExport/PitchMidiExportDialog";
 import { EditContextMenu } from "../../../editDialogs/EditContextMenu";
 import { ParamBlockContextMenu } from "./ParamBlockContextMenu";
 
@@ -45,6 +46,7 @@ type Props = {
         | "openEditDialog"
         | "openVibratoDialog"
         | "paramEditorMidiDragOver"
+        | "pitchMidiExportDraft"
         | "rootTrack"
         | "s"
         | "setCtxMenu"
@@ -54,6 +56,7 @@ type Props = {
         | "handleParamBlockMenuAction"
         | "setParamBlockContextMenu"
         | "setMidiDialogOpen"
+        | "setPitchMidiExportDraft"
         | "setVibratoDialogOpen"
         | "specifiedBpm"
         | "tf"
@@ -95,6 +98,7 @@ function PanelOverlaysImpl({ m }: Props) {
         openEditDialog,
         openVibratoDialog,
         paramEditorMidiDragOver,
+        pitchMidiExportDraft,
         rootTrack,
         s,
         setCtxMenu,
@@ -104,6 +108,7 @@ function PanelOverlaysImpl({ m }: Props) {
         handleParamBlockMenuAction,
         setParamBlockContextMenu,
         setMidiDialogOpen,
+        setPitchMidiExportDraft,
         setVibratoDialogOpen,
         specifiedBpm,
         tf,
@@ -216,6 +221,13 @@ function PanelOverlaysImpl({ m }: Props) {
                 paramRange={currentParamRange}
                 initialPresetId={vibratoInitialPresetId ?? undefined}
                 applyTarget={vibratoDialogMode === "apply" ? vibratoApplyTarget : undefined}
+            />
+            <PitchMidiExportDialog
+                open={pitchMidiExportDraft !== null}
+                draft={pitchMidiExportDraft}
+                onOpenChange={(open) => {
+                    if (!open) setPitchMidiExportDraft(null);
+                }}
             />
         </>
     );

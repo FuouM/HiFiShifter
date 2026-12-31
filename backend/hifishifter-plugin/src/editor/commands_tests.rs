@@ -599,7 +599,36 @@ fn export_pitch_to_midi_validates_the_output_path() {
     assert_eq!(result["ok"], false);
     assert_eq!(result["error"], "no_pitch_data");
 
+    // The frontend wraps the arguments as `{request: ...}`; the flat shape above works too.
+    let nested = dispatch(
+        &editor,
+        "export_pitch_to_midi",
+        json!({"request": request(&out.to_string_lossy())}),
+    )
+    .unwrap();
+    assert_eq!(nested["ok"], false);
+    assert_eq!(nested["error"], "no_pitch_data");
+
     std::fs::remove_dir_all(&dir).ok();
+    editor.close();
+}
+
+#[test]
+fn pitch_midi_export_preview_progress_and_cancel_are_wired() {
+    let (_model, owner, _id) = crate::test_support::fixture();
+    let editor = owner.editor_session().unwrap();
+    let preview = dispatch(
+        &editor,
+        "preview_pitch_midi_export",
+        json!({"request": {"tracks": []}}),
+    )
+    .unwrap();
+    assert_eq!(preview["ok"], true, "{preview}");
+    assert_eq!(preview["gameWindowCount"], 0);
+    let progress = dispatch(&editor, "get_pitch_midi_export_progress", json!({})).unwrap();
+    assert_eq!(progress["active"], false);
+    let cancel = dispatch(&editor, "cancel_pitch_midi_export", json!({})).unwrap();
+    assert_eq!(cancel["ok"], true);
     editor.close();
 }
 

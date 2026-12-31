@@ -1,6 +1,7 @@
 // Command wrappers split out of the `commands.rs` facade; logic stays in commands/midi_export.rs.
 use super::*;
 use crate::state::AppState;
+use hifishifter_kernel::pitch_midi_export;
 use hifishifter_kernel::sync::MutexExt;
 use tauri::{Manager, State};
 
@@ -27,4 +28,46 @@ pub async fn export_pitch_to_midi(
             "error": format!("export_pitch_to_midi join failed: {e}"),
         }),
     }
+}
+
+/// The export's coverage and GAME window count; reads no audio and runs no FCPE or GAME.
+#[tauri::command(rename_all = "camelCase")]
+pub async fn preview_pitch_midi_export(
+    app: tauri::AppHandle,
+    request: pitch_midi_export::PitchMidiExportPreviewRequest,
+) -> serde_json::Value {
+    match tauri::async_runtime::spawn_blocking(move || {
+        let state: State<'_, AppState> = app.state();
+        let timeline = state.timeline.lock_or_recover().clone();
+        let preview = pitch_midi_export::preview_pitch_midi_export(&timeline, &request.tracks);
+        serde_json::to_value(preview).unwrap_or_else(|error| {
+            serde_json::json!({"ok": false, "error": format!("preview serialization failed: {error}")})
+        })
+    })
+    .await
+    {
+        Ok(payload) => payload,
+        Err(error) => serde_json::json!({
+            "ok": false,
+            "error": format!("preview_pitch_midi_export join failed: {error}"),
+        }),
+    }
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn get_pitch_midi_export_progress() -> pitch_midi_export::PitchMidiExportProgress {
+    common::guard_command(
+        "get_pitch_midi_export_progress",
+        pitch_midi_export::PitchMidiExportProgress::default(),
+        pitch_midi_export::get_pitch_midi_export_progress,
+    )
+}
+
+/// Cancels the running pitch export; does nothing when none runs.
+#[tauri::command(rename_all = "camelCase")]
+pub fn cancel_pitch_midi_export() -> serde_json::Value {
+    common::guard_json_command("cancel_pitch_midi_export", || {
+        pitch_midi_export::cancel_pitch_midi_export();
+        serde_json::json!({"ok": true})
+    })
 }

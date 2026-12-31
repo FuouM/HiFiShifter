@@ -3,6 +3,7 @@
  * session slice, keybindings, vibrato presets, tool menus and value previews,
  * plus the selected/root track lookups.
  */
+import type { PitchMidiExportDraft } from "../../../pitchMidiExport/pitchMidiExportDraft";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppDispatch, useAppSelector, useAppStore } from "../../../../../app/hooks";
 import { useI18n } from "../../../../../i18n/I18nProvider";
@@ -376,6 +377,10 @@ export function usePianoRollCoreState() {
      * 与这里的右键 / 工具栏入口共用同一个对话框组件。
      */
     const [vibratoDialogOpen, setVibratoDialogOpen] = useState(false);
+    /** 音高线导出弹窗的草稿；非空 = 弹窗打开。 */
+    const [pitchMidiExportDraft, setPitchMidiExportDraft] = useState<PitchMidiExportDraft | null>(
+        null,
+    );
     /** 打开时要编辑哪一条；`null` = 按当前活动预设播种。 */
     const [vibratoInitialPresetId, setVibratoInitialPresetId] = useState<string | null>(null);
     /**
@@ -687,6 +692,7 @@ export function usePianoRollCoreState() {
         paramValuePreview,
         pianoKeysVerticalScrollKb,
         pianoKeysVerticalZoomKb,
+        pitchMidiExportDraft,
         pitchSnapMenuAnchorRef,
         pitchSnapMenuOpen,
         pitchSnapMenuRef,
@@ -714,6 +720,7 @@ export function usePianoRollCoreState() {
         setDrawToolMenuOpen,
         setHoveredReferenceRootTrackId,
         setParamValuePreview,
+        setPitchMidiExportDraft,
         setPitchSnapMenuOpen,
         setSelectToolMenuOpen,
         setSnapGestureActive,

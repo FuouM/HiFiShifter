@@ -780,6 +780,80 @@ export interface SyllableAnalysisProgressPayload {
     totalClips?: number;
 }
 
+/** 音高线导出的分段策略；旧请求缺省时后端按 auto 处理。 */
+export type PitchMidiSegmentationMode = "auto" | "legacy";
+
+export interface PitchMidiExportTrack {
+    trackId: string;
+    rootTrackId: string;
+    name: string;
+    startSec: number;
+    endSec: number;
+    clipId?: string;
+}
+
+export interface PitchMidiExportRequest {
+    outputPath: string;
+    tracks: PitchMidiExportTrack[];
+    bpm: number;
+    beatsPerBar: number;
+    baseScale: string;
+    projectScaleNotes: number[];
+    segmentationMode?: PitchMidiSegmentationMode;
+    /** 将连续滑音导出为弯音轮；缺省不启用，且不输出任何弯音轮事件。 */
+    exportSlidesAsPitchBend?: boolean;
+    /** 将导出区域移到 MIDI 时间轴 0 点；缺省关闭，保持工程绝对时间位置。 */
+    moveExportRegionToStart?: boolean;
+}
+
+export interface PitchMidiExportWarningPayload {
+    code: string;
+    message: string;
+}
+
+export interface PitchMidiExportProgressPayload {
+    active: boolean;
+    stage: string;
+    completedWindows: number;
+    totalWindows: number;
+    message?: string | null;
+}
+
+export interface PitchMidiExportPreviewTrackPayload {
+    name: string;
+    startSec: number;
+    endSec: number;
+    audioCoveredSec: number;
+    audioUncoveredSec: number;
+    gameWindowCount: number;
+}
+
+export interface PitchMidiExportPreviewPayload {
+    ok: boolean;
+    gameAvailable: boolean;
+    gameUnavailableReason?: string | null;
+    totalSec: number;
+    audioCoveredSec: number;
+    audioUncoveredSec: number;
+    gameWindowCount: number;
+    gameUnitCount: number;
+    legacyUnitCount: number;
+    tracks: PitchMidiExportPreviewTrackPayload[];
+}
+
+export interface PitchMidiExportResultPayload {
+    ok: boolean;
+    error?: string;
+    outputPath?: string;
+    noteCount?: number;
+    gameNoteCount?: number;
+    legacyNoteCount?: number;
+    gameWindowCount?: number;
+    fallbackRangeCount?: number;
+    warnings?: PitchMidiExportWarningPayload[];
+    elapsedMs?: number;
+}
+
 export interface OnnxStatusResult {
     compiled: boolean;
     available: boolean;
@@ -858,7 +932,7 @@ export interface BenchmarkResult {
     cpuRtFactor: number;
     /** WebGPU inference time (ms), null if unavailable or failed. */
     gpuMedianMs?: number | null;
-    /** WebGPU real-time factor, null if unavailable or failed. */
+    /** WebGPU real-time factor (inference time ÷ audio duration; < 1 = faster than real-time). */
     gpuRtFactor?: number | null;
     /** Display name of the GPU backend ("CoreML", "WebGPU", ...). */
     gpuBackendName?: string | null;
@@ -866,7 +940,7 @@ export interface BenchmarkResult {
     gpuError?: string | null;
     /** DirectML GPU inference time (ms), null if unavailable or failed. */
     dmlMedianMs?: number | null;
-    /** DirectML GPU real-time factor, null if unavailable or failed. */
+    /** DirectML GPU real-time factor (inference time ÷ audio duration; < 1 = faster than real-time). */
     dmlRtFactor?: number | null;
     /** DirectML 没能给出数字时的具体原因（会话回退到 CPU / 推理超时等）。 */
     dmlError?: string | null;

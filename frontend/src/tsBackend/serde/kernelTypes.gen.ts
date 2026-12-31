@@ -518,6 +518,10 @@ export interface UiSettings {
     midi_import_tempo_map_tempo: boolean;
     midi_import_tempo_map_time_signature: boolean;
     midi_import_tempo_map_key_signature: boolean;
+    pitch_midi_export_segmentation_mode: string;
+    pitch_midi_export_slides_as_pitch_bend: boolean;
+    pitch_midi_export_move_region_to_start: boolean;
+    pitch_midi_export_output_path: string | null;
     ort_ep: string;
     ort_device_key: string | null;
     gpu_device_id: number;

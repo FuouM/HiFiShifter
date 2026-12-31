@@ -1,18 +1,30 @@
 /**
  * Port of `midi_export.rs::export_pitch_to_midi`: the timeline's pitch curves as an SMF, one
  * track per request entry after a conductor track (tempo map, or the request's fallbacks).
- * Curves split into notes by span and by stable semitones, with per-frame pitch bends.
- *
- * Rust computes the curve maths in f32; every such step is rounded with `f32` here. An audio
+ * Where a stored GAME analysis covers the curve its note boundaries are used, elsewhere the
+ * curve is scanned (`pitchMidiExport/segmentation.ts`, `candidates.ts`). An audio
  * clip's analysed curve (`compute_clip_pitch_midi` + trim + reverse) is stage F, handed in as
  * `analyse`; without it, or when it fails, the entry falls back to the track's curve.
  */
 
-import type { Clip, TempoPointData, TimelineState } from "../serde/kernelSchema.gen.ts";
+import type { Clip, TimelineState } from "../serde/kernelSchema.gen.ts";
 import { encodeTrack, smfBytes, tempoUsPerBeat, type Ev } from "./midiExport.ts";
-import { clamp, f32, roundHalfAway as round } from "./numeric.ts";
+import { clamp, f32 } from "./numeric.ts";
 import { ScaleCursor, scaleSegments, transposeMidiByScaleSteps } from "./pitchExport.ts";
 import { notesCurve, usize } from "./pitchCurve.ts";
+import { emitNoteEvents } from "./pitchMidiExport/candidates.ts";
+import {
+    effectiveTimeSignatureAt,
+    exportRegionWindow,
+    regionTempoMap,
+} from "./pitchMidiExport/region.ts";
+import {
+    prefersClipPitchSource,
+    segmentTracks,
+    type ExportWarning,
+    type PitchCurveRead,
+    type SegmentationMode,
+} from "./pitchMidiExport/segmentation.ts";
 import { clipPitchSourceNotes } from "./pitchReference.ts";
 import { PROJECT_TICKS_PER_BEAT, TempoTickConverter } from "./tempoIntegration.ts";
 
@@ -32,25 +44,37 @@ export interface MidiExportRequest {
     bpm: number;
     beatsPerBar: number;
     baseScale: string;
+    segmentationMode: SegmentationMode;
+    /** Write the pitch curve, glides included, as pitch bend; off, the file has no bend at all. */
+    exportSlidesAsPitchBend: boolean;
+    /** Shift the export region to MIDI time 0, the Tempo Map with it. */
+    moveExportRegionToStart: boolean;
+}
+
+/** What the export wrote (`export_pitch_to_midi`'s reply without path and time). */
+export interface MidiExportSummary {
+    noteCount: number;
+    gameNoteCount: number;
+    legacyNoteCount: number;
+    gameWindowCount: number;
+    fallbackRangeCount: number;
+    warnings: ExportWarning[];
+}
+
+/** The running export as its caller sees it. */
+export interface MidiExportRun {
+    /** Checked between entries; `true` ends the export with `cancelled`. */
+    cancelled(): boolean;
+    progress(stage: "reading" | "encoding", completed: number, total: number): void;
 }
 
 /** An audio clip's pitch over its timeline span at `framePeriodMs` (stage F). */
 export type ClipPitchAnalysis = (clip: Clip, framePeriodMs: number) => Promise<number[] | null>;
 
-const DEFAULT_VELOCITY = 100;
-const PITCH_BEND_RANGE_CENTS = 200;
-const GM_LEAD_1_SQUARE = 80;
 const CHILD_CENTS_PREFIX = "child_pitch_offset_cents@";
 const CHILD_DEGREES_PREFIX = "child_pitch_offset_degrees@";
-const MAX_NOTE_SPAN_SEMITONES = 1;
-const MIN_NOTE_DURATION_MS = 100;
-const SMOOTH_WINDOW = 3;
-const STABLE_CENTS_THRESHOLD = 10;
-const STABILITY_FRAMES = 8;
 const EXPORT_FRAME_PERIOD_MS = 5;
 const U28_MAX = 0x0fff_ffff;
-
-/** Rust `round` (half away from zero). */
 
 const KEY_SIGNATURES: Record<string, [number, boolean]> = {
     C: [0, false], G: [1, false], D: [2, false], A: [3, false], E: [4, false], B: [5, false],
@@ -67,11 +91,6 @@ export function scaleToKeySignature(baseScale: string): [number, boolean] {
 }
 
 const meta = (kind: number, data: number[]): Ev => ({ t: "meta", kind, data });
-const midi = (nibble: number, channel: number, data: number[]): Ev => ({
-    t: "midi",
-    status: (nibble << 4) | (channel & 0x0f),
-    data,
-});
 const tempo = (bpm: number) => {
     const us = tempoUsPerBeat(bpm);
     return meta(0x51, [(us >> 16) & 0xff, (us >> 8) & 0xff, us & 0xff]);
@@ -85,169 +104,6 @@ const END_OF_TRACK = meta(0x2f, []);
 function denominatorPow2(denominator: number): number {
     const pow = [1, 2, 4, 8, 16, 32].indexOf(denominator);
     return pow < 0 ? 2 : pow;
-}
-
-/** `cents_to_bend_raw`. */
-function centsToBendRaw(centsDiff: number): number {
-    const raw = round(f32(f32(f32(centsDiff / PITCH_BEND_RANGE_CENTS) * 8192) + 8192));
-    return clamp(raw, 0, 16383);
-}
-
-/** `smooth_curve`: a moving average of the voiced neighbours; unvoiced frames kept. */
-export function smoothCurve(values: readonly number[], window: number): number[] {
-    if (values.length === 0 || window <= 1) return values.slice();
-    const half = Math.floor(window / 2);
-    const n = values.length;
-    const out = new Array<number>(n).fill(0);
-    for (let i = 0; i < n; i++) {
-        let sum = 0;
-        let count = 0;
-        for (let j = Math.max(i - half, 0); j < Math.min(i + half + 1, n); j++) {
-            const v = values[j];
-            if (Number.isFinite(v) && v > 0) {
-                sum = f32(sum + v);
-                count += 1;
-            }
-        }
-        out[i] = values[i] > 0 && count > 0 ? f32(sum / count) : values[i];
-    }
-    return out;
-}
-
-interface Candidate {
-    start: number;
-    end: number;
-    min: number;
-    max: number;
-}
-
-const voiced = (v: number) => Number.isFinite(v) && v > 0;
-/** `|v - round(v)| * 100` in f32. */
-const centsOff = (v: number) => f32(Math.abs(f32(v - round(v))) * 100);
-
-/** The candidate notes of a smoothed curve (span, stability and duration rules). */
-function noteCandidates(smoothed: readonly number[], fp: number): Candidate[] {
-    const n = smoothed.length;
-    const out: Candidate[] = [];
-    let i = 0;
-    while (i < n) {
-        const p = smoothed[i];
-        if (!voiced(p)) {
-            i += 1;
-            continue;
-        }
-        const start = i;
-        let min = p;
-        let max = p;
-        let stableCount = 0;
-        let stableSemi: number | null = null;
-        i += 1;
-        while (i < n) {
-            const cur = smoothed[i];
-            if (!voiced(cur)) break;
-            const newMin = Math.min(min, cur);
-            const newMax = Math.max(max, cur);
-            if (f32(newMax - newMin) > MAX_NOTE_SPAN_SEMITONES) break;
-            const curSemi = round(cur);
-            if (centsOff(cur) < STABLE_CENTS_THRESHOLD) {
-                const semi = clamp(curSemi, 0, 127);
-                if (stableSemi === semi) {
-                    stableCount += 1;
-                    if (stableCount >= STABILITY_FRAMES) {
-                        const base = round(f32(f32(min + max) / 2));
-                        if (Math.abs(f32(curSemi - base)) >= 1) {
-                            // Stable at a new semitone: back to where it became stable.
-                            i = Math.max(i - Math.max(stableCount - 1, 0), 0);
-                            break;
-                        }
-                    }
-                } else {
-                    stableSemi = semi;
-                    stableCount = 1;
-                }
-            } else {
-                stableCount = 0;
-                stableSemi = null;
-            }
-            min = newMin;
-            max = newMax;
-            i += 1;
-        }
-        if ((i - start) * fp >= MIN_NOTE_DURATION_MS) out.push({ start, end: i, min, max });
-    }
-    return out;
-}
-
-/** `pitch_curve_to_track_events`: delta-timed events of one curve. */
-export function pitchCurveToTrackEvents(
-    pitch: readonly number[],
-    framePeriodMs: number,
-    startSec: number,
-    channel: number,
-    converter: TempoTickConverter,
-): [number, Ev][] {
-    if (pitch.length === 0) return [];
-    const fp = Math.max(framePeriodMs, 1e-6);
-    const smoothed = smoothCurve(pitch, SMOOTH_WINDOW);
-    const candidates = noteCandidates(smoothed, fp);
-
-    const events: [number, Ev][] = [[0, midi(0xc, channel, [GM_LEAD_1_SQUARE])]];
-    const hasBend = candidates.some(
-        (c) =>
-            f32(c.max - c.min) > 0.01 ||
-            smoothed.slice(c.start, c.end).some((p) => p > 0 && centsOff(p) > 0.5),
-    );
-    if (hasBend) {
-        for (const [ctrl, value] of [
-            [101, 0],
-            [100, 0],
-            [6, 2],
-            [38, 0],
-        ])
-            events.push([0, midi(0xb, channel, [ctrl, value])]);
-    }
-    const tickAt = (frame: number) => converter.secToTicks(startSec + (frame * fp) / 1000);
-    for (const c of candidates) {
-        const base = clamp(round(f32(f32(c.min + c.max) / 2)), 0, 127);
-        events.push([tickAt(c.start), midi(0x9, channel, [base, DEFAULT_VELOCITY])]);
-        events.push([tickAt(c.end), midi(0x8, channel, [base, 0])]);
-        if (!hasBend) continue;
-        let last: number | null = null;
-        for (let fi = c.start; fi < c.end; fi++) {
-            const p = smoothed[fi];
-            if (!voiced(p)) continue;
-            const cents = clamp(
-                f32(f32(p - base) * 100),
-                -PITCH_BEND_RANGE_CENTS,
-                PITCH_BEND_RANGE_CENTS,
-            );
-            const raw = centsToBendRaw(cents);
-            if (last === raw) continue;
-            last = raw;
-            events.push([tickAt(fi), midi(0xe, channel, [raw & 0x7f, (raw >> 7) & 0x7f])]);
-        }
-    }
-    events.sort((a, b) => a[0] - b[0]);
-    let previous = 0;
-    return events.map(([tick, ev]) => {
-        const delta = Math.min(Math.max(tick - previous, 0), U28_MAX);
-        previous = tick;
-        return [delta, ev];
-    });
-}
-
-/** `TimelineState::effective_time_signature_at`: the signature carried up to `index`. */
-export function effectiveTimeSignatureAt(
-    points: readonly TempoPointData[],
-    index: number,
-): [number, number] {
-    let carry: [number, number] = [4, 4];
-    for (const [i, point] of points.entries()) {
-        if (point.numerator !== null && point.denominator !== null)
-            carry = [clamp(point.numerator, 1, 32), point.denominator];
-        if (i >= index) break;
-    }
-    return carry;
 }
 
 /** `make_conductor_track`: tempo, meter and key changes as meta events. */
@@ -304,18 +160,15 @@ function conductorTrack(
     return events;
 }
 
-type PitchRead = { ok: true; pitch: number[]; fp: number } | { ok: false; error: string };
-
 /** `read_pitch_for_track`: the root's line over the entry (sub-tracks with their offsets). */
-function readPitchForTrack(tl: TimelineState, entry: MidiExportTrackEntry): PitchRead {
+function readPitchForTrack(tl: TimelineState, entry: MidiExportTrackEntry): PitchCurveRead | null {
     const params = tl.params_by_root_track[entry.rootTrackId];
-    if (params === undefined)
-        return { ok: false, error: `no_params_for_root: ${entry.rootTrackId}` };
+    if (params === undefined) return null;
     const fp = Math.max(params.frame_period_ms, 1e-6);
     const startFrame = usize(Math.floor((entry.startSec * 1000) / fp));
     const endFrame = usize(Math.ceil((entry.endSec * 1000) / fp));
     const frameCount = Math.max(endFrame - startFrame, 0);
-    if (frameCount === 0) return { ok: false, error: "empty_range" };
+    if (frameCount === 0) return null;
     const pitch: number[] = [];
     for (let i = 0; i < frameCount; i++) {
         const o = params.pitch_orig[startFrame + i] ?? 0;
@@ -337,7 +190,12 @@ function readPitchForTrack(tl: TimelineState, entry: MidiExportTrackEntry): Pitc
             }
         }
     }
-    return { ok: true, pitch, fp };
+    return {
+        values: pitch,
+        framePeriodMs: fp,
+        originSec: (startFrame * fp) / 1000,
+        basis: { t: "track" },
+    };
 }
 
 /** `read_pitch_for_clip`: a pitch-reference clip's notes, else its analysed curve. */
@@ -345,80 +203,117 @@ async function readPitchForClip(
     tl: TimelineState,
     entry: MidiExportTrackEntry,
     analyse: ClipPitchAnalysis | undefined,
-): Promise<PitchRead> {
-    if (entry.clipId === null) return { ok: false, error: "no_clip_id_for_fallback" };
+): Promise<PitchCurveRead | null> {
     const clip = tl.clips.find((c) => c.id === entry.clipId);
-    if (clip === undefined) return { ok: false, error: `clip_not_found: ${entry.clipId}` };
-    const fp = EXPORT_FRAME_PERIOD_MS;
+    if (clip === undefined) return null;
+    const read = (values: number[], t: "clipNotes" | "clipAudio"): PitchCurveRead => ({
+        values,
+        framePeriodMs: EXPORT_FRAME_PERIOD_MS,
+        originSec: entry.startSec,
+        basis: { t, clipId: clip.id },
+    });
     const notes = clipPitchSourceNotes(clip);
-    if (notes !== null) return { ok: true, pitch: notesCurve(clip, notes, fp), fp };
-    const curve = analyse === undefined ? null : await analyse(clip, fp);
-    if (curve === null) return { ok: false, error: `fcpe_failed_for_clip: ${entry.clipId}` };
-    return { ok: true, pitch: curve, fp };
+    if (notes !== null) return read(notesCurve(clip, notes, EXPORT_FRAME_PERIOD_MS), "clipNotes");
+    const curve = analyse === undefined ? null : await analyse(clip, EXPORT_FRAME_PERIOD_MS);
+    return curve === null ? null : read(curve, "clipAudio");
 }
 
-const anyPositive = (values: readonly number[]) => values.some((v) => v > 0);
-
-/** `read_pitch_for_export`: the clip's curve off Compose (or without track pitch), else the track's. */
+/** `read_pitch_for_export_with_basis`: the clip's curve where preferred, else the track's. */
 async function readPitchForExport(
     tl: TimelineState,
     entry: MidiExportTrackEntry,
     analyse: ClipPitchAnalysis | undefined,
-): Promise<PitchRead> {
-    const compose = tl.tracks.find((t) => t.id === entry.rootTrackId)?.compose_enabled ?? false;
-    const params = tl.params_by_root_track[entry.rootTrackId];
-    const trackHasPitch =
-        params !== undefined && (anyPositive(params.pitch_orig) || anyPositive(params.pitch_edit));
-    if (entry.clipId !== null && (!compose || !trackHasPitch)) {
-        const read = await readPitchForClip(tl, entry, analyse);
-        if (read.ok) return read;
-    }
-    return readPitchForTrack(tl, entry);
+): Promise<PitchCurveRead | null> {
+    const clip = prefersClipPitchSource(tl, entry)
+        ? await readPitchForClip(tl, entry, analyse)
+        : null;
+    return clip ?? readPitchForTrack(tl, entry);
 }
+
+const anyPositive = (values: readonly number[]) => values.some((v) => v > 0);
 
 const MELODIC_CHANNELS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15];
 
 /**
- * `export_pitch_to_midi` without the file write: the SMF bytes, or the `no_pitch_data`
- * refusal when no entry (and no entry's root) has any pitch.
+ * `export_pitch_to_midi_with_cancel` without the file write: the SMF bytes and what they hold,
+ * `cancelled`, or the `no_pitch_data` refusal when no entry (and no entry's root) has any pitch.
  */
 export async function buildPitchMidi(
-    tl: TimelineState,
+    timeline: TimelineState,
     request: MidiExportRequest,
     analyse?: ClipPitchAnalysis,
-): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; error: string }> {
-    const tracks: number[][] = [
+    run?: MidiExportRun,
+): Promise<
+    { ok: true; bytes: Uint8Array; summary: MidiExportSummary } | { ok: false; error: string }
+> {
+    const entries = request.tracks;
+    const reads: (PitchCurveRead | null)[] = [];
+    for (const [index, entry] of entries.entries()) {
+        if (run?.cancelled()) return { ok: false, error: "cancelled" };
+        run?.progress("reading", index, entries.length);
+        reads.push(await readPitchForExport(timeline, entry, analyse));
+    }
+    if (run?.cancelled()) return { ok: false, error: "cancelled" };
+    const { tracks, warnings } = segmentTracks(
+        timeline,
+        entries,
+        reads,
+        request.segmentationMode,
+        request.exportSlidesAsPitchBend,
+    );
+
+    // Only this export's time base moves, and the Tempo Map with it.
+    let tl = timeline;
+    let shiftSec = 0;
+    const region = request.moveExportRegionToStart ? exportRegionWindow(entries) : null;
+    if (region !== null) {
+        shiftSec = region[0];
+        tl = {
+            ...timeline,
+            tempo_map: regionTempoMap(timeline, ...region, request.bpm, request.beatsPerBar),
+        };
+    }
+    const converter = TempoTickConverter.forTimeline(tl, request.bpm);
+    const midiTracks: number[][] = [
         encodeTrack(conductorTrack(tl, request.bpm, request.beatsPerBar, request.baseScale)),
     ];
-    const converter = TempoTickConverter.forTimeline(tl, request.bpm);
-    let anyPitch = false;
-    for (const [idx, entry] of request.tracks.entries()) {
-        const channel = MELODIC_CHANNELS[idx % MELODIC_CHANNELS.length];
-        const read = await readPitchForExport(tl, entry, analyse);
+    const sum = (count: (track: NonNullable<(typeof tracks)[number]>) => number) =>
+        tracks.reduce((acc, track) => acc + (track === null ? 0 : count(track)), 0);
+    for (const [idx, entry] of entries.entries()) {
+        const track = tracks[idx];
         const events: [number, Ev][] = [[0, trackName(entry.name)]];
-        if (read.ok) {
-            const hasPitch = anyPositive(read.pitch);
-            anyPitch ||= hasPitch;
-            if (hasPitch)
-                events.push(
-                    ...pitchCurveToTrackEvents(
-                        read.pitch,
-                        read.fp,
-                        entry.startSec,
-                        channel,
-                        converter,
-                    ),
-                );
-        }
+        if (track?.hasPitch)
+            events.push(
+                ...emitNoteEvents(
+                    track.candidates,
+                    track.framePeriodMs,
+                    track.originSec - shiftSec,
+                    MELODIC_CHANNELS[idx % MELODIC_CHANNELS.length],
+                    converter,
+                    request.exportSlidesAsPitchBend,
+                ),
+            );
         events.push([0, END_OF_TRACK]);
-        tracks.push(encodeTrack(events));
+        midiTracks.push(encodeTrack(events));
     }
-    if (!anyPitch) {
-        const allNoPitch = request.tracks.every((entry) => {
+    if (!tracks.some((track) => track?.hasPitch)) {
+        const allNoPitch = entries.every((entry) => {
             const p = tl.params_by_root_track[entry.rootTrackId];
             return p === undefined || (!anyPositive(p.pitch_edit) && !anyPositive(p.pitch_orig));
         });
         if (allNoPitch) return { ok: false, error: "no_pitch_data" };
     }
-    return { ok: true, bytes: smfBytes(1, PROJECT_TICKS_PER_BEAT, tracks) };
+    run?.progress("encoding", 0, 0);
+    return {
+        ok: true,
+        bytes: smfBytes(1, PROJECT_TICKS_PER_BEAT, midiTracks),
+        summary: {
+            noteCount: sum((t) => (t.hasPitch ? t.candidates.length : 0)),
+            gameNoteCount: sum((t) => t.gameNotes),
+            legacyNoteCount: sum((t) => t.legacyNotes),
+            gameWindowCount: 0,
+            fallbackRangeCount: sum((t) => t.fallbackRanges),
+            warnings,
+        },
+    };
 }

@@ -133,6 +133,9 @@ export function normalizeUiSettings(s: UiSettings): void {
     s.command_palette_recent = [...new Set(s.command_palette_recent)]
         .filter((id) => id.length > 0)
         .slice(0, COMMAND_PALETTE_RECENT_MAX);
+    if (!["auto", "legacy"].includes(s.pitch_midi_export_segmentation_mode))
+        s.pitch_midi_export_segmentation_mode = d.pitch_midi_export_segmentation_mode;
+    s.pitch_midi_export_output_path = s.pitch_midi_export_output_path?.trim() || null;
 }
 
 function splitCurve(curve: string, fallback: string): string {

@@ -1,18 +1,32 @@
 //! Exports edited pitch curves (and MIDI takes) as MIDI files (SMF).
 //!
 //! Design notes: docs/backend/hifishifter-kernel/midi_export.md
+use crate::pitch_midi_export::{
+    begin_pitch_midi_export, compute_pitch_midi_candidates_with_cancel,
+    set_pitch_midi_export_encoding_stage, PitchBasis, PitchCurveRead,
+};
 use crate::state::TimelineState;
 use crate::sync::MutexExt;
 use crate::{error_code::ErrorCode, pitch_editing::transpose_midi_by_scale_steps};
 
 use midly::{Format, Header, MetaMessage, MidiMessage, Smf, Timing, TrackEvent, TrackEventKind};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
 use std::path::Path;
 
 use crate::midi_take::{MidiExpressionKind, MidiTakeData};
 pub use crate::tempo_integration::TempoTickConverter;
+
+mod candidates;
+mod region;
+#[cfg(test)]
+pub(crate) use candidates::collect_legacy_candidates;
+pub(crate) use candidates::{
+    candidate_for_range, collect_legacy_candidates_with_options, emit_note_events,
+    pitch_bend_range_semitones, CandidateOrigin, NoteCandidate,
+};
+use region::{export_region_window, region_tempo_map};
 
 /// Exports a MIDI Take directly (polyphony / channels / velocity / CC / bend / tempo / time
 /// signature / key signature) without flattening a pitch curve to a single line. The take's
@@ -294,6 +308,17 @@ pub struct MidiExportTrackEntry {
     pub clip_id: Option<String>,
 }
 
+/// How the pitch-curve export splits notes. Older clients that omit it get `Auto`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PitchMidiSegmentationMode {
+    /// GAME note boundaries where audio covers the curve, the classic scan elsewhere.
+    #[default]
+    Auto,
+    /// The classic curve scan only; no audio is read.
+    Legacy,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct MidiExportRequest {
     #[serde(alias = "outputPath")]
@@ -306,12 +331,20 @@ pub struct MidiExportRequest {
     pub base_scale: String,
     #[serde(alias = "projectScaleNotes")]
     pub project_scale_notes: Vec<u8>,
+    #[serde(default, alias = "segmentationMode")]
+    pub segmentation_mode: PitchMidiSegmentationMode,
+    /// Write the pitch curve (glides included) as pitch bend. When off, the file has no PitchBend
+    /// and no Pitch Bend Sensitivity RPN.
+    #[serde(default, alias = "exportSlidesAsPitchBend")]
+    pub export_slides_as_pitch_bend: bool,
+    /// Shift the export region to MIDI time 0. When off, notes keep their absolute project time;
+    /// when on, the earliest start is 0 and the Tempo Map is rebased (see `region_tempo_map`).
+    #[serde(default, alias = "moveExportRegionToStart")]
+    pub move_export_region_to_start: bool,
 }
 
 const TICKS_PER_BEAT: u16 = crate::tempo_integration::PROJECT_TICKS_PER_BEAT;
 const DEFAULT_VELOCITY: u8 = 100;
-const PITCH_BEND_RANGE_CENTS: f32 = 200.0; // ±2 semitones = ±200 cents
-const GM_LEAD_1_SQUARE: u8 = 80; // General MIDI Program: Lead 1 (Square)
 const CHILD_CENTS_PREFIX: &str = "child_pitch_offset_cents@";
 const CHILD_DEGREES_PREFIX: &str = "child_pitch_offset_degrees@";
 
@@ -373,286 +406,6 @@ fn scale_to_key_signature(base_scale: &str) -> (i8, bool) {
         "Abm" => (-7, true),
         _ => (0, false),
     }
-}
-
-fn cents_to_bend_raw(cents_diff: f32) -> u16 {
-    let raw = (cents_diff / PITCH_BEND_RANGE_CENTS * 8192.0 + 8192.0).round() as i32;
-    raw.clamp(0, 16383) as u16
-}
-
-/// Pitch span (semitones) allowed in one candidate note; beyond it the candidate is cut. This
-/// is the glide-merge granularity, not the pitch-bend range (`PITCH_BEND_RANGE_CENTS`, ±200
-/// cents = ±2 semitones).
-const MAX_NOTE_SPAN_SEMITONES: f32 = 1.0;
-/// Minimum note duration (ms); shorter notes are dropped.
-///
-/// WARNING: the frontend `features/vibrato/vibratoPitch.ts::MIN_NOTE_MS` mirrors this threshold
-/// (it decides which voiced runs count as one note when adding vibrato). Change both together,
-/// or "the export has this note but vibrato treats it as absent" becomes hard to trace.
-const MIN_NOTE_DURATION_MS: f64 = 100.0;
-/// Smoothing window size (frames), reducing frame-to-frame jitter.
-const SMOOTH_WINDOW: usize = 3;
-/// Stability check: cents threshold. |pitch - round(pitch)| * 100 below it counts as stable.
-const STABLE_CENTS_THRESHOLD: f32 = 10.0;
-/// Stability check: consecutive stable frames needed to trigger a split.
-const STABILITY_FRAMES: usize = 8;
-
-/// Converts a pitch curve into MIDI track events (pitch-bend glide merging).
-///
-/// - Smooth the curve with a moving average (positive neighbours only, never across silence).
-/// - Scan voiced runs (`finite && > 0`), tracking min/max pitch within the candidate note.
-/// - When the span exceeds MAX_NOTE_SPAN_SEMITONES, close the candidate and start a new one.
-/// - When pitch is stable near a semitone (|cents| < STABLE_CENTS_THRESHOLD for at least
-///   STABILITY_FRAMES frames) and that semitone differs from the candidate's base, close it and
-///   start a new one, so stable pitches produce clean notes.
-/// - Base semitone of a candidate = round((min+max)/2); the bend follows the real pitch per frame.
-/// - Drop notes shorter than MIN_NOTE_DURATION_MS
-fn pitch_curve_to_track_events(
-    pitch_values: &[f32],
-    frame_period_ms: f64,
-    start_sec: f64,
-    channel: u8,
-    tick_converter: &TempoTickConverter,
-) -> Vec<TrackEvent<'static>> {
-    if pitch_values.is_empty() {
-        return Vec::new();
-    }
-
-    let fp = frame_period_ms.max(1e-6);
-    let n = pitch_values.len();
-
-    let smoothed = smooth_curve(pitch_values, SMOOTH_WINDOW);
-
-    struct NoteCandidate {
-        start_idx: usize,
-        end_idx: usize, // exclusive
-        min_pitch: f32,
-        max_pitch: f32,
-    }
-
-    let mut candidates: Vec<NoteCandidate> = Vec::new();
-    let mut i: usize = 0;
-
-    while i < n {
-        let p = smoothed[i];
-        if !p.is_finite() || p <= 0.0 {
-            i += 1;
-            continue;
-        }
-
-        let cand_start = i;
-        let mut cand_min = p;
-        let mut cand_max = p;
-        let mut stable_count: usize = 0;
-        let mut stable_semi: Option<u8> = None;
-
-        i += 1;
-        while i < n {
-            let cur = smoothed[i];
-            if !cur.is_finite() || cur <= 0.0 {
-                break;
-            }
-
-            let new_min = cand_min.min(cur);
-            let new_max = cand_max.max(cur);
-            if new_max - new_min > MAX_NOTE_SPAN_SEMITONES {
-                break;
-            }
-
-            let cur_semi = cur.round();
-            let cur_cents = (cur - cur_semi).abs() * 100.0;
-            if cur_cents < STABLE_CENTS_THRESHOLD {
-                let cur_semi_u8 = (cur_semi as i32).clamp(0, 127) as u8;
-                if stable_semi == Some(cur_semi_u8) {
-                    stable_count += 1;
-                    if stable_count >= STABILITY_FRAMES {
-                        let current_base = ((cand_min + cand_max) / 2.0).round();
-                        if (cur_semi - current_base).abs() >= 1.0 {
-                            // Stable at a new semitone → back to stable start, end candidate
-                            let rollback = stable_count.saturating_sub(1);
-                            i = i.saturating_sub(rollback);
-                            break;
-                        }
-                    }
-                } else {
-                    stable_semi = Some(cur_semi_u8);
-                    stable_count = 1;
-                }
-            } else {
-                stable_count = 0;
-                stable_semi = None;
-            }
-
-            cand_min = new_min;
-            cand_max = new_max;
-            i += 1;
-        }
-
-        let end_idx = i;
-        let dur_ms = (end_idx - cand_start) as f64 * fp;
-        if dur_ms >= MIN_NOTE_DURATION_MS {
-            candidates.push(NoteCandidate {
-                start_idx: cand_start,
-                end_idx,
-                min_pitch: cand_min,
-                max_pitch: cand_max,
-            });
-        }
-    }
-
-    let mut events: Vec<(u64, TrackEvent<'static>)> = Vec::new();
-
-    // Program Change: Lead 1 (Square) at tick 0
-    events.push((
-        0,
-        TrackEvent {
-            delta: delta_u28(0),
-            kind: TrackEventKind::Midi {
-                channel: midly::num::u4::new(channel),
-                message: MidiMessage::ProgramChange {
-                    program: midly::num::u7::new(GM_LEAD_1_SQUARE),
-                },
-            },
-        },
-    ));
-
-    let has_pitch_bend = candidates.iter().any(|c| {
-        let span = c.max_pitch - c.min_pitch;
-        span > 0.01
-            || smoothed[c.start_idx..c.end_idx]
-                .iter()
-                .any(|&p| p > 0.0 && (p - p.round()).abs() * 100.0 > 0.5)
-    });
-
-    // RPN: Pitch Bend Sensitivity = ±2 semitones
-    if has_pitch_bend {
-        let cc = |ctrl: u8, val: u8| TrackEvent {
-            delta: delta_u28(0),
-            kind: TrackEventKind::Midi {
-                channel: midly::num::u4::new(channel),
-                message: MidiMessage::Controller {
-                    controller: midly::num::u7::new(ctrl),
-                    value: midly::num::u7::new(val),
-                },
-            },
-        };
-        events.push((0, cc(101, 0)));
-        events.push((0, cc(100, 0)));
-        events.push((0, cc(6, 2)));
-        events.push((0, cc(38, 0)));
-    }
-
-    for cand in &candidates {
-        let base_semi = ((cand.min_pitch + cand.max_pitch) / 2.0)
-            .round()
-            .clamp(0.0, 127.0) as u8;
-
-        let note_start_sec = start_sec + cand.start_idx as f64 * fp / 1000.0;
-        let note_end_sec = start_sec + cand.end_idx as f64 * fp / 1000.0;
-        let start_tick = tick_converter.sec_to_ticks(note_start_sec);
-        let end_tick = tick_converter.sec_to_ticks(note_end_sec);
-
-        events.push((
-            start_tick,
-            TrackEvent {
-                delta: delta_u28(0),
-                kind: TrackEventKind::Midi {
-                    channel: midly::num::u4::new(channel),
-                    message: MidiMessage::NoteOn {
-                        key: midly::num::u7::new(base_semi),
-                        vel: midly::num::u7::new(DEFAULT_VELOCITY),
-                    },
-                },
-            },
-        ));
-
-        events.push((
-            end_tick,
-            TrackEvent {
-                delta: delta_u28(0),
-                kind: TrackEventKind::Midi {
-                    channel: midly::num::u4::new(channel),
-                    message: MidiMessage::NoteOff {
-                        key: midly::num::u7::new(base_semi),
-                        vel: midly::num::u7::new(0),
-                    },
-                },
-            },
-        ));
-
-        // Per-frame pitch bend (only when has_pitch_bend)
-        if has_pitch_bend {
-            let mut last_bend_raw: Option<u16> = None;
-            for fi in cand.start_idx..cand.end_idx {
-                let p = smoothed[fi];
-                if !p.is_finite() || p <= 0.0 {
-                    continue;
-                }
-                let cents_diff = (p - base_semi as f32) * 100.0;
-                let cents_clamped =
-                    cents_diff.clamp(-PITCH_BEND_RANGE_CENTS, PITCH_BEND_RANGE_CENTS);
-                let bend_raw = cents_to_bend_raw(cents_clamped);
-                if last_bend_raw != Some(bend_raw) {
-                    last_bend_raw = Some(bend_raw);
-                    let t = start_sec + fi as f64 * fp / 1000.0;
-                    let tick = tick_converter.sec_to_ticks(t);
-                    events.push((
-                        tick,
-                        TrackEvent {
-                            delta: delta_u28(0),
-                            kind: TrackEventKind::Midi {
-                                channel: midly::num::u4::new(channel),
-                                message: MidiMessage::PitchBend {
-                                    bend: midly::PitchBend(midly::num::u14::new(bend_raw)),
-                                },
-                            },
-                        },
-                    ));
-                }
-            }
-        }
-    }
-
-    events.sort_by_key(|(tick, _)| *tick);
-    let mut result: Vec<TrackEvent<'static>> = Vec::with_capacity(events.len() + 1);
-    let mut prev_tick: u64 = 0;
-    for (tick, mut ev) in events {
-        let delta = tick.saturating_sub(prev_tick);
-        prev_tick = tick;
-        ev.delta = delta_u28(delta);
-        result.push(ev);
-    }
-
-    result
-}
-
-fn smooth_curve(values: &[f32], window: usize) -> Vec<f32> {
-    if values.is_empty() || window <= 1 {
-        return values.to_vec();
-    }
-    let half = window / 2;
-    let n = values.len();
-    let mut out = vec![0.0f32; n];
-    for i in 0..n {
-        let start = i.saturating_sub(half);
-        let end = (i + half + 1).min(n);
-        let slice = &values[start..end];
-        let mut sum: f32 = 0.0;
-        let mut count: usize = 0;
-        for &v in slice {
-            if v.is_finite() && v > 0.0 {
-                sum += v;
-                count += 1;
-            }
-        }
-        // Smooth only frames that were voiced; silent frames stay silent
-        out[i] = if values[i] > 0.0 && count > 0 {
-            sum / count as f32
-        } else {
-            values[i]
-        };
-    }
-    out
 }
 
 /// Builds the Conductor track from the Tempo Map (tempo / time / key changes as meta events).
@@ -801,10 +554,12 @@ fn denominator_to_midi_pow2(denominator: u32) -> u8 {
     }
 }
 
+/// Returns the curve, its frame period and the project time of its first frame (frame aligned, so
+/// it can lie before `entry.start_sec`).
 fn read_pitch_for_track(
     timeline: &crate::state::TimelineState,
     entry: &MidiExportTrackEntry,
-) -> Result<(Vec<f32>, f64), String> {
+) -> Result<(Vec<f32>, f64, f64), String> {
     let root_id = &entry.root_track_id;
     let params = timeline
         .params_by_root_track
@@ -859,7 +614,8 @@ fn read_pitch_for_track(
         }
     }
 
-    Ok((pitch, fp))
+    let origin_sec = start_frame as f64 * fp / 1000.0;
+    Ok((pitch, fp, origin_sec))
 }
 
 const EXPORT_FRAME_PERIOD_MS: f64 = 5.0;
@@ -1012,23 +768,26 @@ fn read_pitch_for_clip(
     Ok((curve, fp))
 }
 
-/// Chooses the pitch data source for export.
-///
-/// - Compose tracks: prefer the track-level curve (including pitch_edit, sub-track offsets).
-/// - Non-Compose tracks: the track-level curve is usually an all-zero placeholder, so when the
-///   request carries a `clip_id` it falls back to clip-level reading: MIDI clips expand notes
-///   directly, audio clips run FCPE on demand. Export works without enabling Compose.
+#[cfg(test)]
 fn read_pitch_for_export(
     timeline: &TimelineState,
     entry: &MidiExportTrackEntry,
 ) -> Result<(Vec<f32>, f64), String> {
+    read_pitch_for_export_with_basis(timeline, entry)
+        .map(|read| (read.values, read.frame_period_ms))
+}
+
+/// Whether export tries clip-level pitch first (no FCPE is run here).
+pub(crate) fn prefers_clip_pitch_source(
+    timeline: &TimelineState,
+    entry: &MidiExportTrackEntry,
+) -> bool {
     let compose_enabled = timeline
         .tracks
         .iter()
         .find(|track| track.id == entry.root_track_id)
         .map(|track| track.compose_enabled)
         .unwrap_or(false);
-
     let track_has_pitch = timeline
         .params_by_root_track
         .get(&entry.root_track_id)
@@ -1037,16 +796,51 @@ fn read_pitch_for_export(
                 || params.pitch_edit.iter().any(|value| *value > 0.0)
         })
         .unwrap_or(false);
+    entry.clip_id.is_some() && (!compose_enabled || !track_has_pitch)
+}
 
-    if entry.clip_id.is_some() && (!compose_enabled || !track_has_pitch) {
+/// Chooses the pitch data source for export, and reports which one it was and the curve's origin.
+///
+/// - Compose tracks: prefer the track-level curve (including pitch_edit, sub-track offsets).
+/// - Non-Compose tracks: the track-level curve is usually an all-zero placeholder, so when the
+///   request carries a `clip_id` it falls back to clip-level reading: MIDI clips expand notes
+///   directly, audio clips run FCPE on demand. Export works without enabling Compose.
+pub(crate) fn read_pitch_for_export_with_basis(
+    timeline: &TimelineState,
+    entry: &MidiExportTrackEntry,
+) -> Result<PitchCurveRead, String> {
+    if prefers_clip_pitch_source(timeline, entry) {
         // If clip-level reading fails, try track-level data so existing pitch edits are not lost
         // (hence only `Ok` is handled here; failures fall through to the track-level path below).
-        if let Ok(values) = read_pitch_for_clip(timeline, entry) {
-            return Ok(values);
+        if let Ok((values, frame_period_ms)) = read_pitch_for_clip(timeline, entry) {
+            let clip_id = entry.clip_id.clone().unwrap_or_default();
+            let from_midi_notes = timeline
+                .clips
+                .iter()
+                .find(|clip| clip.id == clip_id)
+                .and_then(|clip| clip.pitch_source_notes())
+                .is_some();
+            let basis = if from_midi_notes {
+                PitchBasis::ClipMidiNotes { clip_id }
+            } else {
+                PitchBasis::ClipAudio { clip_id }
+            };
+            return Ok(PitchCurveRead {
+                values,
+                frame_period_ms,
+                origin_sec: entry.start_sec,
+                basis,
+            });
         }
     }
 
-    read_pitch_for_track(timeline, entry)
+    let (values, frame_period_ms, origin_sec) = read_pitch_for_track(timeline, entry)?;
+    Ok(PitchCurveRead {
+        values,
+        frame_period_ms,
+        origin_sec,
+        basis: PitchBasis::TrackCurve,
+    })
 }
 
 /// Track-name interning: `midly`'s `TrackEvent` needs a `'static` borrow, so a local string
@@ -1075,7 +869,51 @@ pub fn export_pitch_to_midi(
     timeline: &TimelineState,
     request: MidiExportRequest,
 ) -> serde_json::Value {
-    let timeline = timeline.clone();
+    export_pitch_to_midi_with_cancel(timeline, request, &|| false)
+}
+
+/// [`export_pitch_to_midi`] with an extra cancellation probe of the host. The app's dialog uses
+/// only the process-wide flag; MCP and the CLI pass their request's flag here, so a cancelled
+/// request also stops the GAME inference.
+pub fn export_pitch_to_midi_with_cancel(
+    timeline: &TimelineState,
+    request: MidiExportRequest,
+    external_cancel: &dyn Fn() -> bool,
+) -> serde_json::Value {
+    let started = std::time::Instant::now();
+    let _export_run = match begin_pitch_midi_export() {
+        Ok(run) => run,
+        Err(error) => return serde_json::json!({"ok": false, "error": error}),
+    };
+    let mut timeline = timeline.clone();
+    let computed = match compute_pitch_midi_candidates_with_cancel(
+        &timeline,
+        &request.tracks,
+        request.segmentation_mode,
+        request.export_slides_as_pitch_bend,
+        external_cancel,
+    ) {
+        Ok(computed) => computed,
+        Err(error) => return serde_json::json!({"ok": false, "error": error}),
+    };
+
+    // "Move the export region to the start" changes the time base of this export only (the
+    // timeline is a clone). The Tempo Map must move with the notes.
+    let mut shift_sec = 0.0;
+    if request.move_export_region_to_start {
+        if let Some((region_start, region_end)) = export_region_window(&request.tracks) {
+            shift_sec = region_start;
+            if timeline.tempo_map.is_some() {
+                timeline.tempo_map = region_tempo_map(
+                    &timeline,
+                    region_start,
+                    region_end,
+                    request.bpm,
+                    request.beats_per_bar,
+                );
+            }
+        }
+    }
 
     let channels = assign_channels(request.tracks.len());
     let mut midi_tracks: Vec<Vec<TrackEvent<'static>>> =
@@ -1091,53 +929,32 @@ pub fn export_pitch_to_midi(
     let tick_converter = TempoTickConverter::new(&timeline, request.bpm);
 
     let mut any_pitch_data = false;
+    let mut note_count = 0usize;
 
     for (idx, entry) in request.tracks.iter().enumerate() {
-        let channel = channels[idx];
-
         let name_bytes: &'static [u8] = intern_track_name(&entry.name);
-
-        let (pitch_values, fp) = match read_pitch_for_export(&timeline, entry) {
-            Ok(v) => v,
-            Err(_) => {
-                midi_tracks.push(vec![
-                    TrackEvent {
-                        delta: delta_u28(0),
-                        kind: TrackEventKind::Meta(MetaMessage::TrackName(name_bytes)),
-                    },
-                    TrackEvent {
-                        delta: delta_u28(0),
-                        kind: TrackEventKind::Meta(MetaMessage::EndOfTrack),
-                    },
-                ]);
-                continue;
-            }
-        };
-
-        let has_pitch = pitch_values.iter().any(|v| *v > 0.0);
-        any_pitch_data = any_pitch_data || has_pitch;
-
         let mut events = vec![TrackEvent {
             delta: delta_u28(0),
             kind: TrackEventKind::Meta(MetaMessage::TrackName(name_bytes)),
         }];
-
-        if has_pitch {
-            let track_events = pitch_curve_to_track_events(
-                &pitch_values,
-                fp,
-                entry.start_sec,
-                channel,
-                &tick_converter,
-            );
-            events.extend(track_events);
+        if let Some(track) = computed.tracks.get(idx).and_then(Option::as_ref) {
+            any_pitch_data = any_pitch_data || track.has_pitch;
+            if track.has_pitch {
+                note_count += track.candidates.len();
+                events.extend(emit_note_events(
+                    &track.candidates,
+                    track.frame_period_ms,
+                    track.origin_sec - shift_sec,
+                    channels[idx],
+                    &tick_converter,
+                    request.export_slides_as_pitch_bend,
+                ));
+            }
         }
-
         events.push(TrackEvent {
             delta: delta_u28(0),
             kind: TrackEventKind::Meta(MetaMessage::EndOfTrack),
         });
-
         midi_tracks.push(events);
     }
 
@@ -1156,6 +973,7 @@ pub fn export_pitch_to_midi(
         }
     }
 
+    set_pitch_midi_export_encoding_stage();
     let smf = Smf {
         header: Header::new(
             Format::Parallel,
@@ -1174,7 +992,17 @@ pub fn export_pitch_to_midi(
     match smf.write_std(&mut file) {
         Ok(_) => {
             let _ = file.flush();
-            serde_json::json!({"ok": true})
+            serde_json::json!({
+                "ok": true,
+                "outputPath": request.output_path,
+                "noteCount": note_count,
+                "gameNoteCount": computed.game_note_count,
+                "legacyNoteCount": computed.legacy_note_count,
+                "gameWindowCount": computed.game_window_count,
+                "fallbackRangeCount": computed.fallback_range_count,
+                "warnings": computed.warnings,
+                "elapsedMs": started.elapsed().as_millis() as u64,
+            })
         }
         Err(e) => {
             serde_json::json!({"ok": false, "error": format!("midi_write_error: {}", e)})

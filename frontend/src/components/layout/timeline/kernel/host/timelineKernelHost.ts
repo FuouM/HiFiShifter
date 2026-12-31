@@ -115,6 +115,24 @@ export function createTimelineKernelHost(args: TimelineKernelHostArgs): Timeline
     container.appendChild(detailCanvas);
     const detailCtx = detailCanvas.getContext("2d");
 
+    // ── Clip header 内容层（视口坐标）────────────────────────────────
+    //
+    // 【为什么单开一层】header 的控件 / 名称 / 标签要随**视点**走：clip 左缘滚出
+    // 画面后内容锚定在可见左缘（sticky），可用宽度也改成可见部分的宽度。锚点是
+    // `scrollLeft` 的函数，细节层（内容坐标 + 窗口平移、滚动零重绘）做不了这件事，
+    // 因此 header 内容单独一层、视口大小，每帧按当前视口重画。
+    // 层序与细节层同为 z=2，但 DOM 在后 → 压在细节层之上；snap 高亮等 z-3 层
+    // 仍在它之上（与细节层既有的相对次序一致）。
+    const headerCanvas = document.createElement("canvas");
+    headerCanvas.setAttribute("aria-hidden", "true");
+    headerCanvas.style.position = "absolute";
+    headerCanvas.style.left = "0px";
+    headerCanvas.style.top = "0px";
+    headerCanvas.style.pointerEvents = "none";
+    headerCanvas.style.zIndex = "2";
+    container.appendChild(headerCanvas);
+    const headerCtx = headerCanvas.getContext("2d");
+
     // ── 框选矩形（DOM 虚线框）──────────────────────────────────────
     // 用 DOM 而不是 canvas 绘制：虚线框是瞬态 chrome，DOM 的 border-dashed 与主题
     // 变量天然一致；它只在拖拽期间可见，且位置每帧只写 4 个属性。
@@ -313,6 +331,8 @@ export function createTimelineKernelHost(args: TimelineKernelHostArgs): Timeline
         clipBuilder,
         detailCanvas,
         detailCtx,
+        headerCanvas,
+        headerCtx,
         boxSelectEl,
         boxSelectBadge,
         state,
@@ -511,6 +531,7 @@ export function createTimelineKernelHost(args: TimelineKernelHostArgs): Timeline
         window.removeEventListener("resize", h.onWindowResize);
         unsubscribeDpr();
         detailCanvas.remove();
+        headerCanvas.remove();
         // 这两个属性写在**调用方**的容器上（见创建时的 tooltip 锚点说明），
         // 不属于内核自建的 DOM。重挂载（StrictMode / HMR / 面板重建）会复用
         // 同一个容器，残留的空 `data-tooltip` 会让 AppTooltip 的 closest 命中

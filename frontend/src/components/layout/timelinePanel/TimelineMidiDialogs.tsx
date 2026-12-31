@@ -1,10 +1,11 @@
 /**
- * MIDI dialogs of the timeline panel: replace the MIDI content of an existing clip, and
- * split a MIDI clip into per-track clips.
+ * MIDI dialogs of the timeline panel: replace the MIDI content of an existing clip,
+ * split a MIDI clip into per-track clips, and export pitch lines to a MIDI file.
  */
 
 import React from "react";
 import { MidiTrackSelectDialog } from "../MidiTrackSelectDialog";
+import { PitchMidiExportDialog } from "../pitchMidiExport/PitchMidiExportDialog";
 import type { useTimelineMidiActions } from "../timeline/hooks/useTimelineMidiActions";
 
 type MidiActions = ReturnType<typeof useTimelineMidiActions>;
@@ -25,9 +26,11 @@ export interface TimelineMidiDialogsProps {
     setReplaceMidiDialog: React.Dispatch<React.SetStateAction<ClipMidiDialogState>>;
     splitMidiDialog: ClipMidiDialogState;
     setSplitMidiDialog: React.Dispatch<React.SetStateAction<ClipMidiDialogState>>;
+    pitchMidiExportDraft: MidiActions["pitchMidiExportDraft"];
+    setPitchMidiExportDraft: MidiActions["setPitchMidiExportDraft"];
 }
 
-/** Replace-MIDI and split-MIDI-tracks dialogs. */
+/** Replace-MIDI, split-MIDI-tracks and pitch-line MIDI export dialogs. */
 export function TimelineMidiDialogs({
     handleReplaceMidiImport,
     handleSplitMidiTracks,
@@ -35,6 +38,8 @@ export function TimelineMidiDialogs({
     setReplaceMidiDialog,
     splitMidiDialog,
     setSplitMidiDialog,
+    pitchMidiExportDraft,
+    setPitchMidiExportDraft,
 }: TimelineMidiDialogsProps) {
     return (
         <>
@@ -57,6 +62,13 @@ export function TimelineMidiDialogs({
                 midiPath={splitMidiDialog.midiPath}
                 sourceClipId={splitMidiDialog.clipId}
                 onConfirm={handleSplitMidiTracks}
+            />
+            <PitchMidiExportDialog
+                open={pitchMidiExportDraft !== null}
+                draft={pitchMidiExportDraft}
+                onOpenChange={(open) => {
+                    if (!open) setPitchMidiExportDraft(null);
+                }}
             />
         </>
     );

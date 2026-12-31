@@ -503,6 +503,7 @@ const COMMANDS = {
     }),
 
     export_pitch_to_midi: (args) => ({ request: args[0] }),
+    preview_pitch_midi_export: (args) => ({ request: args[0] }),
 
     get_waveform_mipmap_binary: (args) => ({ sourcePath: args[0], level: args[1] }),
 
@@ -990,6 +991,8 @@ const COMMANDS = {
     get_onnx_status: noArgs,
     get_pitch_analysis_progress: noArgs,
     get_syllable_analysis_progress: noArgs,
+    get_pitch_midi_export_progress: noArgs,
+    cancel_pitch_midi_export: noArgs,
     get_playback_state: noArgs,
     get_recording_apps: noArgs,
     get_recording_devices: noArgs,

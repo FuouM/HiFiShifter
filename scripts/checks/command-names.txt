@@ -18,6 +18,7 @@ app begin_undo_group
 app cancel_background_render
 app cancel_clip_syllable_analysis
 app cancel_export_audio
+app cancel_pitch_midi_export
 app check_source_files_changed
 app clear_gain_preview
 app clear_render_cache
@@ -73,6 +74,7 @@ app get_onnx_status
 app get_param_block_view
 app get_param_frames
 app get_pitch_analysis_progress
+app get_pitch_midi_export_progress
 app get_playback_state
 app get_processor_params
 app get_project_meta
@@ -162,6 +164,7 @@ app ping
 app play_original
 app preload_waveform_mipmap
 app preview_export_audio_plan
+app preview_pitch_midi_export
 app process_audio
 app quick_export_selected_clips
 app read_audio_preview
@@ -266,6 +269,7 @@ plugin batch_get_waveform_mipmap
 plugin begin_undo_group
 plugin cancel_clip_syllable_analysis
 plugin cancel_export_audio
+plugin cancel_pitch_midi_export
 plugin capture
 plugin capture_block_trace
 plugin capture_cancel
@@ -314,6 +318,7 @@ plugin get_onnx_status
 plugin get_param_block_view
 plugin get_param_frames
 plugin get_pitch_analysis_progress
+plugin get_pitch_midi_export_progress
 plugin get_playback_state
 plugin get_plugin_bootstrap
 plugin get_processor_params
@@ -401,6 +406,7 @@ plugin plugin_refresh
 plugin plugin_ui_ready
 plugin preload_waveform_mipmap
 plugin preview_export_audio_plan
+plugin preview_pitch_midi_export
 plugin quick_export_selected_clips
 plugin read_midi_clipboard_to_memory
 plugin read_midi_file_notes

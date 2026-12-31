@@ -6,7 +6,7 @@ The Clip detail layer (Canvas2D) renderer.
 
 ## Main content
 
-Draws clip details in **content coordinates** and submits block faces in batches: knobs / badges / names / fade in/out curves / snap triangles / mute overlays / lane separators, as well as the pitch polyline and "▽" wrap markers of MIDI / pitch-reference blocks.
+Draws clip details in **content coordinates** and submits block faces in batches: fade in/out curves / snap triangles / mute overlays / lane separators, as well as the pitch polyline and "▽" wrap markers of MIDI / pitch-reference blocks. The clip headers (knobs / badges / names) are not drawn here: `timelineClipHeaderRenderer.ts` draws them in viewport coordinates on a canvas of their own.
 
 ## Purpose
 

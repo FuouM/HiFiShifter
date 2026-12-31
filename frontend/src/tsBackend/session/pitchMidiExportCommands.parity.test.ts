@@ -1,7 +1,8 @@
 /**
  * Pitch MIDI export parity with the kernel (stage G6b): `tests/fixtures/ts-port/
  * pitch-midi-export.json` holds `export_pitch_to_midi` runs on the seed timeline after
- * scripted pitch, offset, tempo-map and Compose edits, with the reply and the written SMF,
+ * scripted pitch, offset, tempo-map, Compose and stored-analysis edits, with the reply and the
+ * written SMF, and `preview_pitch_midi_export` replies,
  * pinned by `backend/hifishifter-kernel/tests/ts_port_pitch_midi_export.rs`. The TS session
  * replays them through the command and must write the same bytes.
  */
@@ -9,11 +10,12 @@ import { describe, expect, it } from "vitest";
 
 import fixtureText from "../../../../backend/hifishifter-kernel/tests/fixtures/ts-port/pitch-midi-export.json?raw";
 import { base64Encode } from "../kernel/base64.ts";
-import { syncTakeFromFlat } from "../kernel/clip.ts";
+import { activeTake, syncTakeFromFlat } from "../kernel/clip.ts";
 import { ensureParamsForRoot } from "../kernel/linkedParams.ts";
 import { setClipPitchReferenceNotes } from "../kernel/midiClipImport.ts";
 import { memoryFs } from "../kernel/memoryFs.ts";
 import { f32 } from "../kernel/numeric.ts";
+import { sourceDigest } from "../kernel/paramBlocks.ts";
 import { Names, seed } from "../kernel/testing/parityTrace.ts";
 import { decode } from "../serde/codec.ts";
 import type { TempoPointData } from "../serde/kernelSchema.gen.ts";
@@ -28,6 +30,18 @@ const runs = (v: unknown) =>
     (v as [number, number][]).flatMap(([count, value]) =>
         new Array<number>(count).fill(f32(value)),
     );
+
+type Reply = Record<string, unknown>;
+
+/** Track entries with the names of tracks and clips replaced by their ids. */
+const resolvedTracks = (names: Names, tracks: unknown) =>
+    (tracks as Record<string, unknown>[]).map((entry) => {
+        const out = { ...entry };
+        for (const key of ["trackId", "rootTrackId", "clipId"]) {
+            if (typeof out[key] === "string") out[key] = names.id(out[key]);
+        }
+        return out;
+    });
 
 async function run(session: Session, names: Names, op: Op): Promise<unknown> {
     const tl = session.timeline;
@@ -95,17 +109,42 @@ async function run(session: Session, names: Names, op: Op): Promise<unknown> {
                               ) as TempoPointData,
                       );
             return null;
+        case "analysis": {
+            const clip = tl.clips.find((c) => c.id === names.id(op.clip as string))!;
+            activeTake(clip).syllable_analysis = {
+                algorithm: "game_d3pm_v1",
+                algorithm_version: 1,
+                source_digest: (op.digest as string | undefined) ?? sourceDigest(clip, 5),
+                source_spans_sec: (op.spans as [number, number][]).map(([start, end]) => ({
+                    start_sec: start,
+                    end_sec: end,
+                    midi_note: null,
+                    event_id: null,
+                })),
+                analyzed_window_sec: op.window as [number, number],
+            };
+            return null;
+        }
+        case "preview": {
+            const request = { tracks: resolvedTracks(names, op.tracks) };
+            const {
+                gameAvailable: _available,
+                gameUnavailableReason: _reason,
+                ...reply
+            } = (await COMMAND_HANDLERS.preview_pitch_midi_export(session, { request })) as Reply;
+            return reply;
+        }
         case "export": {
             const request = structuredClone(op.request) as Record<string, unknown>;
             request.outputPath = "/out/out.mid";
-            for (const entry of request.tracks as Record<string, unknown>[]) {
-                for (const key of ["trackId", "rootTrackId", "clipId"]) {
-                    if (typeof entry[key] === "string") entry[key] = names.id(entry[key]);
-                }
-            }
+            request.tracks = resolvedTracks(names, request.tracks);
             const fs = session.host.fs as ReturnType<typeof memoryFs>;
             fs.removeFile("/out/out.mid");
-            const reply = await COMMAND_HANDLERS.export_pitch_to_midi(session, { request });
+            const {
+                elapsedMs: _elapsed,
+                outputPath: _path,
+                ...reply
+            } = (await COMMAND_HANDLERS.export_pitch_to_midi(session, { request })) as Reply;
             const bytes = await fs.readRange("/out/out.mid", 0, 1 << 20);
             return { reply, smf: bytes === null ? null : base64Encode(bytes) };
         }

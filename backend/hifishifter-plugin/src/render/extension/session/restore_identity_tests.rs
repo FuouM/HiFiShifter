@@ -123,3 +123,34 @@ fn a_payload_still_in_flight_is_never_skipped() {
     );
     document.close();
 }
+
+/// Regression: a pending component state equal to the archive that was just merged is consumed
+/// without locking `pending_restore` twice. Hosts deliver both when they reopen a project.
+#[test]
+fn a_pending_payload_equal_to_the_merged_archive_is_consumed_without_deadlock() {
+    let (model, owners, _ids) = crate::test_support::workspace_fixture();
+    let document = model.session();
+    document.model_settled.store(false, Ordering::Release);
+    owners[0]
+        .restore_state(&payload().encode().unwrap())
+        .unwrap();
+    assert!(owners[0].has_pending_restore());
+    let digest = {
+        let pending = owners[0].pending_restore.lock_or_recover();
+        ExtensionOwner::restore_digest(pending.as_ref().expect("pending")).expect("digest")
+    };
+    document.note_payload_merged(digest);
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let (owner, doc) = (owners[0].clone(), document.clone());
+    let worker = std::thread::spawn(move || {
+        let _ = done_tx.send(owner.merge_pending_restore(&doc).is_ok());
+    });
+    assert_eq!(
+        done_rx.recv_timeout(std::time::Duration::from_secs(3)),
+        Ok(true),
+        "merge_pending_restore deadlocked on pending_restore"
+    );
+    worker.join().unwrap();
+    assert!(!owners[0].has_pending_restore());
+    document.close();
+}

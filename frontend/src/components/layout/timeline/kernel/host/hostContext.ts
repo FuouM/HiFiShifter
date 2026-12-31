@@ -60,6 +60,9 @@ export interface TimelineHostDeps {
     readonly clipBuilder: ClipInstanceBuilder;
     readonly detailCanvas: HTMLCanvasElement;
     readonly detailCtx: CanvasRenderingContext2D | null;
+    /** Clip header 内容层（视口坐标，每帧重画）。 */
+    readonly headerCanvas: HTMLCanvasElement;
+    readonly headerCtx: CanvasRenderingContext2D | null;
     readonly boxSelectEl: HTMLDivElement;
     /** 框选框内的模式徽标（显示当前框选模式的字形）。 */
     readonly boxSelectBadge: HTMLDivElement;

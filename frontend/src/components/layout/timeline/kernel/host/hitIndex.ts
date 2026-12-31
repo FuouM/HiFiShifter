@@ -4,6 +4,7 @@
  */
 import { CLIP_HEADER_HEIGHT } from "../../constants";
 import { type ClipHeaderControl, hitClipHeaderControl } from "../interaction/clipHeaderControls";
+import { resolveClipHeaderViewportGeometry } from "../interaction/clipHeaderLayout";
 import { type ClipHitRegion, type HitTestClip, hitTest } from "../interaction/hitTest";
 import type { FadeContextSide } from "../../FadeContextMenu";
 import { buildTimelineClipVisualStyle, resolveFontFamily } from "../../runtime/timelineCanvasStyle";
@@ -405,14 +406,28 @@ export function createHitIndexOps(h: TimelineHostContext): HitIndexOps {
         if (hit.region !== "header") return null;
         const view = scroll.get();
         const clipWidthPx = Math.max(1, hit.clip.lengthSec * view.pxPerSec);
-        const style = buildHeaderStyle(hit.clip, clipWidthPx);
-        return hitClipHeaderControl({
-            localX: hit.localX,
-            localY: hit.localY,
+        const trailingHeaderOverlapPx = trailingHeaderOverlapPxOf(hit);
+        /*
+         * 与绘制端同一套**视口几何**：clip 左缘滚出后内容锚在可见左缘，可用宽度
+         * 是可见部分的宽度（sticky）。localX 先减掉锚点，样式也按可见宽度重建，
+         * 「看到的 = 可点的」才成立。
+         */
+        const geometry = resolveClipHeaderViewportGeometry({
+            clipLeftPx: hit.clip.startSec * view.pxPerSec,
             clipWidthPx,
+            trailingOverlapPx: trailingHeaderOverlapPx,
+            viewportLeftPx: view.scrollLeft,
+            viewportWidthPx: state.viewportWidthPx,
+        });
+        if (geometry.availableWidthPx <= 0) return null;
+        const style = buildHeaderStyle(hit.clip, geometry.availableWidthPx);
+        return hitClipHeaderControl({
+            localX: hit.localX - geometry.contentLeftPx,
+            localY: hit.localY,
+            clipWidthPx: geometry.availableWidthPx,
             style,
             headerHeightPx: CLIP_HEADER_HEIGHT,
-            trailingHeaderOverlapPx: trailingHeaderOverlapPxOf(hit),
+            trailingHeaderOverlapPx: 0,
         });
     }
 

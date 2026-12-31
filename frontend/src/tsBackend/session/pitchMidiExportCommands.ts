@@ -1,6 +1,6 @@
 /**
- * Port of `export_pitch_to_midi` (src-tauri `commands/midi_export_commands.rs` over the
- * kernel's `midi_export.rs`): the request read as serde reads `MidiExportRequest` (snake_case
+ * Port of `export_pitch_to_midi`, its preview, progress and cancellation (src-tauri
+ * `commands/midi_export_commands.rs` over the kernel's `midi_export.rs`): the request read as serde reads `MidiExportRequest` (snake_case
  * or camelCase names), the SMF built by `kernel/pitchMidiExport.ts` and written to the
  * requested path. An audio clip's analysed curve is `SessionHost.clipExportPitch` (stage F).
  */
@@ -10,13 +10,14 @@ import {
     type MidiExportRequest,
     type MidiExportTrackEntry,
 } from "../kernel/pitchMidiExport.ts";
+import { previewPitchMidiExport as preview } from "../kernel/pitchMidiExport/segmentation.ts";
 import type { CommandArgs } from "./args.ts";
 import type { Session } from "./session.ts";
 
 type Obj = Record<string, unknown>;
 
-function invalid(detail: string): Error {
-    return new Error(`invalid args \`request\` for command \`export_pitch_to_midi\`: ${detail}`);
+function invalid(detail: string, command = "export_pitch_to_midi"): Error {
+    return new Error(`invalid args \`request\` for command \`${command}\`: ${detail}`);
 }
 
 /** A field under its snake_case name or its camelCase alias. */
@@ -40,6 +41,14 @@ function u32(obj: Obj, snake: string, camel: string): number {
     const v = num(obj, snake, camel);
     if (!Number.isInteger(v) || v < 0 || v > 0xffff_ffff)
         throw invalid(`invalid value for \`${snake}\`: expected u32`);
+    return v;
+}
+
+/** A `#[serde(default)] bool`. */
+function flag(obj: Obj, snake: string, camel: string): boolean {
+    const v = field(obj, snake, camel) ?? false;
+    if (typeof v !== "boolean" || field(obj, snake, camel) === null)
+        throw invalid(`invalid field \`${snake}\``);
     return v;
 }
 
@@ -75,38 +84,105 @@ export function parseMidiExportRequest(v: unknown): MidiExportRequest & { output
         !notes.every((n) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 255)
     )
         throw invalid("missing or invalid field `project_scale_notes`");
+    const mode = field(o, "segmentation_mode", "segmentationMode");
+    if (mode !== undefined && mode !== "auto" && mode !== "legacy")
+        throw invalid("invalid field `segmentation_mode`: expected `auto` or `legacy`");
     return {
         outputPath: str(o, "output_path", "outputPath"),
         tracks: tracks.map(parseEntry),
         bpm: num(o, "bpm"),
         beatsPerBar: u32(o, "beats_per_bar", "beatsPerBar"),
         baseScale: str(o, "base_scale", "baseScale"),
+        segmentationMode: mode ?? "auto",
+        exportSlidesAsPitchBend: flag(o, "export_slides_as_pitch_bend", "exportSlidesAsPitchBend"),
+        moveExportRegionToStart: flag(o, "move_export_region_to_start", "moveExportRegionToStart"),
     };
 }
 
-/** `export_pitch_to_midi`: `{ ok: true }`, or `{ ok: false, error }`. */
+/** `PitchMidiExportProgress`. */
+export interface PitchMidiExportProgress {
+    active: boolean;
+    stage: string;
+    completedWindows: number;
+    totalWindows: number;
+    message: string | null;
+}
+
+/** The running export of each session (`PitchMidiExportRun`: one at a time). */
+const running = new WeakMap<Session, { cancelled: boolean; progress: PitchMidiExportProgress }>();
+
+const progressAt = (stage: string, completed = 0, total = 0): PitchMidiExportProgress => ({
+    active: true,
+    stage,
+    completedWindows: completed,
+    totalWindows: total,
+    message: null,
+});
+
+/**
+ * `export_pitch_to_midi`: `{ ok: true }` with the path, the note counts and the warnings, or
+ * `{ ok: false, error }` (`pitch_midi_export_busy`, `cancelled`, `no_pitch_data`, ...).
+ */
 export async function exportPitchToMidi(
     session: Session,
     args: CommandArgs,
 ): Promise<Record<string, unknown>> {
     const request = parseMidiExportRequest(args?.request);
-    // The export reads a snapshot: analysis may take long, and edits must not move under it.
-    const timeline = structuredClone(session.timeline);
-    let built;
+    if (running.has(session)) return { ok: false, error: "pitch_midi_export_busy" };
+    const started = Date.now();
+    const run = { cancelled: false, progress: progressAt("planning") };
+    running.set(session, run);
     try {
-        built = await buildPitchMidi(timeline, request, session.host.clipExportPitch);
-    } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        return { ok: false, error: `export_pitch_to_midi join failed: ${message}` };
-    }
-    if (!built.ok) return { ok: false, error: built.error };
-    try {
-        await session.host.fs.writeFileAtomic(request.outputPath, built.bytes);
-    } catch (err) {
+        // The export reads a snapshot: analysis may take long, and edits must not move under it.
+        const timeline = structuredClone(session.timeline);
+        let built;
+        try {
+            built = await buildPitchMidi(timeline, request, session.host.clipExportPitch, {
+                cancelled: () => run.cancelled,
+                progress: (...at) => {
+                    run.progress = progressAt(...at);
+                },
+            });
+        } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            return { ok: false, error: `export_pitch_to_midi join failed: ${message}` };
+        }
+        if (!built.ok) return { ok: false, error: built.error };
+        try {
+            await session.host.fs.writeFileAtomic(request.outputPath, built.bytes);
+        } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            return { ok: false, error: `io_error: ${message}` };
+        }
         return {
-            ok: false,
-            error: `io_error: ${err instanceof Error ? err.message : String(err)}`,
+            ok: true,
+            outputPath: request.outputPath,
+            ...built.summary,
+            elapsedMs: Date.now() - started,
         };
+    } finally {
+        running.delete(session);
     }
+}
+
+/** `preview_pitch_midi_export`: audio coverage and GAME window count; nothing is analysed. */
+export function previewPitchMidiExport(session: Session, args: CommandArgs): unknown {
+    const request = args?.request;
+    const tracks =
+        request !== null && typeof request === "object" ? (request as Obj).tracks : undefined;
+    if (!Array.isArray(tracks))
+        throw invalid("missing or invalid field `tracks`", "preview_pitch_midi_export");
+    return preview(session.timeline, tracks.map(parseEntry));
+}
+
+/** `get_pitch_midi_export_progress`: the inactive default when nothing runs. */
+export function getPitchMidiExportProgress(session: Session): PitchMidiExportProgress {
+    return running.get(session)?.progress ?? { ...progressAt(""), active: false };
+}
+
+/** `cancel_pitch_midi_export`: ignored when nothing runs. */
+export function cancelPitchMidiExport(session: Session): { ok: true } {
+    const run = running.get(session);
+    if (run !== undefined) run.cancelled = true;
     return { ok: true };
 }

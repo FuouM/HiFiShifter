@@ -571,6 +571,7 @@ export function usePianoRollCurveState(
                 alwaysShowParamBlocks: s.alwaysShowParamBlocks,
                 toolMode: s.toolMode,
                 selectToolMode: s.selectToolMode,
+                paramLineVisible: pitchEnabled,
             }) ||
             !pitchEnabled
         )

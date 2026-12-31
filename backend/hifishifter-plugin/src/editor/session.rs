@@ -33,6 +33,7 @@ pub(crate) mod mcp_render;
 mod params;
 mod publish;
 mod render;
+mod slow_dispatch;
 
 /// Consecutive real render failures before auto render backs off and leaves the error on the
 /// status bar. Only real errors count; "pitch analysis pending" is bounded by time instead.
@@ -218,6 +219,8 @@ enum Job {
     /// owned data. Do not submit to the slow lane from `enqueue` (it would touch session
     /// locks on the UI thread).
     EnqueueSyllableAnalysis(UiRequest, Option<u64>),
+    /// Pitch-curve MIDI export: the actor freezes the timeline, the slow lane replies directly.
+    EnqueuePitchMidiExport(UiRequest, Option<u64>),
     Barrier(mpsc::Sender<()>),
     /// Results of a finished syllable batch; may only be committed on the actor.
     SyllableAnalysisBatch(Box<SyllableAnalysisBatchCompletion>),

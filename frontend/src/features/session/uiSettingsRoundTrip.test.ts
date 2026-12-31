@@ -59,7 +59,7 @@ function overrides(d: Record<string, unknown>): Record<string, unknown> {
         syncEditsAcrossTakes: false,
         loopNewClips: false,
         splitTransitionEnabled: false,
-        splitTransitionMode: "fade",
+        splitTransitionMode: "overlap",
         splitTransitionDurationUnit: "percent",
         splitTransitionDurationSec: 0.25,
         splitTransitionDurationPercent: 12.5,

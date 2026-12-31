@@ -8,10 +8,9 @@ use hifishifter_plugin_core::sync;
 fn every_slow_command_is_dispatchable() {
     for command in SLOW_COMMANDS {
         assert_eq!(lane(command), Lane::Slow, "{command} 必须在慢车道表里");
-        // Syllable analysis is a compute task the actor dispatches after freezing a snapshot;
-        // it bypasses `dispatch_slow` but must still count as slow, or `enqueue` would put
-        // it back on the actor.
-        if *command == "analyze_clip_syllables" {
+        // The actor dispatches these two after freezing a snapshot; they bypass `dispatch_slow`
+        // but must still count as slow, or `enqueue` would put them back on the actor.
+        if matches!(*command, "analyze_clip_syllables" | "export_pitch_to_midi") {
             assert_eq!(lane(command), Lane::Slow);
             continue;
         }
@@ -31,11 +30,11 @@ fn every_slow_command_is_dispatchable() {
 #[test]
 fn the_benchmark_is_never_on_the_actor_lane() {
     assert_eq!(lane("run_vocoder_benchmark"), Lane::Slow);
+    assert_eq!(lane("export_pitch_to_midi"), Lane::Slow);
     for command in [
         "get_timeline_state",
         "set_param_frames",
         "get_playback_state",
-        "export_pitch_to_midi",
     ] {
         assert_eq!(lane(command), Lane::Actor, "{command} 必须留在 actor 上");
     }

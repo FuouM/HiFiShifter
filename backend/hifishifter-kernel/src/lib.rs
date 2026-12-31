@@ -123,6 +123,7 @@ pub mod midi_export;
 pub mod midi_import;
 pub mod midi_preview;
 pub mod midi_take;
+pub mod pitch_midi_export;
 pub mod tempo_integration;
 
 pub mod clip_render;

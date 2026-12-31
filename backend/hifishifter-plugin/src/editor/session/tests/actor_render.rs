@@ -531,6 +531,24 @@ fn a_slow_command_replies_without_touching_the_actor_queue() {
         value["dry_run"], true,
         "慢车道必须回执（透传模式下不真的跑推理）"
     );
+    // The MIDI export reads the session, so the actor freezes the timeline before the slow lane.
+    let value = call(
+        &editor,
+        &sink,
+        &rx,
+        2,
+        "export_pitch_to_midi",
+        json!({"request": {
+            "outputPath": std::env::temp_dir().join("hfs-slow-pitch.mid").to_string_lossy(),
+            "tracks": [],
+            "bpm": 120.0,
+            "beatsPerBar": 4,
+            "baseScale": "C",
+            "projectScaleNotes": [],
+            "segmentationMode": "auto"
+        }}),
+    );
+    assert_eq!(value["dry_run"], true);
     assert_eq!(
         editor.submitted.load(Ordering::Acquire),
         submitted,
@@ -548,7 +566,7 @@ fn a_slow_command_replies_without_touching_the_actor_queue() {
         &editor,
         &sink,
         &rx,
-        2,
+        3,
         "get_param_frames",
         json!({"trackId":track,"param":"hifigan_tension","startFrame":0,"frameCount":4,"binary":false}),
     );
