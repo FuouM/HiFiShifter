@@ -11,6 +11,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 
+mod pitch_midi_export;
+pub(crate) use pitch_midi_export::pitch_midi_export_request_from_args;
+use pitch_midi_export::preview_pitch_midi_export_request_from_args;
+
 pub(super) fn mutates_audio(command: &str) -> bool {
     matches!(
         command,
@@ -67,7 +71,11 @@ pub(crate) enum Lane {
 
 /// Slow-lane command table, the only dispatch source; a new entry needs a same-named arm in
 /// [`dispatch_slow`] (`every_slow_command_is_dispatchable` catches omissions).
-const SLOW_COMMANDS: &[&str] = &["run_vocoder_benchmark", "analyze_clip_syllables"];
+const SLOW_COMMANDS: &[&str] = &[
+    "run_vocoder_benchmark",
+    "analyze_clip_syllables",
+    "export_pitch_to_midi",
+];
 
 /// Limit on the **raw bytes** of one waveform mipmap level (5 MiB; see the design notes).
 pub(crate) const MAX_MIPMAP_PAYLOAD: usize = 5 * 1024 * 1024;
@@ -2162,6 +2170,13 @@ pub(super) fn dispatch(
                     .unwrap_or(Value::Null),
             )
         }
+        "cancel_pitch_midi_export" => {
+            hifishifter_kernel::pitch_midi_export::cancel_pitch_midi_export();
+            return Ok(json!({"ok": true}));
+        }
+        "get_pitch_midi_export_progress" => {
+            return value(hifishifter_kernel::pitch_midi_export::get_pitch_midi_export_progress())
+        }
         // Process-level / read-only probes: before the load gate (what mode / which inference
         // devices; independent of timeline readiness).
         "get_surface_profile" => return Ok(plugin_surface_profile()),
@@ -2561,27 +2576,10 @@ pub(super) fn dispatch(
             after_write(session, json!({"ok":true}))?;
             payload(session, true)
         }
-        // Export the edited pitch curve as MIDI (target from `pick_midi_output_path`). Clone the
-        // timeline first: FCPE analysis may take minutes, so use the snapshot outside the lock.
+        // Export the edited pitch curve as MIDI (target from `pick_midi_output_path`). `enqueue`
+        // sends it to the slow lane with a frozen timeline; this arm serves direct dispatch only.
         "export_pitch_to_midi" => {
-            let request: hifishifter_kernel::midi_export::MidiExportRequest = args(input)?;
-            if request.tracks.len() > 4096 {
-                return Err("MIDI export track budget exceeded".into());
-            }
-            let path = std::path::Path::new(&request.output_path);
-            if !path.is_absolute()
-                || !path
-                    .extension()
-                    .and_then(|ext| ext.to_str())
-                    .is_some_and(|ext| {
-                        ext.eq_ignore_ascii_case("mid") || ext.eq_ignore_ascii_case("midi")
-                    })
-            {
-                return Err("an absolute .mid output path is required".into());
-            }
-            if !path.parent().is_some_and(std::path::Path::is_dir) {
-                return Err("the output folder does not exist".into());
-            }
+            let request = pitch_midi_export_request_from_args(&input)?;
             let timeline = session
                 .timeline
                 .lock_or_recover_ranked(sync::LockRank::Timeline)
@@ -2589,6 +2587,20 @@ pub(super) fn dispatch(
             Ok(hifishifter_kernel::midi_export::export_pitch_to_midi(
                 &timeline, request,
             ))
+        }
+        // The export's planning only: reads no audio and runs no FCPE or GAME.
+        "preview_pitch_midi_export" => {
+            let request = preview_pitch_midi_export_request_from_args(&input)?;
+            let timeline = session
+                .timeline
+                .lock_or_recover_ranked(sync::LockRank::Timeline)
+                .clone();
+            value(
+                hifishifter_kernel::pitch_midi_export::preview_pitch_midi_export(
+                    &timeline,
+                    &request.tracks,
+                ),
+            )
         }
         // Export a MIDI take's **polyphonic** content directly (not flattened to a pitch curve):
         // a pure data transform (notes to .mid) that needs no host write API.
@@ -3446,6 +3458,8 @@ mod status_probe_tests {
             "get_onnx_status",
             "get_pitch_analysis_progress",
             "get_syllable_analysis_progress",
+            "get_pitch_midi_export_progress",
+            "cancel_pitch_midi_export",
         ] {
             let result = dispatch(&editor, command, Value::Null);
             assert!(
@@ -3464,6 +3478,8 @@ mod status_probe_tests {
             "get_onnx_status",
             "get_pitch_analysis_progress",
             "get_syllable_analysis_progress",
+            "get_pitch_midi_export_progress",
+            "cancel_pitch_midi_export",
         ] {
             let at = source
                 .find(&format!("\"{command}\" =>"))

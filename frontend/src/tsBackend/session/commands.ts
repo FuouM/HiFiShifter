@@ -56,7 +56,12 @@ import * as diagnostics from "./diagnosticsCommands.ts";
 import * as playback from "./playbackCommands.ts";
 import * as audioExport from "./exportCommands.ts";
 import { getClipPitchData, getPitchAnalysisProgress } from "./pitchAnalysisCommands.ts";
-import { exportPitchToMidi } from "./pitchMidiExportCommands.ts";
+import {
+    cancelPitchMidiExport,
+    exportPitchToMidi,
+    getPitchMidiExportProgress,
+    previewPitchMidiExport,
+} from "./pitchMidiExportCommands.ts";
 import { scanAndConvertFakeStereo } from "./channelScanCommands.ts";
 import * as paramBlocks from "./paramBlockCommands.ts";
 import * as platform from "./platformCommands.ts";
@@ -417,6 +422,9 @@ export const COMMAND_HANDLERS: Record<string, CommandHandler> = {
     save_separated: (s, args) => audioExport.saveSeparated(s, args),
     // Stage G6.
     export_pitch_to_midi: (s, args) => exportPitchToMidi(s, args),
+    preview_pitch_midi_export: (s, args) => previewPitchMidiExport(s, args),
+    get_pitch_midi_export_progress: (s) => getPitchMidiExportProgress(s),
+    cancel_pitch_midi_export: (s) => cancelPitchMidiExport(s),
     emit_ui_event: (s, args) => {
         const event = args?.event;
         if (typeof event !== "string") throw new Error("event missing");

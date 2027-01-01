@@ -24,6 +24,7 @@ import type { FrameRange, ParamSelection } from "../paramSelection";
 import type { ClipPitchOverlay } from "../clipPitchOverlay";
 import type { ReferencePitchOverlay } from "../render";
 import type { ParamMorphOverlay, ParamName, ParamViewSegment, ValueViewport } from "../types";
+import type { PitchMidiExportDraft } from "../../pitchMidiExport/pitchMidiExportDraft";
 import type { LiveEditOverride } from "../useLiveParamEditing";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { Store } from "redux";
@@ -70,6 +71,7 @@ export type ModelDeps = {
     paramViewRef: RefObject<ParamViewSegment | null>;
     paramViewsRef: RefObject<Record<string, ValueViewport>>;
     pitchDeltaToDegreeSteps: (basePitch: number, targetPitch: number, scale: ScaleLike) => number;
+    pitchMidiExportDraft: PitchMidiExportDraft | null;
     pitchEnabled: boolean;
     pitchHardDisableReason: string | null;
     pitchViewRef: RefObject<ValueViewport>;
@@ -101,6 +103,7 @@ export type ModelDeps = {
     setMidiDialogOpen: Dispatch<SetStateAction<boolean>>;
     setMidiDialogSelection: Dispatch<SetStateAction<ParamSelection | null>>;
     setMidiPath: Dispatch<SetStateAction<string | null>>;
+    setPitchMidiExportDraft: Dispatch<SetStateAction<PitchMidiExportDraft | null>>;
     setParamView: Dispatch<SetStateAction<ParamViewSegment | null>>;
     setSelectionUi: Dispatch<SetStateAction<ParamSelection | null>>;
     store: Store<RootState>;

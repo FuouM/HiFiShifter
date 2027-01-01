@@ -4,6 +4,11 @@
 //! name-only tracks for unreadable entries, the clip fallback for pitch-reference clips and the
 //! `no_pitch_data` refusal) on the seed timeline after scripted pitch, tempo-map and track edits.
 //!
+//! Exports also run in every segmentation mode, over stored GAME analyses (current and stale),
+//! with pitches past the bend range and with the region moved to the start; previews pin the
+//! coverage planning. Time and path are left out of the replies, and what a preview says about
+//! the GAME model, which depends on the machine.
+//!
 //! Audio clips' FCPE fallback (`compute_clip_pitch_midi`) is stage F: without models it fails
 //! here and the entry falls back to the track's curve, as the TS session does without its
 //! `clipExportPitch` hook. The TS test is
@@ -15,8 +20,15 @@
 mod ts_port_support;
 
 use base64::Engine as _;
-use hifishifter_kernel::midi_export::{export_pitch_to_midi, MidiExportRequest};
+use hifishifter_kernel::midi_export::{
+    export_pitch_to_midi, MidiExportRequest, MidiExportTrackEntry,
+};
 use hifishifter_kernel::midi_import::MidiNoteEvent;
+use hifishifter_kernel::param_blocks::source_digest;
+use hifishifter_kernel::pitch_analysis::syllable::TakeSyllableAnalysis;
+use hifishifter_kernel::pitch_midi_export::{
+    preview_pitch_midi_export, WARNING_GAME_ANALYSIS_FAILED, WARNING_GAME_MODEL_UNAVAILABLE,
+};
 use hifishifter_kernel::state::{TempoPointData, TimelineState};
 use serde_json::{json, Value};
 use ts_port_support::{check_fixture, fixtures_dir, seed, Names};
@@ -31,6 +43,19 @@ fn runs(v: &Value) -> Vec<f32> {
             std::iter::repeat_n(run[1].as_f64().unwrap() as f32, count)
         })
         .collect()
+}
+
+/// Track entries with the names of tracks and clips replaced by their ids.
+fn resolved_tracks(names: &Names, tracks: &Value) -> Value {
+    let mut tracks = tracks.clone();
+    for entry in tracks.as_array_mut().unwrap() {
+        for key in ["trackId", "rootTrackId", "clipId"] {
+            if let Some(name) = entry.get(key).and_then(Value::as_str) {
+                entry[key] = json!(names.id(name));
+            }
+        }
+    }
+    tracks
 }
 
 fn run(tl: &mut TimelineState, names: &Names, op: &Value) -> Value {
@@ -123,21 +148,64 @@ fn run(tl: &mut TimelineState, names: &Names, op: &Value) -> Value {
                 serde_json::from_value::<Option<Vec<TempoPointData>>>(op["map"].clone()).unwrap();
             Value::Null
         }
+        "analysis" => {
+            let clip_id = names.id(op["clip"].as_str().unwrap());
+            let clip = tl.clips.iter_mut().find(|c| c.id == clip_id).unwrap();
+            let mut analysis: TakeSyllableAnalysis = serde_json::from_value(json!({
+                "algorithm": "game_d3pm_v1",
+                "algorithmVersion": 1,
+                "sourceDigest": source_digest(clip, 5.0),
+                "sourceSpansSec": op["spans"].as_array().unwrap().iter()
+                    .map(|s| json!({"startSec": s[0], "endSec": s[1]})).collect::<Vec<_>>(),
+                "analyzedWindowSec": op["window"],
+            }))
+            .unwrap();
+            if let Some(digest) = op.get("digest").and_then(Value::as_str) {
+                analysis.source_digest = digest.into();
+            }
+            let active = clip.active_take().id.clone();
+            let take = clip.takes.iter_mut().find(|t| t.id == active).unwrap();
+            take.syllable_analysis = Some(analysis);
+            Value::Null
+        }
+        "preview" => {
+            let tracks: Vec<MidiExportTrackEntry> =
+                serde_json::from_value(resolved_tracks(names, &op["tracks"])).unwrap();
+            let mut reply = serde_json::to_value(preview_pitch_midi_export(tl, &tracks)).unwrap();
+            let model = reply.as_object_mut().unwrap();
+            model.remove("gameAvailable");
+            model.remove("gameUnavailableReason");
+            reply
+        }
         "export" => {
             let path = fixtures_dir().join("ts-port/pitch-midi/files/out.mid");
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             let _ = std::fs::remove_file(&path);
             let mut request = op["request"].clone();
             request["outputPath"] = json!(path.to_string_lossy());
-            for entry in request["tracks"].as_array_mut().unwrap() {
-                for key in ["trackId", "rootTrackId", "clipId"] {
-                    if let Some(name) = entry.get(key).and_then(Value::as_str) {
-                        entry[key] = json!(names.id(name));
-                    }
+            request["tracks"] = resolved_tracks(names, &request["tracks"]);
+            let request: MidiExportRequest = serde_json::from_value(request).unwrap();
+            let mut reply = export_pitch_to_midi(tl, request);
+            let mut game_failed = false;
+            let fields = reply.as_object_mut().unwrap();
+            fields.remove("elapsedMs");
+            fields.remove("outputPath");
+            // With a model installed the missing test media fail GAME instead; the notes are the same.
+            for warning in fields
+                .get_mut("warnings")
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                if warning["code"] == WARNING_GAME_ANALYSIS_FAILED {
+                    *warning = json!({"code": WARNING_GAME_MODEL_UNAVAILABLE, "message":
+                        "GAME model directory was not found; classic curve segmentation is used"});
+                    game_failed = true;
                 }
             }
-            let request: MidiExportRequest = serde_json::from_value(request).unwrap();
-            let reply = export_pitch_to_midi(tl, request);
+            if game_failed {
+                fields["gameWindowCount"] = json!(0);
+            }
             let bytes = std::fs::read(&path)
                 .ok()
                 .map(|b| base64::engine::general_purpose::STANDARD.encode(b));
@@ -160,7 +228,16 @@ fn clip_entry(track: &str, root: &str, name: &str, start: f64, end: f64, clip: &
 
 fn request(tracks: Vec<Value>, bpm: f64, beats: u32, scale: &str) -> Value {
     json!({"outputPath": "", "tracks": tracks, "bpm": bpm, "beatsPerBar": beats,
-           "baseScale": scale, "projectScaleNotes": [0, 2, 4, 5, 7, 9, 11]})
+           "baseScale": scale, "projectScaleNotes": [0, 2, 4, 5, 7, 9, 11], "exportSlidesAsPitchBend": true})
+}
+
+/// An export of `tracks` with other options than [`request`]'s.
+fn export_with(tracks: Vec<Value>, options: Value) -> Value {
+    let mut request = request(tracks, 120.0, 4, "C");
+    for (key, value) in options.as_object().unwrap() {
+        request[key] = value.clone();
+    }
+    json!({"op": "export", "request": request})
 }
 
 fn script() -> Vec<Value> {
@@ -270,16 +347,126 @@ fn script() -> Vec<Value> {
             clip_entry("track_ref", "track_ref", "Loop", 4.0, 6.0, "clip_bend")],
             120.0, 4, "C")}),
     ]
+    .into_iter()
+    .chain(segmentation_script())
+    .collect()
 }
 
-/** Values on bend-rounding boundaries (61 + (k + 0.5) / 4096), three frames each. */
+/// Segmentation modes, stored GAME notes, wide bends, the moved region and previews.
+fn segmentation_script() -> Vec<Value> {
+    let bus = |s: f64, e: f64| entry("track_bus", "track_bus", "Bus", s, e);
+    let bend = || clip_entry("track_ref", "track_ref", "Loop", 4.0, 6.0, "clip_bend");
+    let audio = || clip_entry("track_vox", "track_bus", "Audio", 0.0, 3.0, "clip_audio");
+    let auto = || json!({"exportSlidesAsPitchBend": false});
+    let legacy = || json!({"exportSlidesAsPitchBend": false, "segmentationMode": "legacy"});
+    let moved = || json!({"moveExportRegionToStart": true});
+    let analysis = |spans: Value, window: Value| {
+        json!({"op": "analysis", "clip": "clip_audio",
+        "spans": spans, "window": window})
+    };
+    vec![
+        json!({"op": "frame_period", "root": "track_bus", "ms": 5.0}),
+        json!({"op": "clear", "root": "track_bus"}),
+        json!({"op": "pitch", "root": "track_bus", "field": "pitch_edit", "first": 10,
+               "runs": sweep()}),
+        // Pitch-reference notes are no audio; without a stored analysis the curve is scanned.
+        export_with(vec![bend()], auto()),
+        export_with(vec![bus(0.0, 6.0)], auto()),
+        export_with(vec![bus(0.0, 6.0)], legacy()),
+        json!({"op": "preview", "tracks": [bus(0.0, 6.0), bend(), audio(), bus(1.0, 1.0),
+               entry("track_orphan", "track_gone", "Orphan", 0.0, 1.0)]}),
+        json!({"op": "geom", "clip": "clip_audio", "set": {"reversed": false,
+               "playback_rate": 1.0, "source_start_sec": 0.0, "source_end_sec": 3.0}}),
+        // Notes that overlap, repeat, leave the window, or have no pitch under them.
+        analysis(
+            json!([
+                [0.05, 0.3],
+                [0.25, 0.6],
+                [0.25, 0.6],
+                [0.7, 0.7],
+                [0.72, 0.9],
+                [0.95, 40.0]
+            ]),
+            json!([-1e4, 1e4]),
+        ),
+        export_with(vec![bus(0.0, 6.0)], auto()),
+        export_with(vec![bus(0.0, 6.0)], json!({})),
+        export_with(vec![bus(0.0, 6.0)], legacy()),
+        export_with(vec![bus(1.13, 1.71), bus(0.4, 5.0)], auto()),
+        // Rate, reverse and loop move the notes with the clip.
+        json!({"op": "geom", "clip": "clip_audio", "set": {"playback_rate": 1.5,
+               "reversed": true}}),
+        analysis(
+            json!([[0.05, 0.3], [0.3, 0.6], [0.72, 0.9]]),
+            json!([-1e4, 1e4]),
+        ),
+        export_with(vec![bus(0.0, 6.0)], auto()),
+        json!({"op": "geom", "clip": "clip_audio", "set": {"playback_rate": 1.0,
+               "reversed": false, "loop_enabled": true, "source_start_sec": 0.1,
+               "source_end_sec": 0.7, "loop_period_sec": 0.6}}),
+        analysis(
+            json!([[0.05, 0.3], [0.3, 0.6], [0.72, 0.9]]),
+            json!([-1e4, 1e4]),
+        ),
+        export_with(vec![bus(0.0, 6.0)], auto()),
+        json!({"op": "preview", "tracks": [bus(0.0, 6.0), bus(1.2, 1.4)]}),
+        // A window that is too narrow and another source's analysis are both stale.
+        analysis(json!([[0.05, 0.3]]), json!([0.2, 0.3])),
+        export_with(vec![bus(0.0, 6.0)], auto()),
+        json!({"op": "analysis", "clip": "clip_audio", "spans": [[0.05, 0.3]],
+               "window": [-1e4, 1e4], "digest": "other"}),
+        export_with(vec![bus(0.0, 6.0)], auto()),
+        // A long clip needs several GAME windows.
+        json!({"op": "geom", "clip": "clip_audio", "set": {"loop_enabled": false,
+               "source_start_sec": 0.0, "source_end_sec": 95.0, "length_sec": 95.0,
+               "duration_sec": 200.0}}),
+        json!({"op": "preview", "tracks": [bus(0.0, 100.0), audio()]}),
+        json!({"op": "compose", "track": "track_bus", "enabled": false}),
+        json!({"op": "preview", "tracks": [audio()]}),
+        // The region at the start: without a map, before its first point, and past several.
+        export_with(vec![bus(1.0, 3.0), bus(0.5, 2.0)], moved()),
+        json!({"op": "tempo", "map": [
+            {"id": "t0", "positionSec": 0.25, "bpm": 100.0, "numerator": 6, "denominator": 8,
+             "scale": {"key": "Bb"}},
+            {"id": "t1", "positionSec": 0.6, "bpm": 90.0},
+            {"id": "t2", "positionSec": 1.1, "bpm": 150.0, "numerator": 3, "denominator": 4},
+            {"id": "t3", "positionSec": 1.9, "bpm": 75.25, "scale": {"key": "G#m"}},
+            {"id": "t4", "positionSec": 3.0, "bpm": 60.0}]}),
+        export_with(vec![bus(0.1, 3.0)], moved()),
+        export_with(vec![bus(0.7, 3.0)], moved()),
+        export_with(vec![bus(0.7, 3.0)], json!({})),
+        export_with(vec![bus(2.0, 2.5), bus(1.1, 1.8)], moved()),
+        json!({"op": "tempo", "map": null}),
+    ]
+}
+
+/// Steady notes, a slow glide of two octaves and one of five, and near-ties between semitones.
+fn sweep() -> Value {
+    let glide = |from: f64, to: f64, frames: u32| {
+        (0..frames).map(move |i| json!([1, from + (to - from) * f64::from(i) / f64::from(frames)]))
+    };
+    let mut runs: Vec<Value> = vec![json!([60, 60.1]), json!([40, 62.0]), json!([30, 0.0])];
+    runs.extend(glide(50.0, 56.0, 80));
+    runs.extend([json!([20, 56.0]), json!([20, 57.0]), json!([10, 0.0])]);
+    runs.extend(glide(45.0, 69.0, 90));
+    runs.extend([
+        json!([15, 0.0]),
+        json!([24, 72.5]),
+        json!([24, 71.4]),
+        json!([5, 0.0]),
+    ]);
+    runs.extend(glide(36.0, 96.0, 160));
+    json!(runs)
+}
+
+/// Values on bend-rounding boundaries (61 + (k + 0.5) / 4096), three frames each.
 fn dyadic() -> Value {
     json!((0..60)
         .map(|k| json!([3, 61.0 + (f64::from(k) * 3.0 + 0.5) / 4096.0]))
         .collect::<Vec<_>>())
 }
 
-/** 200 one-frame runs of uneven values around 61.4. */
+/// 200 one-frame runs of uneven values around 61.4.
 fn noisy() -> Value {
     json!((0..200)
         .map(|i| json!([1, 61.0 + f64::from((i * 37 + 11) % 100) / 250.0 + 0.0137]))

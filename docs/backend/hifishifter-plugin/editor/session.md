@@ -146,6 +146,12 @@ the session lock on the UI thread: `begin_syllable_analysis` reads the timeline,
 authorized path and registers the in-flight entry, all of which belong to the actor. Doing it
 outside would break the review boundary and hide the real dispatch between two threads.
 
+## `Job::EnqueuePitchMidiExport`
+
+The pitch MIDI export needs the session's timeline and also minutes of inference. The actor clones the
+timeline, answers its queue slot at once and passes the frozen copy to the slow lane, so edits made
+during the export neither wait for it nor change what it writes.
+
 ## `Job::Wake`
 
 Wakes the actor back to the top of its loop without carrying a command or advancing any ticket.

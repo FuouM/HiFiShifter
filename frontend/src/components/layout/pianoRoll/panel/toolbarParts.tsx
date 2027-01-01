@@ -225,6 +225,14 @@ export type ParamGroupButtonProps = {
      * 缺省 `false`（共振峰语义：只有子轨道才有第二个选项）。
      */
     alwaysShowDropdown?: boolean;
+    /**
+     * 参数是否不可用（置灰、不可选中）。用于 Compose 门禁下的共振峰组：
+     * 根参数与子轨偏移同属合成参数，Compose 关闭时都不可编辑。
+     * 与 `ParamToolbarPill.disabled` 同义：只禁用标签与菜单选择，眼睛仍可点。
+     */
+    disabled?: boolean;
+    /** 禁用原因（ToolTip）。 */
+    disabledTooltip?: string;
 };
 
 export const ParamGroupButton: React.FC<ParamGroupButtonProps> = ({
@@ -246,6 +254,8 @@ export const ParamGroupButton: React.FC<ParamGroupButtonProps> = ({
     onSelectChild,
     onToggleSecondary,
     alwaysShowDropdown = false,
+    disabled = false,
+    disabledTooltip,
 }) => {
     /*
      * 【钩子必须无条件调用】下面的 `if (!showDropdown)` 是**渲染**分支，不是钩子
@@ -268,6 +278,8 @@ export const ParamGroupButton: React.FC<ParamGroupButtonProps> = ({
         onToggleEye: onToggleSecondary,
         eyeTooltip: secondaryVisible ? showSecondaryTooltip : hideSecondaryTooltip,
         eyeLabel: secondaryVisible ? showSecondaryLabel : hideSecondaryLabel,
+        disabled,
+        disabledTooltip,
     } as const;
 
     if (!showDropdown) {
@@ -285,6 +297,7 @@ export const ParamGroupButton: React.FC<ParamGroupButtonProps> = ({
             label: rootMenuLabel ?? rootLabel,
             radio: true,
             checked: rootActive,
+            disabled,
             onSelect: onSelectRoot,
         },
         ...(childParamId
@@ -294,6 +307,7 @@ export const ParamGroupButton: React.FC<ParamGroupButtonProps> = ({
                       label: childMenuLabel ?? childLabel,
                       radio: true,
                       checked: childActive,
+                      disabled,
                       onSelect: onSelectChild,
                   },
               ]

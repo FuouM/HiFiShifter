@@ -122,7 +122,7 @@ const initialTimelinePrefsState: TimelinePrefsState = {
     syncEditsAcrossTakes: true,
     loopNewClipsEnabled: true,
     splitTransitionEnabled: true,
-    splitTransitionMode: "overlap",
+    splitTransitionMode: "fade",
     splitTransitionDurationUnit: "seconds",
     splitTransitionDurationSec: 0.01,
     splitTransitionDurationPercent: 1,

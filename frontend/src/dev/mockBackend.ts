@@ -7,6 +7,7 @@ import type {
     VoicebankManifest,
 } from "../features/voicebank/model";
 import * as mockIpc from "../services/ipc/transport.mock";
+import { pitchMidiExportHandlers, pitchMidiExportUiSettings } from "./mockPitchMidiExport";
 
 /**
  * mockBackend: browser-only dev stand-in for the backend (dev only, explicit opt-in via `?mock=1`); payload shapes must match the real backend.
@@ -479,7 +480,7 @@ const mockUiSettings: Record<string, unknown> = {
     syncEditsAcrossTakes: true,
     loopNewClips: true,
     splitTransitionEnabled: true,
-    splitTransitionMode: "overlap",
+    splitTransitionMode: "fade",
     splitTransitionDurationUnit: "seconds",
     splitTransitionDurationSec: 0.01,
     splitTransitionOverlapCrossfade: "auto",
@@ -515,6 +516,7 @@ const mockUiSettings: Record<string, unknown> = {
     midiImportTempoMapTempo: true,
     midiImportTempoMapTimeSignature: true,
     midiImportTempoMapKeySignature: false,
+    ...pitchMidiExportUiSettings,
 };
 
 /** 内存附件（字节以 base64 形式留在模块变量里，仅本次 dev 会话有效）。 */
@@ -1722,11 +1724,7 @@ function buildHandlers(): mockIpc.MockHandlers {
          * 并把**实际传进来的 note_indices** 记下来 —— 门禁要断言的正是"只导出
          * 选中的那些音符"，而不是"导出成功"。
          */
-        pick_midi_output_path: () => ({
-            ok: true,
-            canceled: false,
-            path: "/mock/out/midi.mid",
-        }),
+        ...pitchMidiExportHandlers,
         export_midi_take: (...args: unknown[]) => {
             const holder = window as unknown as {
                 __mockExports?: Array<Record<string, unknown>>;

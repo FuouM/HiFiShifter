@@ -14,6 +14,9 @@ use serde::Serialize;
 use tauri::State;
 use tauri::{Emitter, Manager};
 
+mod batch;
+pub(super) use batch::analyze_clip_syllables_batch;
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyllableSpanPayload {
@@ -90,6 +93,7 @@ pub(super) fn start_clip_syllables(state: &AppState, clip_id: String) {
     };
     tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, AppState> = app.state();
+        begin_syllable_analysis_request();
         match analyze_clip_syllables_inner(state.clone(), clip_id) {
             Ok(reply) => {
                 state.mark_project_dirty_and_retitle();
@@ -98,6 +102,12 @@ pub(super) fn start_clip_syllables(state: &AppState, clip_id: String) {
             Err(error) => log::warn!("background syllable analysis failed: {error}"),
         }
     });
+}
+
+/// Clears a cancel that belonged to an earlier request. The flag is process-wide; left set, GAME
+/// would stop at its first window from then on and every analysis would silently use VAD.
+fn begin_syllable_analysis_request() {
+    hifishifter_kernel::pitch_analysis::resume_syllable_analysis();
 }
 
 /// Syllable analysis lands in the project file, so it must prompt for saving, but it is not a
@@ -155,52 +165,11 @@ pub(super) fn analyze_clip_syllables(
     state: State<'_, AppState>,
     clip_id: String,
 ) -> Result<ClipSyllableAnalysisPayload, String> {
+    begin_syllable_analysis_request();
     let reply = analyze_clip_syllables_inner(state.clone(), clip_id)?;
     state.mark_project_dirty_and_retitle();
     emit_syllable_result(&state, &reply, true);
     Ok(reply)
-}
-
-/// Analyse a batch of clips with one command. The inner function already
-/// writes the block view per clip; the batch emits one view update per root
-/// after the whole batch, instead of one per clip.
-pub(super) fn analyze_clip_syllables_batch(
-    state: State<'_, AppState>,
-    clip_ids: Vec<String>,
-) -> Result<Vec<serde_json::Value>, String> {
-    let mut results = Vec::with_capacity(clip_ids.len());
-    let mut views: Vec<(String, hifishifter_kernel::param_blocks::ParamBlockView)> = Vec::new();
-    for clip_id in clip_ids {
-        match analyze_clip_syllables_inner(state.clone(), clip_id.clone()) {
-            Ok(reply) => {
-                if let (Some(root), Some(layout)) = (&reply.root_track_id, &reply.block_layout) {
-                    if !views.iter().any(|(known, _)| known == root) {
-                        views.push((root.clone(), layout.clone()));
-                    }
-                }
-                emit_syllable_result(&state, &reply, false);
-                results.push(serde_json::to_value(&reply).map_err(|error| error.to_string())?);
-            }
-            Err(error) => {
-                log::warn!("batch syllable analysis failed for one clip: {error}");
-                results.push(serde_json::json!({
-                    "clipId": clip_id,
-                    "analyzed": false,
-                    "error": error,
-                }));
-            }
-        }
-    }
-    state.mark_project_dirty_and_retitle();
-    if let Some(app) = state.app_handle.get() {
-        for (root, layout) in views {
-            let _ = app.emit(
-                "param_block_view_updated",
-                serde_json::json!({"rootTrackId":root,"view":layout}),
-            );
-        }
-    }
-    Ok(results)
 }
 
 fn analyze_clip_syllables_inner(
@@ -328,29 +297,7 @@ fn analyze_clip_syllables_inner(
         }
         None => fallback_vad_spans(&clip, fp),
     };
-    let analysis = if spans.is_empty() {
-        None
-    } else {
-        Some(TakeSyllableAnalysis {
-            algorithm,
-            algorithm_version: version,
-            source_digest: digest.clone(),
-            source_spans_sec: hifishifter_kernel::pitch_analysis::normalize_source_spans(
-                spans
-                    .into_iter()
-                    .map(
-                        |(start, end, note)| hifishifter_kernel::pitch_analysis::SyllableSpan {
-                            start_sec: start,
-                            end_sec: end,
-                            midi_note: note,
-                            event_id: None,
-                        },
-                    )
-                    .collect(),
-            ),
-            analyzed_window_sec: [window.0.min(window.1), window.0.max(window.1)],
-        })
-    };
+    let analysis = make_take_analysis(spans, algorithm, version, &digest, window);
     let result = {
         let mut guard = state.timeline.lock_or_recover();
         commit_analysis_metadata(
@@ -435,6 +382,37 @@ fn commit_analysis_metadata(
         reply.block_layout = Some(view);
     }
     Ok(reply)
+}
+
+fn make_take_analysis(
+    spans: Vec<(f64, f64, Option<f32>)>,
+    algorithm: String,
+    algorithm_version: u32,
+    digest: &str,
+    window: (f64, f64),
+) -> Option<TakeSyllableAnalysis> {
+    if spans.is_empty() {
+        return None;
+    }
+    Some(TakeSyllableAnalysis {
+        algorithm,
+        algorithm_version,
+        source_digest: digest.to_string(),
+        source_spans_sec: hifishifter_kernel::pitch_analysis::normalize_source_spans(
+            spans
+                .into_iter()
+                .map(
+                    |(start, end, note)| hifishifter_kernel::pitch_analysis::SyllableSpan {
+                        start_sec: start,
+                        end_sec: end,
+                        midi_note: note,
+                        event_id: None,
+                    },
+                )
+                .collect(),
+        ),
+        analyzed_window_sec: [window.0.min(window.1), window.0.max(window.1)],
+    })
 }
 
 fn fallback_vad_spans(

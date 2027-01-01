@@ -441,9 +441,13 @@ permanent failure, the cause of "a newly imported clip needs a reload to show it
   per-document `ProjectState` would reset it on project switch / restart.
 - `export_pitch_to_midi`: the whole chain is a pure transform (read pitch data -> write a file) that
   needs no host write API, unlike "create a MIDI item in REAPER"; the target path comes from the plugin's
-  own save dialog (`pick_midi_output_path` in `webview.rs`). The timeline is cloned first: export may
-  trigger FCPE pitch analysis (minutes on long material), and running it while holding the timeline lock
-  would freeze every command and the UI polling, so the snapshot must be used **outside the lock**.
+  own save dialog (`pick_midi_output_path` in `webview.rs`). It may run FCPE and GAME for minutes, so the
+  actor only freezes the timeline and hands it to the slow lane (`Job::EnqueuePitchMidiExport`, see
+  [session](session.md)); run on the actor it would stop every edit and every poll. The arguments are the
+  Tauri ones, `{request: {...}}`. `preview_pitch_midi_export` only plans and runs in place;
+  `get_pitch_midi_export_progress` and `cancel_pitch_midi_export` need no session and answer before the
+  load gate, as the other progress probes do, because an export that fills the slow lane must stay
+  visible and stoppable.
   `export_midi_take` exports the **polyphonic** content of a MIDI take directly (not flattened to a pitch
   curve); a MIDI take in the plugin is the host item's take and export is a pure data transform (read
   notes -> write `.mid`) needing no host write API; this command was only in the standalone App's command

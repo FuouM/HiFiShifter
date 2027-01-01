@@ -1060,3 +1060,11 @@ fn nsf_resampling_holds_the_tail_where_mel_utils_extrapolates() {
         theirs.last().unwrap()
     );
 }
+
+/// 1024 frames at hop 512 and 44.1 kHz are 11.89 s; 1.189 s of inference is RTF 0.1, not 10.
+#[test]
+fn benchmark_rtf_is_processing_time_over_audio_duration() {
+    let audio_sec = 1024.0 * 512.0 / 44_100.0;
+    let rtf = super::benchmark::real_time_factor(1_189.0, audio_sec);
+    assert!((rtf - 0.1).abs() < 1e-3, "{rtf}");
+}

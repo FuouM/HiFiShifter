@@ -35,6 +35,15 @@ fn strict_analysis_payload_always_has_a_window_and_parallel_notes() {
     assert_eq!(reply.analyzed_window_sec, [1.0, 3.0]);
 }
 
+/// A cancel only applies to the request that was running.
+#[test]
+fn a_new_syllable_request_clears_a_stale_cancel() {
+    hifishifter_kernel::pitch_analysis::cancel_syllable_analysis();
+    assert!(hifishifter_kernel::pitch_analysis::syllable_analysis_cancelled());
+    begin_syllable_analysis_request();
+    assert!(!hifishifter_kernel::pitch_analysis::syllable_analysis_cancelled());
+}
+
 #[test]
 fn game_completion_preserves_edits_and_clips_added_while_inference_was_running() {
     let mut live = timeline();

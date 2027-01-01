@@ -699,12 +699,14 @@ impl ExtensionOwner {
         // Same user data already in place: consume it and do nothing (see
         // `DocumentSession::last_merged`). It must be **consumed**, else "unmerged payload
         // remains" stays true and the save-path guard stops persisting all new edits.
-        if let Some(digest) = self
+        // Own statement: in `if let` the guard would live to the end of the block, and the second
+        // lock inside would deadlock the host thread.
+        let queued_digest = self
             .pending_restore
             .lock_or_recover()
             .as_ref()
-            .and_then(Self::restore_digest)
-        {
+            .and_then(Self::restore_digest);
+        if let Some(digest) = queued_digest {
             if document.payload_already_merged(digest) {
                 *self.pending_restore.lock_or_recover() = None;
                 self.reset_restore_budget();

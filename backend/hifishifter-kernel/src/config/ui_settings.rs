@@ -244,6 +244,18 @@ pub struct UiSettings {
     /// Import scales (default off: most MIDI files only carry the default C major).
     #[serde(default)]
     pub midi_import_tempo_map_key_signature: bool,
+    /// Last segmentation mode of the pitch-curve MIDI export: `auto` / `legacy`.
+    #[serde(default = "default_pitch_midi_export_segmentation_mode")]
+    pub pitch_midi_export_segmentation_mode: String,
+    /// Pitch-curve MIDI export: write glides as pitch bend.
+    #[serde(default)]
+    pub pitch_midi_export_slides_as_pitch_bend: bool,
+    /// Pitch-curve MIDI export: move the export region to the start of the file.
+    #[serde(default)]
+    pub pitch_midi_export_move_region_to_start: bool,
+    /// Pitch-curve MIDI export: the last output path, only a prefill for the next export.
+    #[serde(default)]
+    pub pitch_midi_export_output_path: Option<String>,
     /// ONNX Runtime execution provider preference ("auto", "cpu", "gpu").
     /// Persisted so the user's GPU/CPU choice survives restarts.
     #[serde(default = "default_ort_ep")]
@@ -370,7 +382,7 @@ fn default_metronome_sound() -> String {
 }
 
 fn default_split_transition_mode() -> String {
-    "overlap".to_string()
+    "fade".to_string()
 }
 
 fn default_split_transition_duration_sec() -> f64 {
@@ -401,6 +413,10 @@ fn default_scale_highlight_mode() -> String {
 
 fn default_midi_import_position() -> String {
     "selection".to_string()
+}
+
+fn default_pitch_midi_export_segmentation_mode() -> String {
+    "auto".to_string()
 }
 
 fn default_midi_note_bpm_mode() -> String {
@@ -509,6 +525,10 @@ impl Default for UiSettings {
             midi_import_tempo_map_tempo: true,
             midi_import_tempo_map_time_signature: true,
             midi_import_tempo_map_key_signature: false,
+            pitch_midi_export_segmentation_mode: default_pitch_midi_export_segmentation_mode(),
+            pitch_midi_export_slides_as_pitch_bend: false,
+            pitch_midi_export_move_region_to_start: false,
+            pitch_midi_export_output_path: None,
             ort_ep: default_ort_ep(),
             ort_device_key: None,
             gpu_device_id: 0,
@@ -573,6 +593,20 @@ impl UiSettings {
         self.normalize_ripple_mode();
         self.normalize_auto_scroll_mode();
         self.normalize_command_palette_recent();
+        self.normalize_pitch_midi_export();
+    }
+
+    /// An unknown segmentation mode becomes `auto`; a blank output path means none.
+    fn normalize_pitch_midi_export(&mut self) {
+        if !["auto", "legacy"].contains(&self.pitch_midi_export_segmentation_mode.as_str()) {
+            self.pitch_midi_export_segmentation_mode =
+                default_pitch_midi_export_segmentation_mode();
+        }
+        self.pitch_midi_export_output_path = self
+            .pitch_midi_export_output_path
+            .take()
+            .map(|path| path.trim().to_string())
+            .filter(|path| !path.is_empty());
     }
 
     /// Drops empty and repeated palette recents and keeps the first 8. Whether a command still

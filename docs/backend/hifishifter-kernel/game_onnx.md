@@ -35,15 +35,17 @@ chunk.
 
 ## `GAME_MAX_WINDOW_SEC` (per-inference audio length limit)
 
-GAME is a 100 fps attention map with cost around O(T²). 60 s is already 6000 frames; anything
-longer must be cut again with the existing `split_waveform` logic.
+GAME is a 100 fps attention map with cost around O(T²), so windows need a limit. It used to be
+60 s, which `split_waveform` then cut into 50 s blocks without padding. On an RTX 3050 Laptop
+(4 GB) a DirectML run of that size triggered a Windows GPU timeout (TDR, LiveKernelEvent 141) and
+froze the machine. 30 s (3000 frames) is close to the 33.8 s window that is known to work and
+below the 50 s hard cut, so a window is never cut a second time.
 
 ## `GAME_WINDOW_PAD_SEC` (window context pad)
 
 D3PM boundary decisions look at the surrounding context: cutting right at a window edge makes
-the model read "being cut off" as a boundary. After extending by 1 s on each side, the result
-is cropped back to the original window, so the truncated pseudo-segments at both ends fall
-outside the window and are dropped.
+the model read "being cut off" as a boundary. So it is extended by 1 s on each side, and only
+events that intersect the original window are kept, with their full bounds.
 
 ## Window cache (`GAME_CACHE_WINDOWS`)
 
@@ -76,8 +78,11 @@ than 467 s), while the user had merely opened the parameter-chunk edit mode. The
 proportional to the requested windows; that is the entire reason this API exists.
 
 Windows are first extended by `pad_sec`, then overlapping / adjacent ranges are merged, and
-each merged range runs one inference. The return value is split by the original windows, so
-pseudo-segments truncated by the pad fall outside the window and are dropped.
+each merged range runs one inference. Each original window gets the events that **intersect**
+it, with their full source bounds; the visible range is cut later by the projection. The old rule
+wanted the whole event inside the window. GAME notes are usually longer than a 0.1 to 0.3 s clip,
+so those windows came back empty, the frontend read `analyzed=false` as retryable and analysed the
+same clips forever (39 of 52 clips in one log).
 
 `cancelled` is checked at each range boundary. On cancel the function returns
 `Err("analysis cancelled")` and writes no cache at all, because a half result is worse than

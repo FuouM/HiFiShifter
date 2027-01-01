@@ -20,7 +20,7 @@ import {
     CLIP_INSTANCE_FLOATS,
 } from "./timelineClipGlRenderer.js";
 import { drawLoopMarkers } from "../../../../utils/loopRender.js";
-import { drawClipDetails, drawClipHeader } from "./canvasRenderer/clipDetails.js";
+import { drawClipBodyDetails } from "./canvasRenderer/clipDetails.js";
 import {
     buildAdjacentRightLookup,
     prepareClip,
@@ -179,7 +179,7 @@ export function drawTimelineCanvas(
         // ── GL 路径：块面走实例化渲染 ────────────────────────────
         // 走 GL 的 clip 不再进入下方的 Path2D 合批（两种途径画同一块面
         // 会叠色）。退回 Canvas2D 的只有编组激活的 clip（数量很少）。
-        // 细节层（旋钮 / 徽标 / 文字…）无论哪条路径都照旧逐 clip 画在本
+        // body 细节层（淡变 / 吸附三角…）无论哪条路径都照旧逐 clip 画在本
         // canvas 上——它位于 GL canvas **之上**，所以块面先画、细节后画
         // 的顺序天然成立。
         const glBodies = args.glBodies ?? null;
@@ -275,7 +275,7 @@ export function drawTimelineCanvas(
         ctx.globalAlpha = 1;
 
         // 细节层必须在本批次的填充与描边**之后**逐 clip 绘制。
-        for (const item of pending) drawClipDetails(ctx, item, fontFamily, darkMode);
+        for (const item of pending) drawClipBodyDetails(ctx, item, darkMode);
 
         pending.length = 0;
     }
@@ -340,7 +340,7 @@ export function drawTimelineCanvas(
      * 重叠区 header 需要在所有块面提交后重绘。
      *
      * 后一个 Clip 的 header 属于重叠区上层；但它的块面与细节批可能被前一个
-     * Clip 的后续批次盖住，因此 header 背景和内容必须最后统一落笔。
+     * Clip 的后续批次盖住，因此 header 背景必须最后统一落笔（内容在视口层）。
      */
     const overlapHeaderItems: PreparedClip[] = [];
     const outlineItems: PreparedClip[] = [];
@@ -489,10 +489,11 @@ export function drawTimelineCanvas(
     flushBatch();
 
     /*
-     * 重叠区 header 最后重绘：后一个 Clip 的 header 必须展示在重叠区上方。
-     * 只按“后序 Clip”自身范围裁剪，前序 Clip 的尾部文字已由共享布局收边。
-     * 每个 Clip 只在自己的可见 header 段内落笔：后序 Clip 覆盖前序尾部时，
-     * 前序 Clip 的 header 不会越过重叠起点。
+     * 重叠区 header **背景**最后重绘：后一个 Clip 的 header 必须展示在重叠区上方。
+     * 只按“后序 Clip”自身范围裁剪，前序 Clip 的尾部背景已由共享布局收边。
+     *
+     * header 的**内容**（控件 / 名称）已移到 `timelineClipHeaderRenderer` 的视口层
+     * 统一绘制（它按视口重排），这里只补背景，保持与块面的层叠顺序。
      */
     // 主体按长度叠放，header 独立沿用时间顺序：后开始的片段占重叠区。
     overlapHeaderItems.sort((a, b) => {
@@ -517,7 +518,6 @@ export function drawTimelineCanvas(
         ctx.fillStyle = style.headerFill;
         ctx.fillRect(item.left, item.top, visibleHeaderWidth, item.headerHeight);
         ctx.globalAlpha = 1;
-        drawClipHeader(ctx, item, fontFamily);
         ctx.restore();
     }
     if (silenceOverlays.length > 0) {

@@ -117,7 +117,7 @@ export function registerRuntime(builder: ActionReducerMapBuilder<SessionDrafts>)
             state.timelinePrefs.loopNewClipsEnabled = s.loopNewClips ?? true;
             state.timelinePrefs.splitTransitionEnabled = Boolean(s.splitTransitionEnabled ?? true);
             state.timelinePrefs.splitTransitionMode =
-                s.splitTransitionMode === "fade" ? "fade" : "overlap";
+                s.splitTransitionMode === "overlap" ? "overlap" : "fade";
             state.timelinePrefs.splitTransitionDurationUnit =
                 s.splitTransitionDurationUnit === "percent" ? "percent" : "seconds";
             const splitDuration = Number(s.splitTransitionDurationSec);
